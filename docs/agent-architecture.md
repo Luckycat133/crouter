@@ -111,6 +111,18 @@ Usage can still match the pricing alias. Songe controls which learners
 read its shared conversation pool. Startup reports when Songe is
 unreachable. Other Ollama models use their existing routes.
 
+## Inkling Claude Code output budget
+
+Both Inkling providers declare a separate `CLIENT_OUTPUT_TOKENS=128000` fallback.
+For their real, unknown model IDs this selects Claude Code's documented software
+ceiling instead of its32000 default, without claiming a model-output capability.
+`MAX_OUTPUT_TOKENS` from an explicit model/user limit takes precedence. Launch
+plans retain unknown top-level `maxOutputTokens:null` and report the configured
+client budget/source under `client.outputBudgetTokens` / `outputBudgetSource`.
+Provider loading resets the fallback to prevent leakage. This only affects the
+Claude child environment, not native inference arguments or global settings.
+See [the complete contract](inkling-claude-output.md).
+
 ## Inkling native transport
 
 `providers/mlx-vlm.sh` declares the independent `mlx-vlm` provider, default
@@ -167,9 +179,9 @@ alias and 512K window; the declared model path must be absolute, native health
 must be `ok`, `/props.model_path` must match the declared file by realpath,
 the actual per-slot `n_ctx` must meet the declared window, and `/v1/models`
 must contain the alias. This checks
-allocation/identity, not quality at that context. The 1M Q8 KV profile failed
-memory allocation on the 64GB host; the reduced declaration alone does not
-verify that 512K allocation succeeds. Compatible native listeners are reused.
+allocation/identity, not quality at that context. An initial1M/default-batch attempt failed compute-buffer allocation; context
+and batching then changed together. That does not prove1M impossible with
+smaller batching, and a512K declaration alone does not verify allocation. Compatible native listeners are reused.
 A native launch receives no crouter inference arguments, and the
 adapter uses `MLX_INHERIT_DEFAULTS=1`. Its health must match selected ID,
 upstream, upstream ID and inheritance mode. Conflicting listeners are rejected

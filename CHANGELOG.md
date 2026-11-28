@@ -4,6 +4,17 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.19] - 2026-11-28
+
+### Fixed
+
+- Give both Inkling providers a Claude Code-only128,000-token fallback request
+  budget, the client's documented ceiling for unknown real model IDs, instead
+  of silently inheriting its32,000 fallback. Keep model output capability
+  unknown and explicit model/user output settings authoritative.
+- Show the effective client output setting and source in launch plans; retain
+  native backend sampling, context, KV, caching and drafting ownership.
+
 ## [0.7.18] - 2026-11-28
 
 ### Added

@@ -7,6 +7,8 @@ BASE_URL="http://127.0.0.1:11441"
 MODEL="inkling-2-mini-unbound-v3"
 CONTEXT_TOKENS="524288"
 MODEL_CONTEXT_OVERRIDES="inkling-2-mini-unbound-v3=524288"
+# Claude Code's supported ceiling for an unrecognized model ID, not a model cap.
+CLIENT_OUTPUT_TOKENS="128000"
 MODEL_SELF_ROUTE_MODELS="inkling-2-mini-unbound-v3"
 MODEL_ALIASES="inkling-2-mini-unbound-v3"
 MODEL_ID_ALIASES="inkling-2-mini-unbound-v3:latest=inkling-2-mini-unbound-v3"

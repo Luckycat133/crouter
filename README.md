@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.7.18-blue)
+![Version](https://img.shields.io/badge/version-0.7.19-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.7.18. Release history and in-progress changes are recorded in
+`VERSION` is 0.7.19. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -718,7 +718,8 @@ Sampling, cache and draft defaults belong to that native backend. The local
 setup reuses the original weights and bundled DSpark (block 6: one anchor
 plus five proposals), and saves APC enabled with 4 GiB memory, disk caching
 disabled and two exact checkpoints. Its model sampling defaults are
-temperature 1, top_p .95 and top_k 20. **Inkling Q8 KV is incompatible with
+temperature1 with explicit top_p1/top_k0, matching the base sampling
+documented by the DFlash2 author. **Inkling Q8 KV is incompatible with
 this official version; this backend retains BF16 KV.**
 `start-server.sh --check` inspects native defaults without loading a model.
 Selecting, planning or saving the crouter profile also starts no services;
@@ -728,6 +729,16 @@ Read tool call, its tool result and an exact nonce answer; the backend reported
 3,573 reused prefix tokens. This does not verify quality with a 1M-token input
 or a speed comparison against the previous backend. `crouter all` does not
 start this backend.
+
+For both Inkling providers, crouter sets a Claude Code-specific output request
+budget of128,000 tokens. Claude Code2.1.332 treats these real model IDs as
+unknown: its default is32,000 and its documented software ceiling is128,000.
+This uses that supported ceiling; it does not claim an Inkling model-output
+cap or unlimited generation. An explicit model/user `MAX_OUTPUT_TOKENS` wins.
+`--plan` keeps unknown model `maxOutputTokens` null and reports the effective
+setting separately in `client.outputBudgetTokens` and `client.outputBudgetSource`.
+Native model defaults remain independent; explicit client budgets still apply.
+See [the client-budget contract](docs/inkling-claude-output.md).
 
 The separately configured **Inkling 2 Mini Unbound v3 GGUF** uses the
 independent `llama-cpp` provider:
@@ -747,8 +758,9 @@ The native entry point is
 the model file, alias and context. crouter starts it without inference arguments
 and inherits its sampler, KV, cache and drafting defaults.
 
-This profile declares a 524,288-token (512K) client window. The 1M Q8 KV
-profile failed memory allocation on the 64GB host. The 512K profile then passed
+This profile declares a 524,288-token (512K) client window. An initial1M/default-batch attempt failed compute-buffer allocation on the64GB
+host; context and batching were subsequently changed together, so this does
+not establish a universal1M limit. The512K profile passed
 native allocation and a local Claude Code Read → tool result → exact nonce
 smoke test, with 3,695 reused prefix tokens. Startup requires the
 native server's actual per-slot allocation to meet that declaration, health

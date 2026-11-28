@@ -4,7 +4,7 @@
 #   Builds a minimal, terminal-safe "env -i" environment and launches Claude Code
 #   as a child process (so POST_STOP / any local proxy is reaped on exit).
 # Reads these globals at call time: CLAUDE_BIN, EFFORT, EXTRA_ENV, MODEL_*,
-# CONTEXT_TOKENS, MAX_OUTPUT_TOKENS, AUTO_COMPACT_TOKENS, AUTH_MODE, AUTH_TOKEN, KEYPOOL_URL,
+# CONTEXT_TOKENS, MAX_OUTPUT_TOKENS, CLIENT_OUTPUT_TOKENS, AUTO_COMPACT_TOKENS, AUTH_MODE, AUTH_TOKEN, KEYPOOL_URL,
 # BASE_URL, POST_STOP,
 # and the standard shell vars (LANG, TERM, SHELL, PATH, USER, HOME, COLORTERM).
 
@@ -162,7 +162,8 @@ launch_claude() {
   esac
   set -- "ANTHROPIC_MODEL=$_main_model" "$@"
   [ -n "$CONTEXT_TOKENS" ] && set -- "CLAUDE_CODE_MAX_CONTEXT_TOKENS=$CONTEXT_TOKENS" "$@"
-  [ -z "${MAX_OUTPUT_TOKENS:-}" ] || set -- "CLAUDE_CODE_MAX_OUTPUT_TOKENS=$MAX_OUTPUT_TOKENS" "$@"
+  _client_output_tokens=${MAX_OUTPUT_TOKENS:-${CLIENT_OUTPUT_TOKENS:-}}
+  [ -z "$_client_output_tokens" ] || set -- "CLAUDE_CODE_MAX_OUTPUT_TOKENS=$_client_output_tokens" "$@"
   [ -n "${AUTO_COMPACT_TOKENS:-}" ] &&
     set -- "CLAUDE_CODE_AUTO_COMPACT_WINDOW=$AUTO_COMPACT_TOKENS" "$@"
 
