@@ -35,6 +35,7 @@
 
 'use strict';
 const http = require('http');
+const net = require('node:net');
 const https = require('https');
 const fs = require('fs');
 const { execFile } = require('node:child_process');
@@ -307,40 +308,9 @@ function handleMessage(clientReq, clientRes) {
           path: path,
           headers: headers,
           signal: signal,
-          ...(cand.local_owner === true ? {agent: false} : {}),
         };
         const transport = cand._proto === 'https:' ? https : http;
-        const up = transport.request(options, (upRes) => {
-          upstreamResponses.add(upRes);
-          upRes.once('close', () => upstreamResponses.delete(upRes));
-          // Discarded error responses may fail while another candidate is active.
-          upRes.on('error', () => {});
-          if (stopped()) {
-            upRes.destroy();
-            settle({ kind: 'cancelled' });
-            return;
-          }
-          const status = upRes.statusCode;
-          const authFailure = isRetryableStatus(status);
-          const serverError = status >= 500 && status < 600;
-          if (authFailure || serverError) route._candidateCooldown.fail(candidateIndex, upRes.headers);
-          else route._candidateCooldown.clear(candidateIndex);
-          if (authFailure) {
-            // Exhausted candidate: fail over immediately, no retry.
-            upRes.resume();
-            settle({ kind: 'failover' });
-            return;
-          }
-          if (serverError && attempt < MAX_CANDIDATE_RETRIES) {
-            upRes.resume(); // drain, do not pipe
-            settle({ kind: 'retry', delayMs: RETRY_BACKOFF_MS * (attempt + 1) });
-            return;
-          }
-          settle({ kind: 'response', res: upRes });
-        });
-        upstreamRequests.add(up);
-        up.once('close', () => upstreamRequests.delete(up));
-        up.on('error', (e) => {
+        function onUpstreamError(e) {
           if (stopped()) {
             settle({ kind: 'cancelled' });
             return;
@@ -350,27 +320,80 @@ function handleMessage(clientReq, clientRes) {
           log('upstream error (' + prefix + ' cand ' + candidateIndex + ' attempt ' + (attempt + 1) + '): ' + e.message);
           route._candidateCooldown.fail(candidateIndex);
           settle(attempt < MAX_CANDIDATE_RETRIES ? { kind: 'retry' } : { kind: 'failover' });
-        });
-        function send() {
-          if (stopped() || settled || up.destroyed) return;
+        }
+        function openUpstream(peer) {
+          if (peer) options.createConnection = () => peer;
+          const up = transport.request(options, (upRes) => {
+            upstreamResponses.add(upRes);
+            upRes.once('close', () => upstreamResponses.delete(upRes));
+            // Discarded error responses may fail while another candidate is active.
+            upRes.on('error', () => {});
+            if (stopped()) {
+              upRes.destroy();
+              settle({ kind: 'cancelled' });
+              return;
+            }
+            const status = upRes.statusCode;
+            const authFailure = isRetryableStatus(status);
+            const serverError = status >= 500 && status < 600;
+            if (authFailure || serverError) route._candidateCooldown.fail(candidateIndex, upRes.headers);
+            else route._candidateCooldown.clear(candidateIndex);
+            if (authFailure) {
+              // Exhausted candidate: fail over immediately, no retry.
+              upRes.resume();
+              settle({ kind: 'failover' });
+              return;
+            }
+            if (serverError && attempt < MAX_CANDIDATE_RETRIES) {
+              upRes.resume(); // drain, do not pipe
+              settle({ kind: 'retry', delayMs: RETRY_BACKOFF_MS * (attempt + 1) });
+              return;
+            }
+            settle({ kind: 'response', res: upRes });
+          });
+          upstreamRequests.add(up);
+          up.once('close', () => upstreamRequests.delete(up));
+          up.on('error', onUpstreamError);
           if (newBody.length) up.write(newBody);
           up.end();
         }
-        if (cand.local_owner === true) {
-          up.once('socket', socket => {
-            const verify = async () => {
-              let verified = false;
-              try { verified = await ownsLocalPeer(socket, cand._port, signal); } catch {}
-              if (stopped() || settled || up.destroyed) return;
-              if (verified) return send();
-              log('local upstream ownership unverified (' + prefix + ')');
-              settle({kind: 'failover'});
-              up.destroy();
-            };
-            if (socket.connecting) socket.once('connect', verify);
-            else void verify();
-          });
-        } else send();
+        if (cand.local_owner !== true) {
+          openUpstream();
+          return;
+        }
+
+        // Open a raw socket first. No HTTP parser or writer is allowed to attach
+        // until ownership is proven; neither early headers nor a response sent
+        // by the peer can bypass the gate. Use exactly this socket afterwards.
+        const peer = net.createConnection({host: cand._host, port: cand._port, signal});
+        peer.once('error', onUpstreamError);
+        const prematureClose = () => {
+          if (!settled) settle({kind: stopped() ? 'cancelled' : 'failover'});
+        };
+        peer.once('close', prematureClose);
+        peer.once('connect', async () => {
+          let verified = false;
+          try { verified = await ownsLocalPeer(peer, cand._port, signal); } catch {}
+          if (stopped() || settled || peer.destroyed) {
+            peer.destroy();
+            return;
+          }
+          if (!verified) {
+            log('local upstream ownership unverified (' + prefix + ')');
+            settle({kind: 'failover'});
+            peer.destroy();
+            return;
+          }
+          peer.removeListener('close', prematureClose);
+          // Keep the raw error handler until HTTP is attached.
+          try {
+            openUpstream(peer);
+            peer.removeListener('error', onUpstreamError);
+          } catch (error) {
+            onUpstreamError(error);
+            peer.destroy();
+          }
+        });
       });
     }
     async function tryCand(position) {

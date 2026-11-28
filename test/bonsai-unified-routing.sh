@@ -21,6 +21,25 @@ ln -s "$NODE_BIN" "$TMP/node-fixture"
 chmod +x "$TMP/claude"
 cat > "$TMP/client.js" <<'JS'
 const assert = require('node:assert/strict');
+const {existsSync} = require('node:fs');
+const {request} = require('node:http');
+const {join} = require('node:path');
+function sendWithExpect(url, headers, body) {
+  return new Promise((resolve, reject) => {
+    const req = request(url, {method: 'POST', headers: {...headers, expect: '100-continue'}}, res => {
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => { data += chunk; });
+      res.on('end', () => {
+        try { resolve({status: res.statusCode, body: JSON.parse(data)}); }
+        catch (error) { reject(error); }
+      });
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
 (async () => {
   const api = process.env.ANTHROPIC_BASE_URL;
   const headers = {authorization: 'Bearer ' + process.env.ANTHROPIC_AUTH_TOKEN, 'content-type': 'application/json'};
@@ -29,10 +48,13 @@ const assert = require('node:assert/strict');
   assert.deepEqual(data.map(row => row.id).sort(), modes.map(name => 'bonsai/' + name).sort());
   const dispatch = {};
   for (const name of modes) {
-    const response = await fetch(api + '/v1/messages', {
-      method: 'POST', headers, body: JSON.stringify({model: 'bonsai/' + name, max_tokens: 1, messages: [{role: 'user', content: 'fixture'}]})
-    });
-    dispatch[name] = {status: response.status, body: await response.json()};
+    const body = JSON.stringify({model: 'bonsai/' + name, max_tokens: 1, messages: [{role: 'user', content: 'fixture'}]});
+    if (name === modes[2] && existsSync(join(__dirname, 'expect-check'))) {
+      dispatch[name] = await sendWithExpect(api + '/v1/messages', headers, body);
+    } else {
+      const response = await fetch(api + '/v1/messages', {method: 'POST', headers, body});
+      dispatch[name] = {status: response.status, body: await response.json()};
+    }
   }
   process.stdout.write(JSON.stringify({defaultModel: process.env.ANTHROPIC_MODEL, dispatch}) + '\n');
 })().catch(error => {console.error(error); process.exitCode = 1;});
@@ -113,7 +135,18 @@ async function main() {
     fs.mkdirSync(noLookup);
     fs.writeFileSync(path.join(noLookup, 'lsof'), '#!/bin/sh\nexit 1\n', {mode: 0o755});
     const observed = log.length;
+    let continueCount = 0;
+    const countPrematureHeaders = (_, res) => {
+      continueCount++;
+      res.writeHead(400).end();
+    };
+    const expectFile = path.join(root, 'expect-check');
+    fs.writeFileSync(expectFile, '');
+    modern.on('checkContinue', countPrematureHeaders);
     const unverified = await cli('fixture_no_owner');
+    modern.removeListener('checkContinue', countPrematureHeaders);
+    fs.unlinkSync(expectFile);
+    assert.equal(continueCount, 0, 'ownership gate must precede eager HTTP headers');
     assert.equal(unverified.dispatch[ids.modern].status, 502);
     assert.equal(unverified.dispatch[ids.legacy].status, 200);
     assert(!log.slice(observed).some(event => event.label === 'modern'));
