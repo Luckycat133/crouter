@@ -83,6 +83,7 @@ function rejectUnauthorized(res) {
 
 // Pre-parse each candidate's target.
 for (const r of ROUTES) {
+  if (r.exact_models === true && !Array.isArray(r.models)) fail('invalid model-scoped route for ' + r.prefix);
   if (!Array.isArray(r.candidates) || r.candidates.length === 0) {
     fail('route ' + r.prefix + ' has no candidates');
   }
@@ -110,8 +111,9 @@ for (const r of ROUTES) {
   }
 }
 
-function routeByPrefix(prefix) {
-  return ROUTES.find((r) => r.prefix === prefix);
+function routeByModel(prefix, model) {
+  return ROUTES.find((r) => r.prefix === prefix && r.exact_models === true && r.models.includes(model)) ||
+    ROUTES.find((r) => r.prefix === prefix && r.exact_models !== true);
 }
 
 function log(msg) {
@@ -224,7 +226,7 @@ function handleMessage(clientReq, clientRes) {
     }
     const prefix = model.slice(0, slash);
     const realModel = model.slice(slash + 1);
-    const route = routeByPrefix(prefix);
+    const route = routeByModel(prefix, realModel);
     if (!route) {
       clientRes.writeHead(400, { 'content-type': 'application/json' });
       clientRes.end(

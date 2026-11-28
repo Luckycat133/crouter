@@ -1,5 +1,49 @@
 #!/bin/sh
 # Unified gateway lifecycle and route snapshots (formerly in bin/crouter).
+_emit_all_route_candidates() {
+  CR_ACCOUNT_LIVE_NETWORK="$_route_catalog_network" \
+  CR_PREFIX="$PROVIDER_NAME" CR_MODELS="$1" CR_KEYPOOL_KEYS= CR_EXACT_MODELS="$3" \
+  CR_SURFACE_CANDIDATES="$_surface_candidates" \
+  CR_DEFAULT_URL="${DEFAULT_URL:-$2}" CR_DEFAULT_TYPE="${DEFAULT_AUTH_TYPE:-}" CR_DEFAULT_TOKEN="$_def_token" \
+  CR_API_URL="${API_URL:-$2}" CR_API_TYPE="${API_AUTH_TYPE:-}" CR_API_KEY="$_api_key" \
+  CR_EXPLICIT_API="${API_KEY_ENV:-}${API_KEY_REF:-}${API_URL:-}" \
+  CR_AUTH_MODE="$AUTH_MODE" CR_AUTH_SCHEME="$_AUTH_SCHEME" CR_NONE_TOKEN="$_te" \
+    catalog_exec "$NODE_BIN" "$LIB_DIR/route-build.js" candidates
+}
+
+# Partition this local provider before building credential/URL candidates. A
+# failed 2.5 adapter must never fall through to the legacy model's endpoint.
+_build_bonsai_all_routes() {
+  _br_legacy_url=$(bonsai_model_plan ternary-bonsai-2-27b && printf '%s' "$BASE_URL") || return 1
+  _br_legacy_models= _br_exact_models= _br_exact_url= _br_order='legacy exact'
+  for _br_model in $_models; do
+    _br_url=$(bonsai_model_plan "$_br_model" && printf '%s' "$BASE_URL") || return 1
+    if [ "$_br_url" = "$_br_legacy_url" ]; then
+      _br_legacy_models="${_br_legacy_models:+$_br_legacy_models }$_br_model"
+    else
+      # Bonsai currently has one model-specific adapter group.
+      [ -z "$_br_exact_url" ] || [ "$_br_url" = "$_br_exact_url" ] || return 1
+      _br_exact_url=$_br_url
+      _br_exact_models="${_br_exact_models:+$_br_exact_models }$_br_model"
+      [ "$_br_model" != "$MODEL" ] || _br_order='exact legacy'
+    fi
+  done
+  for _br_group in $_br_order; do
+    case $_br_group in
+      legacy)
+        [ -n "$_br_legacy_models" ] || continue
+        _emit_all_route_candidates "$_br_legacy_models" "$BASE_URL" 0 || return 1
+        ;;
+      exact)
+        [ -n "$_br_exact_models" ] || continue
+        # An operator-supplied provider endpoint is intentional. Explicit
+        # API_URL / DEFAULT_URL still take precedence for their own candidate.
+        [ "$BASE_URL" = "$_br_legacy_url" ] || _br_exact_url=$BASE_URL
+        _emit_all_route_candidates "$_br_exact_models" "$_br_exact_url" 1 || return 1
+        ;;
+    esac
+  done
+}
 build_all_routes() {
   _routes_dest=$1 _rt=$2 _route_catalog_network=${3:-0}
   for _n in $(provider_names); do
@@ -52,14 +96,11 @@ build_all_routes() {
       fi
       _models="$MODEL $MODEL_OPUS $MODEL_SONNET $MODEL_HAIKU $MODEL_SUBAGENT $MODEL_ALIASES"
       if [ "$PROVIDER_NAME" = ollama ] && command -v ollama >/dev/null 2>&1; then _models="$_models $(ollama list 2>/dev/null | awk 'NR>1{print $1}')"; fi
-      CR_ACCOUNT_LIVE_NETWORK="$_route_catalog_network" \
-      CR_PREFIX="$PROVIDER_NAME" CR_MODELS="$_models" CR_KEYPOOL_KEYS= \
-      CR_SURFACE_CANDIDATES="$_surface_candidates" \
-      CR_DEFAULT_URL="${DEFAULT_URL:-$BASE_URL}" CR_DEFAULT_TYPE="${DEFAULT_AUTH_TYPE:-}" CR_DEFAULT_TOKEN="$_def_token" \
-      CR_API_URL="${API_URL:-$BASE_URL}" CR_API_TYPE="${API_AUTH_TYPE:-}" CR_API_KEY="$_api_key" \
-      CR_EXPLICIT_API="${API_KEY_ENV:-}${API_KEY_REF:-}${API_URL:-}" \
-      CR_AUTH_MODE="$AUTH_MODE" CR_AUTH_SCHEME="$_AUTH_SCHEME" CR_NONE_TOKEN="$_te" \
-        catalog_exec "$NODE_BIN" "$LIB_DIR/route-build.js" candidates
+      if [ "$PROVIDER_NAME" = bonsai ] && [ "$MODEL_SETUP" = bonsai_model_plan ]; then
+        _build_bonsai_all_routes
+      else
+        _emit_all_route_candidates "$_models" "$BASE_URL" 0
+      fi
     ) >> "$_rt"; then die "failed to build unified routes for provider '$_n'"; fi
   done
   "$NODE_BIN" "$LIB_DIR/route-build.js" combine "$_rt" "$_routes_dest" || die 'failed to combine unified provider routes'

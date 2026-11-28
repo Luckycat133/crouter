@@ -35,6 +35,8 @@ Directory snapshots bind a provider, canonical directory URLs, the inference end
 
 `bin/gateway` serves `/v1/models` and routes authenticated `/v1/messages` by the first `<provider>/` model segment. Routes contain `prefix`, `auth_mode`, `candidates[]` and `models`. Default selection prefers configured Anthropic API, then credentialed remote routes, then unprobed local routes. `lib/proxy-common.js`, `route-build.js` and `provider-assets.js` hold shared primitives and JSON construction.
 
+Bonsai unified routes use the direct launcher’s side-effect-free model plan: the legacy model and alias use port 11438; the exact 2.5 model uses 11439. Explicit configured candidate URLs retain precedence. An unavailable 2.5 adapter cannot use the legacy candidate as fallback; the unified command does not start local model services.
+
 `crouter all` switches model traffic only and defaults to a strict empty MCP profile. Native Claude login, Bedrock/Vertex/Foundry and provider session assets require direct launches. `all --check` checks configured structure and credential discovery; it neither proves live entitlement nor starts local providers.
 
 The unified gateway forwards client cancellation to its upstream HTTP request and response and stops pending retry waits. A normal completed request body is not a cancellation. Once response headers are forwarded, an upstream body error or premature close terminates the client response without changing candidates or replaying the request. Cancellation is scoped to one request and preserves other concurrent requests.
