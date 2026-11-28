@@ -35,7 +35,7 @@ async function stop() {
   const exit = once(adapter, 'exit'); adapter.kill(); await exit; adapter = null;
 }
 try {
-  for (const model of ['ternary-bonsai-2-27b', 'ternary-bonsai-2.5-27b', 'inkling-2-mini', 'inkling-2-mini:latest', 'inkling-2-mini-unbound-v3']) {
+  for (const model of ['ternary-bonsai-2.5-27b', 'inkling-2-mini', 'inkling-2-mini:latest', 'inkling-2-mini-unbound-v3']) {
     const send = await start(model);
     const base = { model, messages: [{ role: 'user', content: 'fixture' }] };
     await send(base);
@@ -64,7 +64,7 @@ try {
   }
   // An explicit request overrides the existing legacy env default, too.
   {
-    const model = 'ternary-bonsai-2-27b'; const send = await start(model, false);
+    const model = 'ternary-bonsai-2.5-27b'; const send = await start(model, false);
     const base = { model, messages: [{ role: 'user', content: 'fixture' }] };
     await send(base); assert.equal(captured.at(-1).reasoning_effort, 'low');
     await send({ ...base, output_config: { effort: 'medium' } });

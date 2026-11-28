@@ -190,8 +190,8 @@ save-only and catalog operations remain offline. Unified mode does not add
 per-model startup.
 
 The shared Anthropic/OpenAI adapter translates explicit
-`output_config.effort` only for the exact native Bonsai 2/2.5 and Inkling IDs.
-Bonsai accepts `low`, `medium`, `xhigh` (Claude high/max map to `xhigh`);
+`output_config.effort` only for the exact native Bonsai 2.5 and Inkling IDs.
+Bonsai 2.5 accepts `low`, `medium`, `xhigh` (Claude high/max map to `xhigh`);
 Inkling preserves named levels, including `max` which its template maps to
 0.99. Both top-level `reasoning_effort` and template kwargs carry the same
 translated value. Missing effort preserves native defaults, explicit fields
@@ -201,8 +201,21 @@ semantics are not added by this translation.
 
 ## Bonsai transport
 
-`crouter bonsai` exposes local Ternary Bonsai models to Claude Code through the session-owned Anthropic-compatible adapter. The default `ternary-bonsai-2-27b` profile (alias `bonsai`) uses adapter port 11438 → native port 8000 against the legacy PrismML MLX runtime, which crouter keeps but neither starts nor stops; its declared client window is 262,144 tokens. `ternary-bonsai-2.5-27b` uses adapter port 11439 → native port 8081 with the same client window. Tiers pin to the selected model; native output, sampler, cache, KV and MTP settings remain owned by the backend, with `MLX_INHERIT_DEFAULTS=1` and no additional crouter inference defaults.
+`crouter bonsai` dispatches to the independent `bonsai` provider. Its
+`ternary-bonsai-2.5-27b` model (alias `bonsai`) pins all model tiers and
+declares a 262,144-token client context. The session-owned Anthropic adapter
+listens on port 11439 and forwards to the native service on port 8081.
+`MLX_INHERIT_DEFAULTS=1` leaves output, sampler, cache, KV and MTP settings
+to the native backend.
 
 Only `PRE_START` performs native checks and startup. Under `$BONSAI_DEMO_DIR` (default sibling `Bonsai-demo`), an installed executable `scripts/start_bonsai25_agent_server.sh` is preferred when no compatible service exists. It is started without inference arguments; its no-model-load `--check` JSON declares the expected GGUF `model_path`. A GGUF listener must report `/health.status == "ok"`, `/props.model_path` with the same realpath, and `/v1/models` containing the exact `ternary-bonsai-2.5-27b` alias. The adapter forwards that friendly upstream ID.
 
-The existing MLX identity remains valid even when the preferred wrapper is installed: `/health.status == "healthy"`, `/health.loaded_model` and a `/v1/models` ID must identify `models/Ternary-Bonsai-2.5-27B-mlx-2bit` by realpath. Checking a correct MLX listener does not invoke the new wrapper. Without an executable wrapper, absent-service startup retains `scripts/start_mlx_server.sh` with family `bonsai25`, size `27B` and port `8081`. Compatible listeners are reused without ownership, incompatible occupied ports are rejected, and `bonsai_stop` stops only session-started PIDs. `--plan` and `--apply-only` do not check or start native services. Launch with `crouter bonsai --model ternary-bonsai-2.5-27b`; `crouter all` does not yet perform per-model native startup.
+MLX reuse requires `/health.status == "healthy"` and matching realpaths for
+`/health.loaded_model`, a `/v1/models` ID and the
+`models/Ternary-Bonsai-2.5-27B-mlx-2bit` pack. The MLX identity check is
+self-contained. If the GGUF wrapper is unavailable and the port is free,
+startup uses `scripts/start_mlx_server.sh` with family `bonsai25`, size
+`27B` and port `8081`. Compatible listeners are reused without ownership,
+incompatible occupied ports are rejected, and `bonsai_stop` stops only
+session-started PIDs. Planning and save-only operations stay offline.
+`crouter bonsai` handles per-model startup on the direct provider path.

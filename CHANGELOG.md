@@ -4,7 +4,7 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
-## [0.7.19] - 2026-11-28
+## [0.7.20] - 2026-11-28
 
 ### Fixed
 
@@ -14,6 +14,15 @@ All notable changes to this local setup are documented in this file.
   unknown and explicit model/user output settings authoritative.
 - Show the effective client output setting and source in launch plans; retain
   native backend sampling, context, KV, caching and drafting ownership.
+
+## [0.7.19] - 2026-11-28
+
+### Removed
+
+- Retire the legacy Ternary Bonsai 2 27B route and its adapter-specific
+  inference settings. The independent `bonsai` provider now launches Bonsai
+  2.5 27B through adapter 11439 and native port 8081. The legacy model IDs are
+  rejected.
 
 ## [0.7.18] - 2026-11-28
 

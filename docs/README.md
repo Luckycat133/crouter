@@ -13,3 +13,5 @@ Navigation index for all files in `docs/`. For installation, usage, provider cat
 - [provider-refresh-2026-11-07.md](provider-refresh-2026-11-07.md) — Full 36-provider contract refresh notes and evidence boundaries (2026-11-07, 中文)
 - [provider-refresh-handoff.md](provider-refresh-handoff.md) — 2026-11-07 development handoff and local acceptance gate status (中文)
 - [provider-review-2026-11-07.json](provider-review-2026-11-07.json) — Machine-readable provider review record (2026-11-07)
+
+- [Inkling Claude Code output budgets](inkling-claude-output.md): client fallback, explicit-budget precedence and model-capability boundaries.
