@@ -8,7 +8,7 @@ crouter launches Anthropic Claude Code and native coding agents against audited 
 - **Project**: crouter
 - **Repository**: https://github.com/Luckycat133/crouter
 - **License**: MIT
-- **Version**: 0.7.20
+- **Version**: 0.7.21
 - **Primary Runtime**: POSIX sh / dash / zsh / bash (zero daemon requirement for direct routes)
 - **Supported Platforms**: macOS (native Keychain support), Linux, BSD
 - **Core Integrations**: Anthropic Claude Code, Cursor, OpenAI Codex, Windsurf, Cline, Gemini CLI, OpenCode, Copilot CLI
@@ -71,3 +71,5 @@ crouter migrate import ~/crouter.crm
 - [Changelog](CHANGELOG.md): Version history and release notes.
 
 - [Inkling Claude Code output budgets](docs/inkling-claude-output.md): client128000 fallback, separate model capability, explicit-limit priority.
+
+- [Local model Claude budgets](docs/local-client-output.md): configured Qwen/Bonsai/Inkling client budgets and inherited backend defaults.

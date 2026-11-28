@@ -111,6 +111,17 @@ Usage can still match the pricing alias. Songe controls which learners
 read its shared conversation pool. Startup reports when Songe is
 unreachable. Other Ollama models use their existing routes.
 
+## Configured local model client budgets
+
+The Ollama model planner clears CLIENT_OUTPUT_TOKENS for each selection and
+sets128000 only for the configured standard/abliterated Qwen3.8 DFlash IDs and
+Qwen3.6 Hauhau ID. This happens before the Songe early return, so both local
+transports inherit the same client policy. Bonsai2.5 declares the same fallback.
+Aliases normalize first; unknown models and other Ollama routes keep their
+existing output policy. Model-output capability remains unknown; an explicit
+model/user output limit still wins. Native sampling/context/batch/drafting is
+not overridden. See [the exact scope](local-client-output.md).
+
 ## Inkling Claude Code output budget
 
 Both Inkling providers declare a separate `CLIENT_OUTPUT_TOKENS=128000` fallback.

@@ -48,6 +48,13 @@ CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS=1800000"
 MODEL_SETUP=ollama_model_plan
 ollama_model_plan() {
   _ollama_effort_cap=
+  CLIENT_OUTPUT_TOKENS=
+  # Claude Code's unknown-model client ceiling, only for these local profiles.
+  # This is not a model output capability and also applies through Songe.
+  case $1 in
+    qwen3.8:27b-dflash|dflash/qwen3.8-27b|qwen3.8-abliterated:27b-dflash|abliterated-dflash/qwen3.8-27b|qwen3.6-hauhau:35b-a3b-q4_k_p)
+      CLIENT_OUTPUT_TOKENS=128000 ;;
+  esac
   ASSET_PLUGIN_DIRS=
   MODEL_SERVICE=ollama-heartbeat
   BASE_URL=http://127.0.0.1:11435

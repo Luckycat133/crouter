@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.7.20-blue)
+![Version](https://img.shields.io/badge/version-0.7.21-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.7.20. Release history and in-progress changes are recorded in
+`VERSION` is 0.7.21. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -686,9 +686,10 @@ precedence. An explicit `thinking.type=disabled` remains off. Anthropic
 `budget_tokens` is not enforced by Ollama and is removed when converting an
 enabled request to adaptive; effort does not change `max_tokens`.
 
-This DFlash2 profile does not inject `CLAUDE_CODE_MAX_OUTPUT_TOKENS`.
-Claude Code and Ollama retain their own output limits; crouter adds no
-per-response token cap. The reasoning effort remains `xhigh`. Configure the
+This DFlash2 profile sets the Claude client request fallback to128,000 tokens,
+the documented unknown-model software ceiling; an explicit model/user output
+limit still wins. This is separate from native model output capability; see
+[the local client contract](docs/local-client-output.md). The reasoning effort remains `xhigh`. Configure the
 Ollama model with `num_ctx=262144` to match the advertised native window.
 
 Inkling 2 Mini uses its own **`mlx-vlm` provider**, independent of Ollama:
@@ -729,6 +730,13 @@ Read tool call, its tool result and an exact nonce answer; the backend reported
 3,573 reused prefix tokens. This does not verify quality with a 1M-token input
 or a speed comparison against the previous backend. `crouter all` does not
 start this backend.
+
+The configured Qwen3.8 DFlash variants, Qwen3.6 Hauhau and Bonsai2.5 now use
+Claude Code's supported128,000-token unknown-model client budget too. This is
+scoped to their exact IDs/aliases, including both direct Ollama and Songe routes;
+other Ollama models keep their existing policy. Native Ollama sampling, batch,
+context and drafting defaults are inherited, not copied into crouter. See
+[the local-model client contract](docs/local-client-output.md).
 
 For both Inkling providers, crouter sets a Claude Code-specific output request
 budget of128,000 tokens. Claude Code2.1.332 treats these real model IDs as

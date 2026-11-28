@@ -50,3 +50,7 @@ Sources:
 - [Custom model context configuration](https://code.claude.com/docs/en/model-config#correct-the-window-for-a-gateway-or-custom-model-id)
 - [Model picker fields](https://code.claude.com/docs/en/settings-reference#modelpicker)
 - [Gateway discovery](https://code.claude.com/docs/en/llm-gateway-protocol#model-discovery)
+
+The same client ceiling is now also applied to the configured Qwen DFlash/Hauhau
+and Bonsai2.5 profiles. See [the local-model contract](local-client-output.md)
+for exact IDs, Songe mapping and unchanged backend ownership.

@@ -6,6 +6,8 @@ PROVIDER_DESC="Local Ternary Bonsai 2.5 (27B MLX / GGUF)"
 BASE_URL="http://127.0.0.1:11439"
 MODEL="ternary-bonsai-2.5-27b"
 CONTEXT_TOKENS="262144"
+# Claude Code's supported ceiling for an unrecognized model ID, not a model cap.
+CLIENT_OUTPUT_TOKENS="128000"
 MODEL_OPUS="$MODEL"
 MODEL_SONNET="$MODEL"
 MODEL_HAIKU="$MODEL"

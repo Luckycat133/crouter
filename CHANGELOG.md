@@ -4,6 +4,17 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.21] - 2026-11-28
+
+### Fixed
+
+- Complete the Claude Code128,000-token client fallback for the configured
+  Qwen3.8 standard/abliterated DFlash and Qwen3.6 Hauhau profiles, before either
+  direct Ollama or Songe routing, and for Bonsai2.5. Keep aliases, pricing IDs,
+  saved model selection and native inference defaults intact.
+- Scope the Ollama fallback to exact configured profiles and clear it on every
+  model selection; unrelated Ollama models retain their existing client policy.
+
 ## [0.7.20] - 2026-11-28
 
 ### Fixed
