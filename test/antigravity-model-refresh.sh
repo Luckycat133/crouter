@@ -25,16 +25,18 @@ for model in \
   gemini-3.8-flash-low gemini-3.8-flash-medium gemini-3.8-flash-high; do
   has_word "$model" "$MODEL_ALIASES"
 done
-[ "$(resolve_model_id gemini-4-argon)" = gemini-4-argon-medium ] || die 'Argon alias'
+for family in neon carbon argon hydrogen; do
+  id="gemini-4-$family"
+  [ "$(resolve_model_id "$id")" = "$id" ] || die "family ID was pinned to an effort tier: $id"
+done
+[ -z "$EFFORT" ] || die 'Gemini effort must come from Claude Code'
 for level in low medium high; do
   [ "$(resolve_model_id "gemini-4-argon-$level")" = "gemini-4-argon-$level" ] || die 'Argon must remain selectable when the account directory offers it'
 done
-[ "$(resolve_model_id gemini-4-neon)" = gemini-4-neon-high ] || die 'Neon alias'
-[ "$(resolve_model_id gemini-4-carbon)" = gemini-4-carbon-medium ] || die 'Carbon alias'
-for level in low medium high xhigh; do
+for id in gemini-4-neon gemini-4-neon-low gemini-4-neon-medium gemini-4-neon-high gemini-4-neon-xhigh; do
   load_provider antigravity
-  apply_model_context_override "gemini-4-neon-$level"
-  [ "$CONTEXT_TOKENS" = 1048576 ] || die "stale Neon context for $level"
+  apply_model_context_override "$id"
+  [ "$CONTEXT_TOKENS" = 1048576 ] || die "stale Neon context for $id"
 done
 for family in carbon argon hydrogen; do
   load_provider antigravity

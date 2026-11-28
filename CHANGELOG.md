@@ -4,6 +4,14 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.15] - 2026-11-28
+
+### Fixed
+
+- Pass Antigravity Gemini 4 family IDs through to the proxy so Claude Code can
+  select an account-supported tier with `/effort`. Explicit tier IDs and the
+  default Gemini model keep their existing IDs.
+
 ## [0.7.14] - 2026-11-28
 
 ### Removed
