@@ -179,4 +179,19 @@ ROOT_DIR="$REPO" PROVIDERS_DIR="$REPO/providers" STATE_DIR="$TMP_DIR/registry" \
   [ "$CLIENT_OUTPUT_TOKENS" = 128000 ]
   ollama_model_plan deepseek-v4-flash:q8
   [ -z "$CLIENT_OUTPUT_TOKENS" ]' || fail 'model/provider setup retained a scoped client fallback'
+# Preserve the concurrently configured Ollama Unbound 1M route, separately
+# from direct llama-cpp512K. Alias planning remains side-effect-free.
+for requested in inkling-2-mini-unbound-v3 inkling-2-mini-unbound-v3:latest; do
+  invoke ollama --model "$requested" --plan > "$TMP_DIR/unbound-ollama.json"
+  "$NODE_BIN" - "$TMP_DIR/unbound-ollama.json" <<'NODE'
+const assert = require('node:assert/strict');
+const p = require(process.argv[2]);
+assert.equal(p.model, 'inkling-2-mini-unbound-v3');
+assert.equal(p.contextTokens, 1048576);
+assert.equal(p.maxOutputTokens, null);
+assert.equal(p.client.outputBudgetTokens, 128000);
+assert.equal(p.source.origin, 'http://127.0.0.1:11435');
+NODE
+  [ ! -e "$TMP_DIR/spy" ] || fail 'Unbound metadata plan started a resource'
+done
 printf 'ok local client output: exact Qwen/Bonsai IDs, alias/Songe matrix, remembered selection, explicit limits and isolated fallback\n'

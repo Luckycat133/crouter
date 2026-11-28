@@ -12,12 +12,15 @@ CONTEXT_TOKENS="65536"
 # and the DFlash profile retain their 262K window.
 MODEL_CONTEXT_OVERRIDES="deepseek-v4-flash:q8=373760 deepseek-v4-flash=373760 qwen3.8-27b=262144 qwen3.8-27b-heretic:q4=262144 qwen3.8-27b-heretic:q4-dflash=262144 qwen3.8-27b-heretic=262144 qwen3.8:27b-dflash=262144 dflash/qwen3.8-27b=262144 qwen3.6-hauhau:35b-a3b-q4_k_p=262144 qwen3.8-abliterated:27b-dflash=262144 abliterated-dflash/qwen3.8-27b=262144"
 MODEL_SELF_ROUTE_MODELS="deepseek-v4-flash:q8 deepseek-v4-flash qwen3.8-27b qwen3.8-27b-heretic:q4 qwen3.8-27b-heretic:q4-dflash qwen3.8-27b-heretic qwen3.8:27b-dflash dflash/qwen3.8-27b qwen3.8-abliterated:27b-dflash abliterated-dflash/qwen3.8-27b qwen3.6-hauhau:35b-a3b-q4_k_p"
+# The installed Unbound GGUF uses its own 1M Ollama model definition.
+MODEL_CONTEXT_OVERRIDES="$MODEL_CONTEXT_OVERRIDES inkling-2-mini-unbound-v3=1048576"
+MODEL_SELF_ROUTE_MODELS="$MODEL_SELF_ROUTE_MODELS inkling-2-mini-unbound-v3"
 MODEL_ALIASES="qwen3.8:27b-dflash dflash/qwen3.8-27b qwen3.8-abliterated:27b-dflash abliterated-dflash/qwen3.8-27b qwen3.6-hauhau:35b-a3b-q4_k_p"
 MODEL_BLOCKED_IDS="inkling-2-mini inkling-2-mini:latest"
 MODEL_BLOCKED_MESSAGE="Inkling 2 Mini uses the independent MLX-VLM provider; run: crouter mlx-vlm --model inkling-2-mini:latest"
 # Ollama's catalog appends :latest to these exact copies; keep their standard
 # basenames in the selected ID without stripping tags from other models.
-MODEL_ID_ALIASES="abliterated-dflash/qwen3.8-27b:latest=abliterated-dflash/qwen3.8-27b dflash/qwen3.8-27b:latest=dflash/qwen3.8-27b"
+MODEL_ID_ALIASES="abliterated-dflash/qwen3.8-27b:latest=abliterated-dflash/qwen3.8-27b dflash/qwen3.8-27b:latest=dflash/qwen3.8-27b inkling-2-mini-unbound-v3:latest=inkling-2-mini-unbound-v3"
 # Opt in only after installing the corresponding Ollama copies. Each keeps its
 # variant while exposing a standard basename for usage pricing.
 if [ "${OLLAMA_QWEN38_PRICING_ALIASES:-0}" = 1 ]; then
@@ -78,6 +81,7 @@ ollama_model_plan() {
     qwen3.8:27b-dflash|dflash/qwen3.8-27b) EFFORT=xhigh; _ollama_effort_cap=xhigh ;;
     abliterated-dflash/qwen3.8-27b) EFFORT=medium; _ollama_effort_cap=medium ;;
     qwen3.8*) EFFORT=medium; _ollama_effort_cap=medium ;;
+    inkling-2-mini-unbound-v3) CLIENT_OUTPUT_TOKENS=128000 ;;
   esac
   if [ "${OLLAMA_SONGE:-0}" = 1 ]; then
     case $1 in

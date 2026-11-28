@@ -4,6 +4,14 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.22] - 2026-11-28
+
+### Added
+
+- Route the installed `inkling-2-mini-unbound-v3` Ollama model with a
+  1,048,576-token Claude Code context and a 128,000-token client output
+  budget. The `:latest` tag resolves to the same model.
+
 ## [0.7.21] - 2026-11-28
 
 ### Fixed

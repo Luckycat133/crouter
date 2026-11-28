@@ -80,7 +80,12 @@ Current model defaults, effort and per-model window caps are defined in `provide
 
 DeepSeek request handling preserves the requested thinking/effort fields and reports effective local behavior without claiming unsupported budget control. Its text-only image fallback is deliberately model-scoped; other models retain their multimodal input. Changes here need focused offline coverage for model selection/caps, thinking pass-through, image scope, heartbeat interval, relay fidelity and cleanup.
 
-The exact Ollama IDs `qwen3.8-abliterated:27b-dflash` (declared 262,144-token client window) and `qwen3.6-hauhau:35b-a3b-q4_k_p` (declared 262,144-token client window) are registered in `providers/ollama.sh` alongside the DFlash and `inkling` profiles; tiers pin to the selected ID through `MODEL_SELF_ROUTE_MODELS`, and native Ollama definitions keep sampler/cache/MTP defaults, so crouter injects no extra inference settings. Declared windows are scoped per exact ID in `MODEL_CONTEXT_OVERRIDES`; selections without a declared override keep the 65,536-token fallback.
+Ollama profiles bind declared client windows to exact IDs in
+`MODEL_CONTEXT_OVERRIDES` and pin tiers through `MODEL_SELF_ROUTE_MODELS`.
+`inkling-2-mini-unbound-v3` and its normalized `:latest` tag declare
+1,048,576 tokens. The Ollama model definition owns its `num_ctx`, batch size,
+and DFlash2 settings. The relay forwards requests to Ollama without injecting
+inference options. The original `inkling-2-mini` remains on `mlx-vlm`.
 
 Qwen3.8 reference-price naming is opt-in through
 `OLLAMA_QWEN38_PRICING_ALIASES=1` in the local `config.sh`; the default keeps

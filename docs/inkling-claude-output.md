@@ -13,17 +13,17 @@ custom-model boolean capabilities do not declare a numeric output ceiling.
 There is no supported unrestricted-output setting or gateway capability field
 that removes this limit for these IDs.
 
-The `llama-cpp` and `mlx-vlm` providers therefore declare
-`CLIENT_OUTPUT_TOKENS=128000`. The launch environment uses this only when an
-explicit model/user `MAX_OUTPUT_TOKENS` is absent. The model capability field
+The `llama-cpp` and `mlx-vlm` providers and the exact Ollama Unbound v3
+profile declare `CLIENT_OUTPUT_TOKENS=128000`. The launch environment uses
+this only when an explicit model/user `MAX_OUTPUT_TOKENS` is absent. The model capability field
 `maxOutputTokens` remains null; the plan exposes the configured client setting
 as `client.outputBudgetTokens`, with `client.outputBudgetSource` identifying
 `provider-client-fallback` or `model-limit`. This is the value passed to Claude
 Code, which may apply its own ceiling; it is not a model capability guarantee.
 
-Context declarations remain524,288 for Unbound and1,048,576 for the original
-MLX model. Context and output are different limits. EOS, stops, available
-context and explicit request budgets still apply. Native Unbound can retain
+The native `llama-cpp` Unbound profile declares 524,288 tokens. The Ollama
+Unbound profile and the original MLX model declare 1,048,576. EOS, stops,
+available context and explicit request budgets still apply. Native Unbound can retain
 `--n-predict -1`; Claude Code still sends a finite per-request `max_tokens`.
 The MLX service's finite32768 fallback is overridden by explicit client budgets
 rather than clamping them. It prechecks input+requested output against context.

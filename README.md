@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.7.21-blue)
+![Version](https://img.shields.io/badge/version-0.7.22-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.7.21. Release history and in-progress changes are recorded in
+`VERSION` is 0.7.22. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -738,8 +738,8 @@ other Ollama models keep their existing policy. Native Ollama sampling, batch,
 context and drafting defaults are inherited, not copied into crouter. See
 [the local-model client contract](docs/local-client-output.md).
 
-For both Inkling providers, crouter sets a Claude Code-specific output request
-budget of128,000 tokens. Claude Code2.1.332 treats these real model IDs as
+For the configured Inkling model IDs, crouter sets a Claude Code-specific
+output request budget of 128,000 tokens. Claude Code 2.1.332 treats these IDs as
 unknown: its default is32,000 and its documented software ceiling is128,000.
 This uses that supported ceiling; it does not claim an Inkling model-output
 cap or unlimited generation. An explicit model/user `MAX_OUTPUT_TOKENS` wins.
@@ -748,8 +748,18 @@ setting separately in `client.outputBudgetTokens` and `client.outputBudgetSource
 Native model defaults remain independent; explicit client budgets still apply.
 See [the client-budget contract](docs/inkling-claude-output.md).
 
-The separately configured **Inkling 2 Mini Unbound v3 GGUF** uses the
-independent `llama-cpp` provider:
+With **Inkling 2 Mini Unbound v3 GGUF** installed in Ollama, launch it with:
+
+```sh
+crouter ollama inkling-2-mini-unbound-v3
+```
+
+The `:latest` tag selects the same model. crouter declares a 1,048,576-token
+window for this ID. The Ollama model owns the inference parameters. Ollama
+0.40.19 passed a short Anthropic Messages request with `num_ctx 1048576`,
+`num_batch 32`, Q8 KV and the DFlash2 draft at `draft_num_predict 5`.
+
+The separately configured native `llama-cpp` profile remains available:
 
 ```sh
 crouter llama-cpp

@@ -18,6 +18,7 @@ model maxOutputTokens remains unknown(null) and plans expose client budget/sourc
 | ollama | dflash/qwen3.8-27b |128000|
 | ollama | abliterated-dflash/qwen3.8-27b |128000|
 | ollama | qwen3.6-hauhau:35b-a3b-q4_k_p |128000|
+| ollama | inkling-2-mini-unbound-v3 (1M native definition) |128000|
 | bonsai | ternary-bonsai-2.5-27b |128000|
 | mlx-vlm | inkling-2-mini:latest |128000|
 | llama-cpp | inkling-2-mini-unbound-v3 |128000|
@@ -60,3 +61,7 @@ Sources:
 
 - [Claude Code environment variables](https://code.claude.com/docs/en/env-vars)
 - [Ollama OpenAI conversion](https://github.com/ollama/ollama/blob/main/openai/openai.go)
+
+The installed Ollama Unbound definition declares context1048576; its exact ID
+and :latest alias receive that client window. This is separate from the direct
+llama-cpp512K profile and is a metadata mapping, not a new1M-input test.
