@@ -71,8 +71,10 @@ async function listen(server, port) {
   return server.address().port;
 }
 async function cli(...args) {
+  const denyLookup = args[0] === 'fixture_no_owner';
+  if (denyLookup) args.shift();
   const child = spawn(process.env.TEST_SHELL, [path.join(root, 'bin/crouter'), 'all', ...args], {
-    cwd: root, env: {PATH: process.env.PATH, HOME: path.join(root, 'home'), XDG_STATE_HOME: path.join(root, 'state'),
+    cwd: root, env: {PATH: (denyLookup ? path.join(root, 'unavailable') + ':' : '') + process.env.PATH, HOME: path.join(root, 'home'), XDG_STATE_HOME: path.join(root, 'state'),
       NODE_BIN: process.env.NODE_BIN, CLAUDE_BIN: path.join(root, 'claude'), USER: 'crouter-fixture',
       CROUTER_GATEWAY_PORT: '0', CROUTER_PROVIDER_ASSETS: '0', TMPDIR: root, BONSAI_FIXTURE_TOKEN: 'fake-override-token'}
   });
@@ -106,6 +108,16 @@ async function main() {
     const remembered = await cli();
     assert.equal(remembered.defaultModel, 'bonsai/' + ids.modern);
     assert.equal(remembered.dispatch[ids.legacy].body.label, 'legacy');
+
+    const noLookup = path.join(root, 'unavailable');
+    fs.mkdirSync(noLookup);
+    fs.writeFileSync(path.join(noLookup, 'lsof'), '#!/bin/sh\nexit 1\n', {mode: 0o755});
+    const observed = log.length;
+    const unverified = await cli('fixture_no_owner');
+    assert.equal(unverified.dispatch[ids.modern].status, 502);
+    assert.equal(unverified.dispatch[ids.legacy].status, 200);
+    assert(!log.slice(observed).some(event => event.label === 'modern'));
+    console.log('ok    unified 2.5 sends no HTTP request where local peer ownership cannot be proved');
 
     modernStatus = 503;
     const failed = await cli();

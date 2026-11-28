@@ -2,11 +2,12 @@
 # Unified gateway lifecycle and route snapshots (formerly in bin/crouter).
 _emit_all_route_candidates() {
   CR_ACCOUNT_LIVE_NETWORK="$_route_catalog_network" \
-  CR_PREFIX="$PROVIDER_NAME" CR_MODELS="$1" CR_KEYPOOL_KEYS= CR_EXACT_MODELS="$3" \
+  CR_PREFIX="$PROVIDER_NAME" CR_MODELS="$1" CR_KEYPOOL_KEYS= CR_EXACT_MODELS="$3" CR_BONSAI_LOCAL_GUARD="${4:-}" \
   CR_SURFACE_CANDIDATES="$_surface_candidates" \
   CR_DEFAULT_URL="${DEFAULT_URL:-$2}" CR_DEFAULT_TYPE="${DEFAULT_AUTH_TYPE:-}" CR_DEFAULT_TOKEN="$_def_token" \
   CR_API_URL="${API_URL:-$2}" CR_API_TYPE="${API_AUTH_TYPE:-}" CR_API_KEY="$_api_key" \
   CR_EXPLICIT_API="${API_KEY_ENV:-}${API_KEY_REF:-}${API_URL:-}" \
+  CR_BONSAI_EXPLICIT_API_URL="${API_URL:-}" CR_BONSAI_EXPLICIT_DEFAULT_URL="${DEFAULT_URL:-}" \
   CR_AUTH_MODE="$AUTH_MODE" CR_AUTH_SCHEME="$_AUTH_SCHEME" CR_NONE_TOKEN="$_te" \
     catalog_exec "$NODE_BIN" "$LIB_DIR/route-build.js" candidates
 }
@@ -38,8 +39,13 @@ _build_bonsai_all_routes() {
         [ -n "$_br_exact_models" ] || continue
         # An operator-supplied provider endpoint is intentional. Explicit
         # API_URL / DEFAULT_URL still take precedence for their own candidate.
-        [ "$BASE_URL" = "$_br_legacy_url" ] || _br_exact_url=$BASE_URL
-        _emit_all_route_candidates "$_br_exact_models" "$_br_exact_url" 1 || return 1
+        _br_local_guard=
+        if [ "$BASE_URL" = "$_br_legacy_url" ]; then
+          _br_local_guard=1
+        else
+          _br_exact_url=$BASE_URL
+        fi
+        _emit_all_route_candidates "$_br_exact_models" "$_br_exact_url" 1 "$_br_local_guard" || return 1
         ;;
     esac
   done
