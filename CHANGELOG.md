@@ -4,6 +4,14 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.17] - 2026-11-28
+
+### Fixed
+
+- Start Antigravity Claude on the Opus 5.5 family at Medium and let `/effort`
+  select an account-supported tier for Opus or Sonnet 5.5 on a compatible
+  proxy. Explicit tier IDs still pin their level.
+
 ## [0.7.16] - 2026-11-28
 
 ### Fixed

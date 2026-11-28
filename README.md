@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.7.16-blue)
+![Version](https://img.shields.io/badge/version-0.7.17-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.7.16; release history and in-progress changes are recorded in
+`VERSION` is 0.7.17; release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -314,7 +314,7 @@ limit; the selected vendor model or native backend remains authoritative.
 | `aihubmix` | API | `coding-glm-5.1-free` | — | API MCP |
 | `anthropic` | Console API key | `claude-sonnet-5-5` | — | — |
 | `antigravity` | local proxy | `gemini-3.8-flash` | 1,048,576 | — |
-| `antigravity-claude` | local proxy | `claude-opus-5-5-medium` | 200,000 | — |
+| `antigravity-claude` | local proxy | `claude-opus-5-5` (Medium) | 1,000,000 | — |
 | `bedrock` | native AWS credentials | `sonnet` alias | — | — |
 | `bonsai` | local MLX / GGUF | `ternary-bonsai-2-27b` | 262,144 | — |
 | `mlx-vlm` | local official MLX-VLM | `inkling-2-mini:latest` | 1,048,576 | native APC / DSpark defaults |
@@ -667,6 +667,10 @@ With an effort-aware proxy, launch a Gemini family such as
 `crouter antigravity --model gemini-4-hydrogen` and use `/effort` inside Claude
 Code to switch between levels available to your account. An explicit tier ID
 such as `gemini-4-hydrogen-medium` pins the level.
+
+`crouter antigravity-claude` starts Opus 5.5 at Medium. To switch effort in
+Claude Code, use `/effort` with an effort-aware proxy. To start Sonnet 5.5,
+run `crouter antigravity-claude --model claude-sonnet-5-5`.
 
 Ollama exposes its native Anthropic compatibility endpoint at
 `http://127.0.0.1:11434`. The local crouter profile defaults to
