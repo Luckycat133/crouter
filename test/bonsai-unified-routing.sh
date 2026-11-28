@@ -37,7 +37,8 @@ const assert = require('node:assert/strict');
   process.stdout.write(JSON.stringify({defaultModel: process.env.ANTHROPIC_MODEL, dispatch}) + '\n');
 })().catch(error => {console.error(error); process.exitCode = 1;});
 JS
-TMP="$TMP" NODE_BIN="$NODE_BIN" TEST_SHELL="$TEST_SHELL" "$NODE_BIN" - <<'JS'
+export TMP NODE_BIN TEST_SHELL
+"$NODE_BIN" - <<'JS'
 const assert = require('node:assert/strict');
 const {once} = require('node:events');
 const {spawn} = require('node:child_process');
