@@ -42,7 +42,7 @@ const load = (name) => JSON.parse(fs.readFileSync(path.join(process.env.ASSET_DI
 const minimax = load('minimax').mcpServers;
 assert.deepStrictEqual(minimax['crouter-minimax-token-plan'], {
   command: 'uvx',
-  args: ['minimax-coding-plan-mcp==0.0.4', '-y'],
+  args: ['minimax-coding-plan-mcp==0.0.5', '-y'],
   env: {MINIMAX_API_KEY: 'plan-secret', MINIMAX_API_HOST: 'https://api.minimax.cn'},
 });
 

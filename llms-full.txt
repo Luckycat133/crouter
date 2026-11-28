@@ -160,7 +160,7 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
   - Plan Surface: `MiniMax-M3` across Opus/Sonnet/Haiku/Subagent.
   - API Surface: `MiniMax-M3.1-Flash` / `MiniMax-M3`.
 - **Context Window**: 1,000,000 tokens. Auto-Compaction = 1,000,000 tokens. Effort = `max`.
-- **Managed Assets**: `minimax-coding-plan-mcp==0.0.4` via `uvx`, plus session-scoped `minimax-cli` skill (`mmx-cli@1.0.19`).
+- **Managed Assets**: `minimax-coding-plan-mcp==0.0.5` via `uvx`, plus session-scoped `minimax-cli` skill (`mmx-cli@1.0.19`).
 
 #### 3. DashScope - Alibaba Model Studio (`dashscope`)
 - **Base Endpoint (Plan)**: `https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic`
