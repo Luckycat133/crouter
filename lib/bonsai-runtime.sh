@@ -21,11 +21,25 @@ bonsai_model_plan() {
   HEALTH_CHECK_URL=$BASE_URL/health
 }
 
+# Only trust a listener the OS attributes unambiguously to this user. An
+# absent, inaccessible or ambiguous result is not proof of ownership.
+bonsai_owned_native_listener() {
+  _bonsai_uid=$(id -u) || return 1
+  _bonsai_lsof=$(lsof -nP -i4TCP@127.0.0.1:8081 -sTCP:LISTEN -Fpu 2>/dev/null) || return 1
+  printf '%s\n' "$_bonsai_lsof" | awk -v owner="u$_bonsai_uid" '
+    /^p[1-9][0-9]*$/ { pid = substr($0, 2); processes++; next }
+    /^u[0-9]+$/ { if (!pid || $0 != owner) invalid = 1; owners++; next }
+    { invalid = 1 }
+    END { if (invalid || processes != 1 || owners != 1) exit 1; print pid }
+  '
+}
+
 # A model listing alone does not prove which model is loaded. MLX identifies
 # its pack in health; GGUF identifies its model file in props. Compare realpaths.
 bonsai_native_identity() {
-  _bonsai_native_health=$(curl -fsS --max-time 3 "http://127.0.0.1:8081/health" 2>/dev/null) || return 1
-  _bonsai_native_models=$(curl -fsS --max-time 3 "http://127.0.0.1:8081/v1/models" 2>/dev/null) || return 1
+  _bonsai_listener_before=$(bonsai_owned_native_listener) || return 1
+  _bonsai_native_health=$(curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:8081/health" 2>/dev/null) || return 1
+  _bonsai_native_models=$(curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:8081/v1/models" 2>/dev/null) || return 1
   _bonsai_native_status=$(node -e 'try { process.stdout.write(JSON.parse(process.argv[1]).status || ""); } catch { process.exit(1); }' "$_bonsai_native_health") || return 1
   _bonsai_native_props=
   _bonsai_gguf_model=
@@ -43,11 +57,11 @@ bonsai_native_identity() {
           process.stdout.write(path);
         } catch { process.exit(1); }
       ' "$_bonsai_native_plan") || return 1
-      _bonsai_native_props=$(curl -fsS --max-time 3 "http://127.0.0.1:8081/props" 2>/dev/null) || return 1
+      _bonsai_native_props=$(curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:8081/props" 2>/dev/null) || return 1
       ;;
     *) return 1 ;;
   esac
-  node -e '
+  _bonsai_verified_model=$(node -e '
     const fs = require("fs");
     try {
       const health = JSON.parse(process.argv[2]);
@@ -68,7 +82,10 @@ bonsai_native_identity() {
       if (!match) process.exit(1);
       process.stdout.write(match.id);
     } catch { process.exit(1); }
-  ' "$_bonsai_demo_dir/models/Ternary-Bonsai-2.5-27B-mlx-2bit" "$_bonsai_native_health" "$_bonsai_native_models" "$_bonsai_native_props" "$_bonsai_gguf_model" "$_bonsai_selected_model"
+  ' "$_bonsai_demo_dir/models/Ternary-Bonsai-2.5-27B-mlx-2bit" "$_bonsai_native_health" "$_bonsai_native_models" "$_bonsai_native_props" "$_bonsai_gguf_model" "$_bonsai_selected_model") || return 1
+  _bonsai_listener_after=$(bonsai_owned_native_listener) || return 1
+  [ "$_bonsai_listener_before" = "$_bonsai_listener_after" ] || return 1
+  printf '%s\n' "$_bonsai_verified_model"
 }
 
 bonsai_start() {
@@ -83,7 +100,7 @@ bonsai_start() {
     if ! _bonsai_upstream_model=$(bonsai_native_identity); then
       # Never replace, kill or silently reuse an incompatible existing listener.
       if lsof -nP -iTCP:8081 -sTCP:LISTEN >/dev/null 2>&1; then
-        die 'Bonsai native service on port 8081 cannot be verified as the selected Bonsai 2.5 model'
+        die 'Bonsai native service on port 8081 cannot be verified as the selected Bonsai 2.5 model owned by this user'
       fi
       if [ -x "$_bonsai_demo_dir/scripts/start_bonsai25_agent_server.sh" ]; then
         nohup "$_bonsai_demo_dir/scripts/start_bonsai25_agent_server.sh" >>/tmp/crouter-bonsai-native.log 2>&1 &

@@ -49,6 +49,7 @@ cat > "$TMP_DIR/bin/curl" <<'CURL'
 for arg do case $arg in http://*) url=$arg ;; esac; done
 case $url in
   http://127.0.0.1:8081/health)
+    printf 'health\n' >> "$FIXTURE_DIR/native-probes"
     [ "$FIXTURE_NATIVE_STATE" != absent ] || [ -s "$FIXTURE_DIR/native-pid" ] || exit 1
     if [ "$FIXTURE_NATIVE_BACKEND" = gguf ]; then
       printf '{"status":"ok"}'
@@ -78,7 +79,20 @@ cat > "$TMP_DIR/bin/lsof" <<'LSOF'
 # Only the native fixture service already exists.
 case " $* " in
   *' -iTCP:11438 '*) exit 0 ;;
-  *' -iTCP:8081 '*) [ "$FIXTURE_NATIVE_STATE" != absent ] ;;
+  *' -iTCP:8081 '* | *' -i4TCP@127.0.0.1:8081 '*)
+    [ "$FIXTURE_NATIVE_STATE" != absent ] || [ -s "$FIXTURE_DIR/native-pid" ] || exit 1
+    case " $* " in
+      *' -Fpu '*)
+        case "$FIXTURE_OWNER" in
+          current) printf 'p12345\nu%s\n' "$(id -u)" ;;
+          different) printf 'p12345\nu%s\n' "$(($(id -u) + 1))" ;;
+          ambiguous) printf 'p12345\nu%s\np12346\nu%s\n' "$(id -u)" "$(id -u)" ;;
+          unavailable) exit 1 ;;
+          changed)
+            if [ -e "$FIXTURE_DIR/native-probes" ]; then pid=12346; else pid=12345; fi
+            printf 'p%s\nu%s\n' "$pid" "$(id -u)" ;;
+        esac ;;
+    esac ;;
   *) exit 1 ;;
 esac
 LSOF
@@ -148,10 +162,23 @@ NODE
 [ ! -e "$TMP_DIR/wrapper-checks" ]
 launch_status=0
 HOME="$TMP_DIR/home" XDG_STATE_HOME="$TMP_DIR/state" USER=crouter-fixture \
-  FIXTURE_DIR="$TMP_DIR" FIXTURE_NATIVE_STATE="${FIXTURE_NATIVE_STATE:-compatible}" BONSAI_DEMO_DIR="$TMP_DIR/demo" CLAUDE_BIN="$TMP_DIR/claude" \
+  FIXTURE_DIR="$TMP_DIR" FIXTURE_OWNER="${FIXTURE_OWNER:-current}" FIXTURE_NATIVE_STATE="${FIXTURE_NATIVE_STATE:-compatible}" BONSAI_DEMO_DIR="$TMP_DIR/demo" CLAUDE_BIN="$TMP_DIR/claude" \
   FIXTURE_NATIVE_BACKEND="${FIXTURE_NATIVE_BACKEND:-mlx}" FIXTURE_WRAPPER_PRESENT="${FIXTURE_WRAPPER_PRESENT:-0}" FIXTURE_IDENTITY="${FIXTURE_IDENTITY:-valid}" \
   PATH="$TMP_DIR/bin:$PATH" "${TEST_SHELL:-sh}" "$REPO/bin/crouter" \
   bonsai --model ternary-bonsai-2.5-27b --once > "$TMP_DIR/output" 2> "$TMP_DIR/error" || launch_status=$?
+if [ "${FIXTURE_OWNER:-current}" != current ]; then
+  [ "$launch_status" -ne 0 ]
+  grep -Fq 'owned by this user' "$TMP_DIR/error"
+  if [ "$FIXTURE_OWNER" = changed ]; then
+    [ -s "$TMP_DIR/native-probes" ]
+  else
+    [ ! -e "$TMP_DIR/native-probes" ]
+  fi
+  [ ! -e "$TMP_DIR/adapter-pid" ]
+  [ ! -e "$TMP_DIR/native-pid" ]
+  printf 'ok    native listener owner check rejects %s without starting the adapter\n' "$FIXTURE_OWNER"
+  exit 0
+fi
 if [ "${FIXTURE_IDENTITY:-valid}" != valid ]; then
   [ "$launch_status" -ne 0 ]
   grep -Fq 'cannot be verified as the selected Bonsai 2.5 model' "$TMP_DIR/error"
