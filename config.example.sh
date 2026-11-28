@@ -29,6 +29,8 @@
 # Optional Qwen3.8 Vibe reference-price aliases. Default: 0 (off).
 # Create the native Ollama aliases documented in README before enabling.
 #OLLAMA_QWEN38_PRICING_ALIASES=1
+# Route the two local Qwen3.8 DFlash variants through a running Songe service.
+#OLLAMA_SONGE=1
 
 # Independent mlx-vlm provider: native launcher/model link and shared env.
 # Default model: inkling-2-mini:latest; see README.

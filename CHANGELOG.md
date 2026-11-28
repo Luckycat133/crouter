@@ -4,6 +4,14 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.18] - 2026-11-28
+
+### Added
+
+- Route the two local Qwen 3.8 DFlash variants through Songe with
+  `OLLAMA_SONGE=1`. The adapter keeps the Claude-facing model ID for Vibe
+  Usage and selects the corresponding original Songe learner for inference.
+
 ## [0.7.17] - 2026-11-28
 
 ### Fixed
@@ -11,8 +19,17 @@ All notable changes to this local setup are documented in this file.
 - Start Antigravity Claude on the Opus 5.5 family at Medium and let `/effort`
   select an account-supported tier for Opus or Sonnet 5.5 on a compatible
   proxy. Explicit tier IDs still pin their level.
-- Pin the MiniMax Token Plan MCP to `minimax-coding-plan-mcp==0.0.5`; `0.0.4`
-  resolved MCP SDK 2.x, where `FastMCP` was renamed to `MCPServer`.
+
+## [0.7.16] - 2026-11-28
+
+### Fixed
+
+- Pin the MiniMax Token Plan MCP to `minimax-coding-plan-mcp==0.0.5`. The
+  previous `0.0.4` pin declared `mcp[cli]>=1.6.0` with no upper bound, so a
+  fresh resolve pulled MCP SDK 2.x, where `FastMCP` was renamed to
+  `MCPServer`; the server then aborted at import and the session MCP closed
+  its connection. Release `0.0.5` declares `mcp[cli]<3,>=2.0.0` and is verified
+  over stdio against `initialize` and `tools/list`.
 
 ## [0.7.15] - 2026-11-28
 

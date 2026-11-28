@@ -102,6 +102,15 @@ with the standard `qwen3.8-27b` reference price. No Vibe CLI patch, raw
 transcript rewrite or historical upload migration is involved. Native copy
 creation and CLI `--plan` / `--apply-only` do not load models.
 
+With `OLLAMA_SONGE=1`, the two Qwen 3.8 DFlash variants use the
+session-owned Anthropic adapter on a dynamic loopback port. The adapter translates
+Claude Messages to Songe's OpenAI-compatible endpoint at
+`127.0.0.1:7613/v1/chat/completions`. It sends each variant to its original
+Songe learner and returns the incoming Claude-facing model ID so Vibe
+Usage can still match the pricing alias. Songe controls which learners
+read its shared conversation pool. Startup reports when Songe is
+unreachable. Other Ollama models use their existing routes.
+
 ## Inkling native transport
 
 `providers/mlx-vlm.sh` declares the independent `mlx-vlm` provider, default

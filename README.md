@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.7.17-blue)
+![Version](https://img.shields.io/badge/version-0.7.18-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.7.17; release history and in-progress changes are recorded in
+`VERSION` is 0.7.18. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -789,9 +789,8 @@ keep their existing IDs. When enabled, the old IDs resolve to these aliases,
 with all tiers pinned to the selected variant and a 262,144-token window.
 The two new aliases also normalize their directory-listed `:latest` forms
 to the untagged names; other tags are not rewritten.
-The abliterated variant retains medium effort; the standard DFlash variant
-retains xhigh and its named-effort rewrite. Both use the Ollama relay on
-11435, separate from the bare `qwen3.8-27b` MLX profile.
+The Abliterated variant defaults to medium effort, and the standard DFlash
+variant defaults to xhigh. The direct Ollama relay uses port 11435.
 
 Vibe's current pricing matcher recognizes the aliases **without `:latest`**
 as `qwen3.8-27b`. These are reference API-cost estimates for local use;
@@ -805,6 +804,13 @@ and subsequent Vibe cloud ingestion must be checked during normal use.
 ```sh
 crouter ollama qwen3.8:27b-dflash
 ```
+
+To record either DFlash variant with Songe, start Songe on `127.0.0.1:7613`
+and set `OLLAMA_SONGE=1` in `config.sh`. Keep
+`OLLAMA_QWEN38_PRICING_ALIASES=1` to use the Vibe Usage reference-price names.
+New crouter Ollama sessions translate Claude Messages on a session-owned
+loopback port and send them to the corresponding Songe learner. Songe uses a shared
+conversation pool. Set `OLLAMA_SONGE=0` to use the direct Ollama relay again.
 
 An explicitly selected `qwen3.8-27b` retains the MLX adapter at port 11436,
 `max` effort and its 262,144-token cap. That preset expects an OpenAI-compatible MLX

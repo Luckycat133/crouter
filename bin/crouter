@@ -207,8 +207,10 @@ cmd_run() {
     trap '_crouter_prelaunch_cleanup; exit 130' INT
     trap '_crouter_prelaunch_cleanup; exit 143' TERM
     _main_model=$LAUNCH_MODEL
+    _local_adapter_url=
     run_pre_start
-    BASE_URL=$LAUNCH_SOURCE_URL
+    # A session-owned loopback adapter may bind its port at startup.
+    BASE_URL=${_local_adapter_url:-$LAUNCH_SOURCE_URL}
     if is_dual_source; then resolve_dual_source; start_dual_failover
     elif [ "${AUTH_MODE:-}" = surfaces ]; then start_surface_pool
     elif [ "${AUTH_MODE:-}" = keypool ]; then

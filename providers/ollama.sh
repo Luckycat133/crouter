@@ -72,14 +72,44 @@ ollama_model_plan() {
     abliterated-dflash/qwen3.8-27b) EFFORT=medium; _ollama_effort_cap=medium ;;
     qwen3.8*) EFFORT=medium; _ollama_effort_cap=medium ;;
   esac
+  if [ "${OLLAMA_SONGE:-0}" = 1 ]; then
+    case $1 in
+      qwen3.8:27b-dflash|dflash/qwen3.8-27b|qwen3.8-abliterated:27b-dflash|abliterated-dflash/qwen3.8-27b)
+        MODEL_SERVICE=ollama-songe-adapter
+        BASE_URL=http://127.0.0.1:7613
+        HEALTH_CHECK_URL=$BASE_URL/v1/models
+        return 0
+        ;;
+    esac
+  fi
   HEALTH_CHECK_URL=$BASE_URL/health
 }
 
 PRE_START='
 _OLLAMA_HEARTBEAT_PROXY_PID=
 _MLX_PROXY_PID=
+_OLLAMA_SONGE_PROXY_PID=
+_songe_startup=
 _local_selected_model=${_main_model:-$MODEL}
-if [ "$MODEL_SERVICE" = mlx-anthropic-adapter ]; then
+if [ "$MODEL_SERVICE" = ollama-songe-adapter ]; then
+  curl -fsS --max-time 3 "$HEALTH_CHECK_URL" >/dev/null ||
+    die "Songe is unavailable at http://127.0.0.1:7613"
+  # Each Claude session owns its listener and can exit independently.
+  _songe_startup=$(mktemp "${TMPDIR:-/tmp}/crouter-songe.XXXXXX") || die "Cannot create Songe startup file"
+  OLLAMA_SONGE_ADAPTER=1 MLX_INHERIT_DEFAULTS=1 MLX_PROXY_HOST=127.0.0.1 MLX_PROXY_PORT=0 MLX_UPSTREAM_HOST=127.0.0.1 MLX_UPSTREAM_PORT=7613 nohup node "$ROOT_DIR/lib/anthropic-openai-proxy.mjs" >"$_songe_startup" 2>&1 &
+  _OLLAMA_SONGE_PROXY_PID=$!
+  for _songe_try in 1 2 3 4 5 6 7 8 9 10; do
+    _songe_port=$(sed -n "s/^Songe Anthropic adapter listening on http:\/\/127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p" "$_songe_startup")
+    [ -n "$_songe_port" ] && break
+    kill -0 "$_OLLAMA_SONGE_PROXY_PID" 2>/dev/null || break
+    sleep 0.2
+  done
+  rm -f "$_songe_startup"
+  _songe_startup=
+  [ -n "$_songe_port" ] || die "Songe adapter failed to start"
+  _local_adapter_url=http://127.0.0.1:$_songe_port
+  unset _songe_port _songe_try
+elif [ "$MODEL_SERVICE" = mlx-anthropic-adapter ]; then
   _mlx_upstream_url="http://$_mlx_upstream_host:$_mlx_upstream_port"
   _mlx_expected_upstream="\"upstream\":\"$_mlx_upstream_host:$_mlx_upstream_port\""
   curl -fsS --max-time 3 "$_mlx_upstream_url/v1/models" >/dev/null 2>&1 || die "MLX-VLM not reachable at $_mlx_upstream_url"
@@ -158,5 +188,7 @@ fi
 unset _local_selected_model _ollama_effort_cap _ollama_dflash_versions _ollama_system_order_models _ollama_template_info _ollama_template_mode _ollama_health _mlx_upstream_host _mlx_upstream_port _mlx_upstream_url _mlx_expected_upstream _mlx_health
 '
 
-POST_STOP='if [ -n "${_OLLAMA_HEARTBEAT_PROXY_PID:-}" ]; then kill "$_OLLAMA_HEARTBEAT_PROXY_PID" 2>/dev/null || true; wait "$_OLLAMA_HEARTBEAT_PROXY_PID" 2>/dev/null || true; _OLLAMA_HEARTBEAT_PROXY_PID=; fi; if [ -n "${_MLX_PROXY_PID:-}" ]; then kill "$_MLX_PROXY_PID" 2>/dev/null || true; wait "$_MLX_PROXY_PID" 2>/dev/null || true; _MLX_PROXY_PID=; fi'
+POST_STOP='if [ -n "${_OLLAMA_HEARTBEAT_PROXY_PID:-}" ]; then kill "$_OLLAMA_HEARTBEAT_PROXY_PID" 2>/dev/null || true; wait "$_OLLAMA_HEARTBEAT_PROXY_PID" 2>/dev/null || true; _OLLAMA_HEARTBEAT_PROXY_PID=; fi; if [ -n "${_MLX_PROXY_PID:-}" ]; then kill "$_MLX_PROXY_PID" 2>/dev/null || true; wait "$_MLX_PROXY_PID" 2>/dev/null || true; _MLX_PROXY_PID=; fi
+if [ -n "${_OLLAMA_SONGE_PROXY_PID:-}" ]; then kill "$_OLLAMA_SONGE_PROXY_PID" 2>/dev/null || true; wait "$_OLLAMA_SONGE_PROXY_PID" 2>/dev/null || true; _OLLAMA_SONGE_PROXY_PID=; fi
+if [ -n "${_songe_startup:-}" ]; then rm -f "$_songe_startup"; _songe_startup=; fi'
 HEALTH_CHECK_URL="http://127.0.0.1:11435/health"
