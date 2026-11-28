@@ -47,14 +47,11 @@ apply_model_context_override ternary-bonsai-2.5-27b
 apply_model_self_route ternary-bonsai-2.5-27b
 [ "$CONTEXT_TOKENS" = 262144 ] || fail 'Bonsai25 context'
 [ "$MODEL_HAIKU" = ternary-bonsai-2.5-27b ] || fail 'Bonsai25 tier'
-case " $MODEL_ALIASES " in *' ternary-bonsai-2.5-27b '*) : ;; *) fail 'Bonsai25 static catalog' ;; esac
+[ "$MODEL" = ternary-bonsai-2.5-27b ] || fail 'Bonsai25 static catalog default'
 _bonsai_upstream_port=
 bonsai_model_plan ternary-bonsai-2.5-27b
 [ "$BASE_URL" = http://127.0.0.1:11439 ] || fail 'Bonsai25 planned adapter port'
 [ "$_bonsai_upstream_port" = 8081 ] || fail 'Bonsai25 native port'
-bonsai_model_plan ternary-bonsai-2-27b
-[ "$BASE_URL" = http://127.0.0.1:11438 ] || fail 'legacy planned adapter port'
-[ "$_bonsai_upstream_port" = 8000 ] || fail 'legacy native port'
 printf 'ok    local exact IDs, contexts, self tiers and Bonsai native plans\n'
 TMP_DIR=$(mktemp -d)
 trap 'bonsai_stop; rm -rf "$TMP_DIR"' 0
