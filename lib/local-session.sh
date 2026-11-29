@@ -2,7 +2,15 @@
 # Run an existing local provider hook in an owned worker while Claude opens.
 # The worker inherits the sealed plan and owns the original cleanup globals.
 local_session_worker() {
-  _local_self=$("$NODE_BIN" -p 'process.ppid') || exit 1
+  # A command substitution may have its own transient shell PID. Consume the
+  # actual job PID registered by the parent instead of deriving it through it.
+  _local_registration_wait=0
+  while [ ! -s "$_LOCAL_SESSION_DIR/worker.json" ]; do
+    _local_registration_wait=$((_local_registration_wait + 1))
+    [ "$_local_registration_wait" -lt 200 ] || exit 1
+    sleep 0.05
+  done
+  _local_self=$("$NODE_BIN" -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid))' "$_LOCAL_SESSION_DIR/worker.json") || exit 1
   _local_self_stamp=$(LC_ALL=C ps -p "$_local_self" -o lstart=) || exit 1
   _local_guard=
   _local_worker_cleaned=0
@@ -29,9 +37,9 @@ local_session_worker() {
     const fs=require("fs"),path=require("path");
     const [dir,url,context,model]=process.argv.slice(1);
     const file=path.join(dir,"backend.json");
-    fs.writeFileSync(file+".tmp",JSON.stringify({url,context:Number(context),model}),{mode:0o600});
+    fs.writeFileSync(file+".tmp",JSON.stringify({url,context:context?Number(context):null,model}),{mode:0o600});
     fs.renameSync(file+".tmp",file);
-  ' "$_LOCAL_SESSION_DIR" "${_local_adapter_url:-$BASE_URL}" "$CONTEXT_TOKENS" "$LAUNCH_MODEL" || exit 1
+  ' "$_LOCAL_SESSION_DIR" "${_local_adapter_url:-$BASE_URL}" "${RUNTIME_CONTEXT_TOKENS:-$CONTEXT_TOKENS}" "$LAUNCH_MODEL" || exit 1
   while :; do sleep 1 & wait "$!"; done
 }
 

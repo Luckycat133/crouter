@@ -140,18 +140,21 @@ for (const file of [fresh, saved]) {
 NODE
   [ "$(cat "$TMP_DIR/state/crouter/last-model-mlx-vlm")" = "$fixture_model" ] || fail 'selection was saved under another provider'
 done
+# Actual Ollama model names are now generic. The retired switch must not
+# redirect a real installed name into the MLX provider or inherit its limits.
 for old_flag in 0 1; do
   printf 'OLLAMA_INKLING_MLX_VLM=%s\n' "$old_flag" > "$REPO/config.sh"
   for fixture_model in inkling-2-mini inkling-2-mini:latest; do
-    for action in --plan --apply-only --once; do
-      if invoke ollama --model "$fixture_model" "$action" > "$TMP_DIR/legacy-output" 2> "$TMP_DIR/legacy-error"; then
-        fail 'Ollama still accepted an Inkling model'
-      fi
-      grep -Fq 'crouter mlx-vlm' "$TMP_DIR/legacy-error" || fail 'legacy rejection omitted the new command'
-    done
+    invoke ollama --model "$fixture_model" --plan > "$TMP_DIR/legacy-output"
+    node - "$TMP_DIR/legacy-output" "$fixture_model" <<'NODE'
+const assert=require('node:assert/strict');const p=JSON.parse(require('node:fs').readFileSync(process.argv[2],'utf8'));
+assert.equal(p.model,process.argv[3]);assert.equal(p.source.provider,'ollama');
+assert.equal(p.source.origin,'http://127.0.0.1:11435');assert.equal(p.effort,null);assert.equal(p.contextTokens,null);
+NODE
   done
+  invoke ollama --model inkling-2-mini:latest --apply-only > "$TMP_DIR/legacy-output"
 done
-[ ! -e "$TMP_DIR/state/crouter/last-model-ollama" ] || fail 'rejected legacy selection changed Ollama state'
+[ "$(cat "$TMP_DIR/state/crouter/last-model-ollama")" = inkling-2-mini:latest ] || fail 'generic Ollama model selection was not saved'
 if run --model another-model --plan > "$TMP_DIR/unknown-output" 2> "$TMP_DIR/unknown-error"; then fail 'native provider accepted another model'; fi
 (
   ROOT_DIR=$REPO PROVIDERS_DIR=$REPO/providers STATE_DIR=$TMP_DIR/empty-state
@@ -239,4 +242,4 @@ grep -Fq qwen3.8:27b-dflash "$TMP_DIR/filtered-catalog" || fail 'catalog filteri
 native_state=compatible adapter_state=compatible
 if NODE_BIN=/definitely/missing/node invoke doctor mlx-vlm > "$TMP_DIR/doctor" 2> "$TMP_DIR/doctor-error"; then fail 'MLX-VLM doctor accepted a missing Node runtime'; fi
 grep -Fq 'node unavailable' "$TMP_DIR/doctor" || fail 'MLX-VLM doctor omitted its Node requirement'
-printf 'ok    Inkling leaves Ollama catalogs and routes; independent provider checks Node\n'
+printf 'ok    generic Ollama names preserve source; explicit blocklists remain scoped; independent provider checks Node\n'

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Provider: local MLX and Ollama models exposed to Claude Code.
 PROVIDER_NAME="ollama"
-PROVIDER_DESC="Local models: multimodal MLX Qwen3.8 and Ollama DeepSeek"
+PROVIDER_DESC="Installed Ollama models with retained model-specific profiles"
 
 BASE_URL="http://127.0.0.1:11435"
 # Default to the DFlash profile while preserving explicit selections.
@@ -16,7 +16,7 @@ MODEL_SELF_ROUTE_MODELS="deepseek-v4-flash:q8 deepseek-v4-flash qwen3.8-27b qwen
 MODEL_CONTEXT_OVERRIDES="$MODEL_CONTEXT_OVERRIDES inkling-2-mini-unbound-v3=1048576"
 MODEL_SELF_ROUTE_MODELS="$MODEL_SELF_ROUTE_MODELS inkling-2-mini-unbound-v3"
 MODEL_ALIASES="qwen3.8:27b-dflash dflash/qwen3.8-27b qwen3.8-abliterated:27b-dflash abliterated-dflash/qwen3.8-27b qwen3.6-hauhau:35b-a3b-q4_k_p"
-MODEL_BLOCKED_IDS="inkling-2-mini inkling-2-mini:latest qwen3.6-hauhau:35b-a3b-mlx qwen3.6-hauhau:35b-a3b-mlx:latest"
+MODEL_BLOCKED_IDS="qwen3.6-hauhau:35b-a3b-mlx qwen3.6-hauhau:35b-a3b-mlx:latest"
 MODEL_BLOCKED_MESSAGE="This model route is unavailable through Ollama. Inkling: crouter mlx-vlm --model inkling-2-mini:latest; Hauhau MLX: crouter splash --model qwen3.6"
 # Ollama's catalog appends :latest to these exact copies; keep their standard
 # basenames in the selected ID without stripping tags from other models.
@@ -65,9 +65,12 @@ ollama_model_plan() {
   ASSET_PLUGIN_DIRS=
   MODEL_SERVICE=ollama-heartbeat
   BASE_URL=http://127.0.0.1:11435
-  EFFORT=max
+  # Unknown installed models inherit the backend/Modelfile defaults.
+  EFFORT=
   case $1 in
+    deepseek-v4-flash:q8|deepseek-v4-flash|qwen3.6-hauhau:35b-a3b-q4_k_p) EFFORT=max ;;
     qwen3.8-27b)
+      EFFORT=max
       MODEL_SERVICE=mlx-anthropic-adapter
       BASE_URL=http://127.0.0.1:11436
       ASSET_PLUGIN_DIRS="$ROOT_DIR/assets/plugins/qwen-local-multimodal"
@@ -84,8 +87,8 @@ ollama_model_plan() {
     # The patched DFlash profile can use xhigh. The relay also caps overrides.
     qwen3.8:27b-dflash|dflash/qwen3.8-27b) EFFORT=xhigh; _ollama_effort_cap=xhigh ;;
     abliterated-dflash/qwen3.8-27b) EFFORT=medium; _ollama_effort_cap=medium ;;
-    qwen3.8*) EFFORT=medium; _ollama_effort_cap=medium ;;
-    inkling-2-mini-unbound-v3) CLIENT_OUTPUT_TOKENS=128000 ;;
+    qwen3.8-27b-heretic:q4|qwen3.8-27b-heretic:q4-dflash|qwen3.8-27b-heretic|qwen3.8-abliterated:27b-dflash) EFFORT=medium; _ollama_effort_cap=medium ;;
+    inkling-2-mini-unbound-v3) EFFORT=max; CLIENT_OUTPUT_TOKENS=128000 ;;
   esac
   HEALTH_CHECK_URL=$BASE_URL/health
 }

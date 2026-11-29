@@ -1,7 +1,7 @@
 #!/bin/sh
 # Splash's native Anthropic Messages API; no protocol or inference adapter.
 PROVIDER_NAME="splash"
-PROVIDER_DESC="Local Splash: official Inkling 2 Mini, Inkling Unbound v3 GGUF, HauhauCS Qwen3.6 and Qwen3.8 MLX"
+PROVIDER_DESC="Local Splash models with automatic defaults and model profiles"
 _splash_inkling_port=${SPLASH_INKLING_PORT:-11570}
 _splash_qwen36_port=${SPLASH_QWEN36_PORT:-11571}
 _splash_qwen38_port=${SPLASH_QWEN38_PORT:-11572}

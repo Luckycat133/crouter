@@ -236,6 +236,9 @@ cmd_run() {
         fi
         ;;
     esac
+    if [ "$PROVIDER_NAME" = splash ] && [ -n "${_LOCAL_MODEL_PLAN:-}" ] && [ "$_SPLASH_DEFER_START" -eq 1 ] && [ "${CROUTER_LOCAL_WAIT_FOR_READY:-0}" != 1 ]; then
+      _LOCAL_DEFER_START=1
+    fi
     run_pre_start
     # A session-owned loopback adapter may bind its port at startup.
     BASE_URL=${_local_adapter_url:-$LAUNCH_SOURCE_URL}
@@ -271,8 +274,15 @@ case $cmd in
     exec "$NODE_BIN" "$LIB_DIR/home.js" "$ROOT_DIR" ;;
   _inventory) [ $# -eq 0 ] || die 'inventory does not accept arguments'; cmd_inventory ;;
   models)
-    case ${1:-} in ''|-h|--help) info 'usage: crouter models <provider> [--list|--list-free|--current|--set <id>] [--refresh]'; exit 0 ;; esac
-    load_provider "$1"; shift; catalog_run "$@" ;;
+    case ${1:-} in ''|-h|--help) info 'usage: crouter models <provider> [--list|--list-free|--current|--set <id>] [--refresh]'; info '       crouter models <local-provider> --add-local <id> --source <path> [--python <path>|--binary <path>] [options]'; exit 0 ;; esac
+    _models_provider=$1; shift
+    if [ "${1:-}" = --add-local ]; then
+      shift
+      [ $# -ge 1 ] || die 'usage: crouter models <provider> --add-local <id> --source <path> [options]'
+      [ -n "$NODE_BIN" ] || die 'Registering a local model requires Node.js'
+      exec "$NODE_BIN" "$LIB_DIR/local-model-profiles.js" register "$_models_provider" "$@"
+    fi
+    load_provider "$_models_provider"; catalog_run "$@" ;;
   help|-h|--help) usage ;;
   version|-V|--version) info "crouter $VERSION"; exit 0 ;;
   list)

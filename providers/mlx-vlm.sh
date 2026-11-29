@@ -1,7 +1,7 @@
 #!/bin/sh
 # Provider: native MLX-VLM inference, independent of Ollama.
 PROVIDER_NAME="mlx-vlm"
-PROVIDER_DESC="Local MLX-VLM: Inkling 2 Mini"
+PROVIDER_DESC="Local MLX-VLM models and retained tuned profiles"
 
 BASE_URL="http://127.0.0.1:11440"
 MODEL="inkling-2-mini:latest"

@@ -95,12 +95,13 @@ for _incompatible_relay in effort version; do
   esac
 done
 
+# Unregistered Qwen-family names no longer inherit another model's effort.
 _main_model=qwen3.8:older-profile
 EXTRA_ENV=$_base_extra_env
-CROUTER_TEST_EFFORT_CAP=medium
+CROUTER_TEST_EFFORT_CAP=
 ollama_model_plan "$_main_model"
 eval "$PRE_START"
-[ "$EFFORT" = medium ] || fail 'legacy Qwen effort cap must remain medium'
+[ -z "$EFFORT" ] || fail 'unknown Qwen model must inherit its backend effort default'
 assert_no_output_cap
 
 for _abliterated_id in qwen3.8-abliterated:27b-dflash abliterated-dflash/qwen3.8-27b; do

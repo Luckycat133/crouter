@@ -42,8 +42,7 @@ try {
   assert.equal(compiled.status, 0, compiled.stderr);
   const ollamaRoute = JSON.parse(compiled.stdout);
   const blockedModels = ollamaRoute.blockedModels;
-  assert.deepEqual(blockedModels, ['inkling-2-mini', 'inkling-2-mini:latest',
-    'qwen3.6-hauhau:35b-a3b-mlx', 'qwen3.6-hauhau:35b-a3b-mlx:latest']);
+  assert.deepEqual(blockedModels, ['qwen3.6-hauhau:35b-a3b-mlx', 'qwen3.6-hauhau:35b-a3b-mlx:latest']);
   assert.deepEqual(ollamaRoute.models, ['qwen'], 'actual provider policy reaches route compilation');
   // A stale snapshot must also be filtered independently by the gateway.
   ollamaRoute.models.push(...blockedModels);
@@ -80,13 +79,15 @@ try {
   for (const [model, expected] of [
     ['mlx-vlm/inkling-2-mini:latest', 'inkling-2-mini:latest'],
     ['ollama/qwen', 'qwen'],
+    ['ollama/inkling-2-mini', 'inkling-2-mini'],
+    ['ollama/inkling-2-mini:latest', 'inkling-2-mini:latest'],
     ['ollama/unlisted-custom-model', 'unlisted-custom-model'],
     ['ollama/qwen3.6-hauhau:35b-a3b-mlx-custom', 'qwen3.6-hauhau:35b-a3b-mlx-custom'],
   ]) {
     const allowed = await send(model); assert.equal(allowed.status, 200);
     assert.equal((await allowed.json()).model, expected);
   }
-  assert.equal(requests.length, 4);
+  assert.equal(requests.length, 6);
   console.log('ok    gateway rejects exact blocked provider/model pairs and preserves other routes');
 } finally {
   if (gateway && gateway.exitCode === null) { const ended = once(gateway, 'exit'); gateway.kill(); await ended; }

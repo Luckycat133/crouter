@@ -1,7 +1,7 @@
 #!/bin/sh
 # Provider: the configured native Inkling Unbound GGUF runtime, not Ollama.
 PROVIDER_NAME="llama-cpp"
-PROVIDER_DESC="Local llama.cpp: Inkling 2 Mini Unbound v3"
+PROVIDER_DESC="Local llama.cpp GGUF models and retained tuned profiles"
 
 BASE_URL="http://127.0.0.1:11441"
 MODEL="inkling-2-mini-unbound-v3"

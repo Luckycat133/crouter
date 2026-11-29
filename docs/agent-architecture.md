@@ -41,6 +41,49 @@ ceiling while the per-session gate's `frontend.json` records
 native verification and the gate's capacity check. `-p` / `--print` retains
 the synchronous actual-context path described above.
 
+## Generic local model registry
+
+`lib/local-model-profiles.js` reads schema-1 `models` entries from
+`CROUTER_LOCAL_MODELS_FILE` or
+`${XDG_CONFIG_HOME:-$HOME/.config}/crouter/local-models.json`. The registry is
+local configuration, not a discovery download or a model installer. It merges
+with built-in catalogs and binds each exact provider/ID to its own sealed
+source, backend, executable, ports and optional limits. A matching registry
+entry explicitly takes precedence over the built-in preset for future
+launches; absence of that entry preserves the original launcher and tuning.
+`--replace` is required to replace an existing registry entry. Exact
+registered IDs resolve before legacy aliases; registering Splash `inkling`
+explicitly therefore overrides alias interpretation for that selection. IDs
+cannot begin with `-` or contain empty/dot path segments. For generic Splash
+names needing normalization, private hashed engine IDs and official served-name
+aliases preserve the public name, including `@`, brackets or nested slashes.
+Built-in identity mappings remain unchanged.
+
+Generic backends are MLX-VLM, llama.cpp and Splash; Bonsai selects one of the
+first two as a family profile. This does not implement MLX-LM. Managed
+arguments bind local source, loopback ports and served identity, plus optional
+local draft/projector. Extra arguments cannot replace managed transport,
+source, model identity or credentials. MLX-VLM uses the existing adapter to
+map the public ID to the source and inherits defaults. llama.cpp also uses
+the existing compatibility adapter and omits forced context flags. Splash
+uses a local `--model-dir`. Backend imports and model resolution stay offline;
+missing required local assets fail rather than triggering downloads. MLX-VLM
+accepts a Python interpreter, not a binary override or separate GGUF projector;
+llama.cpp/Splash accept a binary, not a Python override. A llama.cpp draft
+requires an explicit installed-backend speculation policy. The lifecycle module
+does not read/store inference bodies; retained backend/adapter stderr logs are
+not guaranteed to be free of native error content.
+
+Unspecified context, output and effort remain unknown, with no guessed 1M
+window or max effort. Synchronous launch can consume actual context before
+starting Claude. Early interactive launch with unknown context leaves Claude's
+own unknown-model window unchanged; readiness does not dynamically update an
+already running client's window. Early interactive entry and synchronous
+print/override behavior apply to registry launches.
+Registered endpoints appear in unified route metadata, but `all` still does
+not acquire leases or cold-start models. Distinct concurrent profiles need
+distinct listener ports. See [generic local models](generic-local-models.md).
+
 ## Interactive local startup ordering
 
 Direct interactive `mlx-vlm`, `llama-cpp` and `bonsai` launches use the same
@@ -133,7 +176,10 @@ Ollama profiles bind declared client windows to exact IDs in
 `inkling-2-mini-unbound-v3` and its normalized `:latest` tag declare
 1,048,576 tokens. The Ollama model definition owns its `num_ctx`, batch size,
 and DFlash2 settings. The relay forwards requests to Ollama without injecting
-inference options. The original `inkling-2-mini` remains on `mlx-vlm`.
+inference options. The original `inkling-2-mini` has a separate tuned `mlx-vlm` preset; a real
+installed Ollama model with that ID can also use the native Ollama route.
+Unknown installed Ollama IDs inherit their saved native defaults without a
+blanket medium/max effort, while exact known presets retain their overrides.
 
 Qwen3.8 reference-price naming is opt-in through
 `OLLAMA_QWEN38_PRICING_ALIASES=1` in the local `config.sh`; the default keeps
@@ -190,18 +236,13 @@ See [the complete contract](inkling-claude-output.md).
 ## Inkling native transport
 
 `providers/mlx-vlm.sh` declares the independent `mlx-vlm` provider, default
-`inkling-2-mini:latest`, with `inkling-2-mini` also accepted. It uses static
-model discovery and `lib/inkling-runtime.sh`, adapter 11440 and native 8082;
-no Ollama discovery, readiness or inference endpoint is involved. The old
-Ollama Inkling route and `OLLAMA_INKLING_MLX_VLM` opt-in are removed; an
-explicit old command is rejected and directs the caller to `crouter mlx-vlm`.
-Other Ollama models retain their current behavior.
-`MODEL_BLOCKED_IDS` excludes the old IDs from catalogs and compiled unified
-routes. Route `blockedModels` also rejects an explicitly typed
-`ollama/inkling-2-mini` or `ollama/inkling-2-mini:latest` request before any
-upstream call. Other unlisted model requests keep existing gateway behavior.
-`MODEL_BLOCKED_MESSAGE` is reset on provider load; providers without a custom
-message retain the existing retired-model error.
+`inkling-2-mini:latest`, with `inkling-2-mini` also accepted. Without a registry
+override, its built-in preset uses `lib/inkling-runtime.sh`, adapter 11440 and
+native 8082; no Ollama discovery, readiness or inference endpoint is involved.
+Additional MLX-VLM entries come from the generic local registry. Real installed
+Ollama Inkling models remain independently selectable through Ollama;
+`OLLAMA_INKLING_MLX_VLM` is no longer used. Retired pseudo-MLX aliases remain
+blocked with a native-provider replacement command.
 
 The native directory is `INKLING_MLX_RUNTIME_DIR` or
 `$HOME/.local/share/local-llm/inkling-mlx-vlm`. crouter invokes its existing
@@ -230,7 +271,7 @@ does not implement per-model native startup.
 ## Inkling Unbound llama.cpp transport
 
 `providers/llama-cpp.sh` is independent of Ollama and the original `mlx-vlm`
-provider. Its static catalog contains only `inkling-2-mini-unbound-v3`, with
+provider. Its built-in preset is `inkling-2-mini-unbound-v3`, with
 `:latest` normalized to the same ID and all tiers self-routed. The configured
 window is 524,288 by default. `INKLING_UNBOUND_CONTEXT_TOKENS` also accepts
 1048576 when the native launcher declares 1M. Unknown selections fail before state is saved or services

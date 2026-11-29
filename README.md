@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.7.32-blue)
+![Version](https://img.shields.io/badge/version-0.8.0-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.7.32. Release history and in-progress changes are recorded in
+`VERSION` is 0.8.0. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -744,6 +744,24 @@ and `SPLASH_INKLING_UNBOUND_DRAFT_DIR`. It reports the readable usage ID
 Its separate listener defaults to port 11574. The independent Ollama and
 llama.cpp Unbound routes remain available.
 
+Local providers also accept user-registered model profiles. Registration
+validates local configuration without downloading, loading a model or
+changing the default selection:
+
+```sh
+crouter models mlx-vlm --add-local my-vision-mlx --source /absolute/models/MyVisionMLX --python /absolute/venvs/mlx/bin/python3 --native-port 8090 --adapter-port 11450
+crouter models llama-cpp --add-local my-text-gguf --source /absolute/models/MyText/model.gguf --binary /absolute/bin/llama-server --native-port 8091 --adapter-port 11451
+crouter mlx-vlm --model my-vision-mlx
+```
+
+Install the compatible backend and weights yourself; model requirements and
+custom binary forks still matter. `splash` and `bonsai` accept the same
+registration flow, with `--backend mlx-vlm` or `--backend llama-cpp` required
+for Bonsai. Unknown limits and effort stay unspecified. Existing tuned
+Inkling, Unbound and Bonsai presets remain in force unless explicitly
+overridden by a same-ID registry profile. See [generic local models](docs/generic-local-models.md)
+for optional arguments, configuration and override rules.
+
 Interactive direct launches for `mlx-vlm`, `llama-cpp` and `bonsai` open
 Claude Code while their existing startup checks and model loading run in an
 owned background worker. A per-session loopback gate holds requests until
@@ -774,9 +792,10 @@ crouter mlx-vlm --model inkling-2-mini:latest
 The default is `inkling-2-mini:latest`; `inkling-2-mini` is also accepted.
 Both keep a 1,048,576-token client window and all tiers on the selected ID.
 The provider uses the Anthropic adapter on 11440 → native service on 8082,
-with a static model directory and no Ollama API dependency. The old
-`crouter ollama --model inkling-2-mini:latest` path is rejected with the new
-command. `OLLAMA_INKLING_MLX_VLM` is no longer used.
+with the built-in model source and no Ollama API dependency. Additional
+models come from the local registry. A real installed Ollama
+`inkling-2-mini:latest` model can also be selected independently;
+`OLLAMA_INKLING_MLX_VLM` is no longer used.
 
 The native launcher is
 `$HOME/.local/share/local-llm/inkling-mlx-vlm/start-server.sh`; override its
@@ -839,8 +858,8 @@ crouter llama-cpp --model inkling-2-mini-unbound-v3
 ```
 
 `inkling-2-mini-unbound-v3:latest` also normalizes to the untagged ID. The
-catalog is static and accepts only this configured model, with every tier
-on the same ID. The Anthropic adapter uses 11441 → native llama.cpp on 8085;
+built-in catalog contains this configured model, with every tier on the
+same ID; registry profiles can add other GGUF models. The Anthropic adapter uses 11441 → native llama.cpp on 8085;
 there is no Ollama dependency, and `mlx-vlm` keeps the original Inkling model.
 The native entry point is
 `$HOME/.local/share/local-llm/inkling-unbound-llama/start-server.sh`, or

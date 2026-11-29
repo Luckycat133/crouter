@@ -1,7 +1,7 @@
 #!/bin/sh
 # Provider: native Bonsai 2.5 exposed to Claude Code.
 PROVIDER_NAME="bonsai"
-PROVIDER_DESC="Local Ternary Bonsai 2.5 (27B MLX / GGUF)"
+PROVIDER_DESC="Local Bonsai profiles with configurable MLX / GGUF backends"
 
 BASE_URL="http://127.0.0.1:11439"
 MODEL="ternary-bonsai-2.5-27b"

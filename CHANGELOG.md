@@ -4,6 +4,28 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-29
+
+### Added
+
+- Add a schema-1 local model registry and `models <provider> --add-local`
+  registration for `mlx-vlm`, `llama-cpp`, `splash` and Bonsai profiles backed
+  by MLX-VLM or llama.cpp. Registration validates local configuration without
+  downloads, backend startup or default-selection changes. Expose registered
+  IDs in model lists, pickers and unified endpoint metadata.
+- Bind per-model source, Python/binary, optional draft/projector, ports,
+  explicit limits/effort and extra argument arrays. Preserve unknown limits
+  as unknown and inherit backend inference defaults. Keep existing tuned
+  presets unless the registry explicitly overrides their exact provider/ID.
+- Retain interactive early entry and synchronous print/override paths for
+  registry models. Unified mode still does not cold-start local backends.
+
+### Changed
+
+- Allow real installed Ollama Inkling IDs independently of MLX-VLM. Remove
+  blanket effort defaults for unknown Ollama IDs while preserving exact known
+  model tuning and rejection of retired pseudo-MLX aliases.
+
 ## [0.7.32] - 2026-11-29
 
 ### Changed

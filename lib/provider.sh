@@ -63,7 +63,16 @@ load_provider() {
   PROVIDER_MCP_CONFIG= PROVIDER_PLUGIN_DIRS= PROVIDER_ASSET_ENV= NATIVE_BACKEND= PASSTHROUGH_ENV=
   DEFAULT_URL= DEFAULT_AUTH_TYPE= DEFAULT_TOKEN_ENV= DEFAULT_TOKEN_ENV_FALLBACK=
   API_URL= API_AUTH_TYPE= API_KEY_ENV= API_KEY_REF=
+  _LOCAL_MODEL_PLAN= _LOCAL_LEGACY_MODEL_SETUP= _LOCAL_REGISTERED_IDS=
   . "$_file"
+  case $_name in
+    mlx-vlm|llama-cpp|splash|bonsai)
+      . "$ROOT_DIR/lib/local-models.sh"
+      _LOCAL_LEGACY_MODEL_SETUP=$MODEL_SETUP
+      MODEL_SETUP=local_model_plan
+      local_models_catalog || die 'Could not read local model catalog'
+      ;;
+  esac
   _load_provider_registry "$_name"
   # Runtime-owned catalog defaults for local/native backends. Do not replace
   # their installed model IDs with public-cloud marketing names.
@@ -92,6 +101,9 @@ load_provider() {
 is_surface_provider() { [ "${AUTH_MODE:-}" = surfaces ]; }
 resolve_model_id() {
   _rmi_model=$1
+  # A deliberately registered public ID takes precedence over migration
+  # aliases and retired preset names, without changing cloud resolution.
+  case " ${_LOCAL_REGISTERED_IDS:-} " in *" $1 "*) printf '%s' "$1"; return 0 ;; esac
   # Labels are exact newline-delimited records. Keep the original space-separated
   # format for aliases that are themselves valid model IDs.
   case $1 in

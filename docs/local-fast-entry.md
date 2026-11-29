@@ -9,7 +9,12 @@ existing request body and response stream unchanged, without replay.
 
 The gate uses an ephemeral frontend port. Native and adapter ports, selected
 model, sealed client limits and backend inference defaults stay unchanged.
-This mechanism does not introduce Splash's provisional context behavior.
+Registry models use this same entry flow. An unknown context stays
+unspecified at early client entry; Claude retains its own unknown-model
+window and it is not replaced with a guessed large window or updated in place
+after readiness. Synchronous launches can consume verified runtime context
+before opening Claude. Splash's built-in provisional-context
+behavior remains a separate contract. See [generic local models](generic-local-models.md).
 The existing Anthropic/OpenAI adapters keep their original role behind the
 gate; the gate itself does not translate messages.
 

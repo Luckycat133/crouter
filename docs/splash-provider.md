@@ -5,7 +5,7 @@ native Anthropic Messages API. It does not send requests through Ollama or
 translate them to OpenAI Chat Completions. The existing `mlx-vlm`, `llama-cpp`
 and `ollama` providers remain separate choices.
 
-## Models and commands
+## Built-in models and commands
 
 | Friendly selection | Served model ID | Source | Default listener |
 | --- | --- | --- | --- |
@@ -14,6 +14,17 @@ and `ollama` providers remain separate choices.
 | `qwen3.8` or `qwen3.8-original` | `splash/qwen3.8-27b` | EigenLabs Qwen3.8 27B original-weight 4bit MLX conversion | `http://127.0.0.1:11572` |
 | `qwen3.8-huihui` or `qwen3.8-abliterated` | `splash-huihui/qwen3.8-27b` | Huihui Qwen3.8 27B Abliterated 4bit MLX | `http://127.0.0.1:11573` |
 | `inkling-unbound` or `inkling-unbound-v3` | `inkling-2-mini-unbound-v3` | Inkling 2 Mini Unbound v3 Q4_K_M GGUF with vision projector | `http://127.0.0.1:11574` |
+
+Additional Splash models can be registered with a local source directory
+using [generic local models](generic-local-models.md). The five rows above
+are built-in presets, not a restriction on the registry. Registered entries
+retain their own public ID, source and ports; an exact same-ID registration
+explicitly overrides that preset for future launches. No registration changes
+the current backend or default selection. Exact registered IDs resolve before
+legacy aliases, so an explicitly registered `inkling` selects that registry
+profile. Generic public names requiring normalization use private hashed
+engine IDs plus official served-name aliases; public responses and usage keep
+the registered name. Built-in model identities remain unchanged.
 
 The declaration defaults to Inkling; an existing saved model selection can
 still be used by normal crouter launch semantics. Select explicitly when
@@ -122,7 +133,7 @@ volume paths or credentials.
 
 The lifecycle helper starts the selected model with its engine model ID,
 local model source, draft directory, required Unbound projector file and port.
-Only the Unbound GGUF selection adds `--mmproj`; the other four selections
+Among these built-in presets, only Unbound GGUF adds `--mmproj`; the other four selections
 keep their checkpoint-directory source flags.
 
 Splash requires an owner/repository engine ID. Official Inkling and Unbound

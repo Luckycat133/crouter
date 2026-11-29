@@ -169,6 +169,9 @@ launch_claude() {
   fi
   [ -z "$_client_context_tokens" ] || set -- "CLAUDE_CODE_MAX_CONTEXT_TOKENS=$_client_context_tokens" "$@"
   _client_output_tokens=${MAX_OUTPUT_TOKENS:-${CLIENT_OUTPUT_TOKENS:-}}
+  if [ -n "$_client_output_tokens" ] && [ -n "$_client_context_tokens" ] && [ "$_client_output_tokens" -gt "$_client_context_tokens" ]; then
+    _client_output_tokens=$_client_context_tokens
+  fi
   [ -z "$_client_output_tokens" ] || set -- "CLAUDE_CODE_MAX_OUTPUT_TOKENS=$_client_output_tokens" "$@"
   _client_compact_tokens=${AUTO_COMPACT_TOKENS:-}
   if [ -n "${RUNTIME_CONTEXT_TOKENS:-}" ]; then
