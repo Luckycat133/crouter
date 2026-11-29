@@ -41,9 +41,18 @@ function run(extra={},args=['models','--local-json']) {
     child.on('error',reject);child.on('close',code=>{clearTimeout(timeout);resolve({code,stdout,stderr,elapsed:Date.now()-started});});
   });
 }
-let server;const sockets=new Set();
+let server,songeServer;const sockets=new Set();
 (async()=>{
   const calls=[];
+  const songeCalls=[];
+  songeServer=http.createServer((req,res)=>{
+    songeCalls.push({url:req.url,method:req.method,authorization:req.headers.authorization});
+    res.setHeader('Content-Type','application/json');
+    res.end(JSON.stringify({data:[{id:'songe/qwen3.6-35b-a3b',context_length:262144},{id:'another/model'}]}));
+  });
+  await new Promise(resolve=>songeServer.listen(0,'127.0.0.1',resolve));
+  env.SONGE_URL=`http://127.0.0.1:${songeServer.address().port}`;
+  env.SONGE_UPSTREAM_MODEL='songe/qwen3.6-35b-a3b';
   server=http.createServer((req,res)=>{
     calls.push({url:req.url,method:req.method,authorization:req.headers.authorization});
     let body='';req.on('data',x=>body+=x);req.on('end',()=>{
@@ -65,7 +74,12 @@ let server;const sockets=new Set();
   const doc=JSON.parse(result.stdout), rows=new Map(doc.models.map(row=>[row.id,row]));
   assert.equal(doc.incompleteProviders,undefined);
   assert.equal(doc.schema,1);assert.equal(doc.version,fs.readFileSync(path.join(root,'VERSION'),'utf8').trim());assert.ok(Date.parse(doc.generatedAt));
-  assert.deepEqual(new Set(doc.models.map(x=>x.provider)),new Set(['splash','llama-cpp','mlx-vlm','bonsai','ollama']));
+  assert.deepEqual(new Set(doc.models.map(x=>x.provider)),new Set(['splash','llama-cpp','mlx-vlm','bonsai','ollama','songe']));
+  assert.equal(rows.get('songe/hauhau/qwen3.6-35b-a3b').context_length,262144);
+  assert.ok(rows.has('songe/another/model'));
+  assert.ok(!rows.has('songe/songe/qwen3.6-35b-a3b'),'internal learning alias stays internal');
+  assert.equal(rows.get('songe/another/model').context_length,undefined);
+  for(const call of songeCalls)assert.deepEqual(call,{url:'/v1/models',method:'GET',authorization:undefined});
   for(const id of ['inkling-2-mini','hauhau/qwen3.6-35b-a3b','splash/qwen3.8-27b','splash-huihui/qwen3.8-27b','inkling-2-mini-unbound-v3']) assert.ok(rows.has('splash/'+id),id);
   assert.ok(rows.has('bonsai/ternary-bonsai-2-27b'),'explicit registry IDs precede legacy blocked IDs');
   assert.equal(rows.get('splash/my-org/new-model').context_length,123456);
@@ -103,8 +117,12 @@ let server;const sockets=new Set();
   const empty=await run({OLLAMA_MODELS_URL:url});assert.equal(JSON.parse(empty.stdout).incompleteProviders,undefined,'empty successful inventory is complete');
   server.removeAllListeners('request');server.on('request',()=>{});
   const tagsTimeout=await run({OLLAMA_MODELS_URL:url});assert.deepEqual(JSON.parse(tagsTimeout.stdout).incompleteProviders,['ollama']);
+  server.removeAllListeners('request');server.on('request',(_req,res)=>res.end(JSON.stringify({models:[]})));
+  const songeOffline=await run({OLLAMA_MODELS_URL:url,SONGE_URL:'http://127.0.0.1:1'});
+  assert.deepEqual(JSON.parse(songeOffline.stdout).incompleteProviders,['songe']);
+  assert.ok(JSON.parse(songeOffline.stdout).models.some(x=>x.id==='songe/hauhau/qwen3.6-35b-a3b'));
   assert.ok(!fs.existsSync(marker),'credentials, cloud, inference or start command was invoked');
-  console.log('local catalog: dispatcher, all five providers, offline profiles, aliases, metadata safety and bounded timeout passed');
+  console.log('local catalog: dispatcher, all six providers, offline profiles, aliases, metadata safety and bounded timeout passed');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>{
-  for(const socket of sockets) socket.destroy();if(server)server.close();fs.rmSync(temp,{recursive:true,force:true});
+  for(const socket of sockets) socket.destroy();if(server)server.close();if(songeServer)songeServer.close();fs.rmSync(temp,{recursive:true,force:true});
 });

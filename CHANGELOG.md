@@ -4,6 +4,21 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-11-29
+
+### Added
+
+- Add a standalone local `songe` provider with a session-owned Anthropic-to-OpenAI
+  adapter. Keep the native selected model and outward usage identity while
+  routing through Songe's learning alias, without forcing sampling or output
+  settings over backend defaults.
+- Verify an explicitly configured Songe-to-Splash serve-only binding before
+  acquiring the managed model lease. Include Songe's public local model
+  identities in `models --local-json` for integration consumers such as HAPI.
+- Document Quick Dream's user-feedback learning and new-session lesson
+  application. The current Splash binding does not enable Deep Dream adapter
+  training/deployment; this does not declare the model architecture unsupported.
+
 ## [0.8.1] - 2026-11-29
 
 ### Added

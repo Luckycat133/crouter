@@ -228,7 +228,7 @@ cmd_run() {
     fi
     _LOCAL_DEFER_START=0
     case $PROVIDER_NAME in
-      mlx-vlm|llama-cpp|bonsai)
+      mlx-vlm|llama-cpp|bonsai|songe)
         if [ "${CROUTER_LOCAL_WAIT_FOR_READY:-0}" != 1 ]; then
           _LOCAL_DEFER_START=1
           for _local_arg in "$@"; do

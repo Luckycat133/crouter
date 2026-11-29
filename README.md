@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.8.1-blue)
+![Version](https://img.shields.io/badge/version-0.8.2-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.8.1. Release history and in-progress changes are recorded in
+`VERSION` is 0.8.2. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -320,6 +320,7 @@ limit; the selected vendor model or native backend remains authoritative.
 | `bonsai` | local MLX / GGUF | `ternary-bonsai-2.5-27b` | 262,144 | — |
 | `mlx-vlm` | local official MLX-VLM | `inkling-2-mini:latest` | 1,048,576 | native APC / DSpark defaults |
 | `splash` | local native Splash Messages | `inkling-2-mini` | automatic, up to 1,010,000 for Inkling / 262,144 for Qwen | native Splash defaults |
+| `songe` | local Songe learning proxy | `hauhau/qwen3.6-35b-a3b` | 262,144 for this Qwen binding | native backend defaults; Songe Quick Dream |
 | `llama-cpp` | local llama.cpp GGUF | `inkling-2-mini-unbound-v3` | 524,288 by default, configurable to 1,048,576 | native cache / drafting defaults |
 | `codex` | local ChatGPT subscription proxy | `gpt-5.6-sol` | 1,050,000 | — |
 | `dashscope` | Token Plan + API | `qwen3.8-max` | 983,616 | Plan media skill + API WebSearch MCP |
@@ -778,7 +779,8 @@ included only when exact model settings or local metadata establish them;
 Client output fallback budgets are not reported as model capacities.
 
 The export includes declared and registered models from `splash`, `llama-cpp`,
-`mlx-vlm`, `bonsai` and `ollama`; registered model files need not be mounted.
+`mlx-vlm`, `bonsai`, `ollama` and the configured `songe` proxy; registered model
+files need not be mounted.
 Ollama discovery uses only loopback `/api/tags` and `/api/show` metadata with
 a four-second total network budget. It does not load models, start services,
 download weights or resolve credentials. If the tag inventory is unavailable,
@@ -954,8 +956,9 @@ and subsequent Vibe cloud ingestion must be checked during normal use.
 crouter ollama qwen3.8:27b-dflash
 ```
 
-The optional Ollama-to-Songe integration was retired in 0.7.28; it was not a
-standalone `songe` provider. Qwen DFlash variants use the direct Ollama relay.
+The optional Ollama-to-Songe integration was retired in 0.7.28. Version 0.8.2
+adds a separate `songe` provider, described below. Qwen DFlash variants keep
+the direct Ollama relay.
 For Hauhau Qwen3.6 MLX, select the native Splash provider:
 
 ```sh
@@ -1038,6 +1041,58 @@ Claude starts. Unified mode expects a running endpoint.
 
 Codex requires `icebear0828/codex-proxy` on port 19000 and a completed ChatGPT
 OAuth PKCE login. Its available catalog remains account-dependent.
+
+### Songe learning proxy
+
+```sh
+crouter songe --model hauhau/qwen3.6-35b-a3b
+crouter models songe --list
+crouter models --local-json
+```
+
+[Songe](https://github.com/sous-labs/songe) exposes an OpenAI-compatible
+learning proxy. crouter starts a session-owned Anthropic adapter in front of
+it, preserving the selected Claude model ID and outward usage model name.
+The internal Songe alias is a routing detail; it does not rename the model
+shown to Claude or usage consumers.
+
+Use the direct `crouter songe` entry (or HAPI's direct local route). Its
+adapter has a private session port; `crouter all` does not run that lifecycle.
+Keep `songe` in `CROUTER_ALL_EXCLUDE_PROVIDERS` when using the unified gateway.
+
+Configure `SONGE_URL` (default `http://127.0.0.1:7613`) and `SONGE_MODEL` in
+your local `config.sh`. For the Qwen3.6 setup, set
+`SONGE_MODEL=hauhau/qwen3.6-35b-a3b`,
+`SONGE_UPSTREAM_MODEL=songe/qwen3.6-35b-a3b`, and
+`SONGE_SPLASH_MODEL=hauhau/qwen3.6-35b-a3b`. Songe's own serve-only
+configuration must bind that alias to the same native model on the managed
+Splash endpoint. The launcher verifies this local binding before acquiring
+a Splash lease. `SONGE_PYTHON` and `SONGE_CONFIG_FILE` may select the Python
+and configuration used for that check. crouter does not install or globally
+reconfigure Songe, change other agents' providers, or take over an unrelated
+model server.
+
+This Splash binding uses **Quick Dream**: Songe records conversations,
+reads user corrections and lasting preferences in idle periods, and adds
+published lessons to the system prompt of new sessions. An existing session
+keeps its initial lesson block. The default learning thresholds remain
+Songe's own; inference settings remain the backend's defaults and existing
+model-bound ceilings.
+
+**Deep Dream adapter training and serving through Splash are not enabled by
+this binding.** Songe's existing adapter deployment interfaces do not establish
+that a trained adapter can be used by the current Splash/DFlash2 server.
+This is a serving integration limit, not a claim that the Qwen3.6 architecture
+cannot train. Tool errors alone do not become Quick Dream prompt rules;
+Songe publishes suitable user corrections and preferences. Recording traffic
+does not prove that a lesson has been learned or that later behavior improved.
+
+The contract was checked against [Songe 0.1.0a15](https://pypi.org/project/songe/0.1.0a15/)
+and the official [proxy](https://github.com/sous-labs/songe/blob/main/src/songe/proxy.py),
+[Quick Dream](https://github.com/sous-labs/songe/blob/main/src/songe/quick.py),
+and [upstream](https://github.com/sous-labs/songe/tree/main/src/songe/upstream)
+sources on 2026-11-29. Verify capture, lesson publication, real client routing
+and usage ingestion separately on your installation.
 
 ## Adding a provider
 

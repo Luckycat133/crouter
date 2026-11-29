@@ -35,11 +35,11 @@ local_session_worker() {
   eval "$_LOCAL_SYNC_PRE_START" || exit 1
   "$NODE_BIN" -e '
     const fs=require("fs"),path=require("path");
-    const [dir,url,context,model]=process.argv.slice(1);
+    const [dir,url,context,model,service]=process.argv.slice(1);
     const file=path.join(dir,"backend.json");
-    fs.writeFileSync(file+".tmp",JSON.stringify({url,context:context?Number(context):null,model}),{mode:0o600});
+    fs.writeFileSync(file+".tmp",JSON.stringify({url,context:context?Number(context):null,model,service}),{mode:0o600});
     fs.renameSync(file+".tmp",file);
-  ' "$_LOCAL_SESSION_DIR" "${_local_adapter_url:-$BASE_URL}" "${RUNTIME_CONTEXT_TOKENS:-$CONTEXT_TOKENS}" "$LAUNCH_MODEL" || exit 1
+  ' "$_LOCAL_SESSION_DIR" "${_local_adapter_url:-$BASE_URL}" "${RUNTIME_CONTEXT_TOKENS:-$CONTEXT_TOKENS}" "$LAUNCH_MODEL" "$MODEL_SERVICE" || exit 1
   while :; do sleep 1 & wait "$!"; done
 }
 
@@ -60,7 +60,9 @@ local_session_start() {
     const stamp=cp.execFileSync("ps",["-p",pid,"-o","lstart="],{encoding:"utf8",env:{...process.env,LC_ALL:"C",LANG:"C"}}).trim();
     fs.writeFileSync(dir+"/worker.json",JSON.stringify({pid:Number(pid),parent:Number(parent),stamp}),{mode:0o600});
   ' "$_LOCAL_SESSION_DIR" "$_LOCAL_WORKER_PID" "$$" || die 'Local provider worker exited before registration'
-  "$NODE_BIN" "$LIB_DIR/splash-session.js" wait "$_LOCAL_SESSION_DIR" "$_LOCAL_WORKER_PID" "$$" "$BASE_URL" "$CONTEXT_TOKENS" "$LAUNCH_MODEL" \
+  set -- wait "$_LOCAL_SESSION_DIR" "$_LOCAL_WORKER_PID" "$$" "$BASE_URL" "$CONTEXT_TOKENS" "$LAUNCH_MODEL"
+  if [ "$PROVIDER_NAME" = songe ]; then set -- "$@" songe-dynamic; fi
+  "$NODE_BIN" "$LIB_DIR/splash-session.js" "$@" \
     </dev/null >"$_LOCAL_SESSION_DIR/gate.log" 2>&1 &
   _LOCAL_GATE_PID=$!
   _local_checks=0
