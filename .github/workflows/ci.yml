@@ -9,30 +9,19 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Install shellcheck and expect
         run: sudo apt-get update && sudo apt-get install -y shellcheck expect
 
       - name: Run shellcheck
         run: |
-          files=$(git ls-files | grep -E '\.sh$|\.bash$|^bin/(crouter|crouter-compat)$|^\.githooks/')
-          if [ -n "$files" ]; then
-            # SC1007:  CDPATH= cd / VAR= VAR2= one-liner resets are intentional POSIX idioms
-            # SC1090/SC1091: providers and config are sourced at runtime (dynamic paths)
-            # SC2034: provider vars are read by the launcher after sourcing, not in-file
-            # SC2120: resolve_surface_tokens(1) is called from bin/crouter after sourcing lib/auth.sh
-            # shellcheck disable=SC2086
-            shellcheck --severity=warning --exclude=SC1007,SC1090,SC1091,SC2034,SC2120 $files
-          else
-            echo "No shell scripts found to check."
-          fi
+          # Dynamic provider sources and launch-time variables are intentional.
+          git ls-files -z -- '*.sh' '*.bash' bin/crouter bin/crouter-compat '.githooks/*' |
+            xargs -0 -r shellcheck --severity=warning --exclude=SC1007,SC1090,SC1091,SC2034,SC2120 --
 
       - name: Check Node syntax
-        run: |
-          for file in bin/gateway bin/keypool-proxy bin/crouter-models bin/openrouter-models lib/*.js lib/*.mjs; do
-            node --check "$file"
-          done
+        run: sh scripts/check-node-syntax.sh
 
       - name: Run all offline tests with sh and dash
         run: |

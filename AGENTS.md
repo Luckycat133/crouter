@@ -31,11 +31,9 @@ for shell in sh dash; do
 done
 test "$failed" -eq 0 || exit 1
 shellcheck --severity=warning --exclude=SC1007,SC1090,SC1091,SC2034,SC2120 \
-  .githooks/pre-push bin/crouter completions/crouter.bash \
+  .githooks/pre-push scripts/check-node-syntax.sh bin/crouter completions/crouter.bash \
   config.example.sh install.sh lib/*.sh providers/*.sh test/*.sh || exit 1
-for file in bin/gateway bin/keypool-proxy bin/crouter-models bin/openrouter-models lib/*.js lib/*.mjs; do
-  node --check "$file" || exit 1
-done
+sh scripts/check-node-syntax.sh || exit 1
 ./bin/crouter --version || exit 1
 git diff --check
 ```
