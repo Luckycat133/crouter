@@ -42,16 +42,6 @@ git diff --check
 
 `VERSION` is the only runtime version source. Keep the README badge and newest CHANGELOG release aligned; retain `Unreleased` for pending changes and order published releases newest first. Install with `./install.sh`; command usage belongs in [README.md](README.md).
 
-## 项目技能入口
+## 项目技能与接续提示
 
-按当前任务从 `.agents/SKILLS.md` 选择技能；`.claude/skills` 仅提供发现入口，正文维护在项目现有真源。不要一次加载全部技能。
-
-## 当前任务接续提醒（2026-10-06）
-
-按 `AGENTS.md` 与 `.agents/SKILLS.md` 路由；认证/路由/生命周期先读 docs/agent-architecture.md，供应商事实核对 docs/provider-audit.md 及官方资料。凭据与 endpoint/header/tier 绑定，保留 session 隔离，不读写用户凭据来做离线验证。路由或运行时代码变更后，跑受影响离线测试；现有 .githooks/pre-push 保持原样。配置保存、离线契约与真实端到端请求成功分别报告。
-
-此处承载静态上下文；不另设只重复文本的 Claude SessionStart 钩子。
-
-## 项目接续钩子（2026-10-03）
-
-本项目 Codex 配置仅用于 SessionStart 的短提示；行为、边界和客户端信任说明见 [.codex/hooks/README.md](.codex/hooks/README.md)。配置自检不等于原生客户端已加载，也不替代当前任务验证。
+从[项目 Skill 表](.agents/SKILLS.md)按任务选择入口。Codex SessionStart 使用[静态项目规则](.agents/rules/project-context.md)的正文。钩子的工作区范围和客户端信任说明见[钩子说明](.codex/hooks/README.md)。

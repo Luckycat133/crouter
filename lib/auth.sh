@@ -130,36 +130,43 @@ build_surface_candidates() {
     "$NODE_BIN" "$LIB_DIR/route-build.js" surface-candidates
 }
 
+# Publish session-owned proxy state only after the child reports its loopback port.
+# Each caller builds its own endpoint/credential bindings and chooses whether
+# failure aborts the launch or falls back to a direct connection.
+_launch_keypool_proxy() {
+  KEYPOOL_AUTH_TOKEN=$(_new_local_proxy_token) || die "failed to generate a local keypool token"
+  _pool_output=$(mktemp -t keypool.XXXXXX) || return 1
+  KEYPOOL_CANDIDATES="$1" KEYPOOL_PORT=0 KEYPOOL_CLIENT_TOKEN="$KEYPOOL_AUTH_TOKEN" \
+    CROUTER_CANDIDATE_COOLDOWN_MS="${CROUTER_CANDIDATE_COOLDOWN_MS:-300000}" \
+    "$NODE_BIN" "$BIN_DIR/keypool-proxy" > "$_pool_output" 2>/dev/null &
+  KEYPOOL_PID=$!
+
+  _pool_port=""
+  _pool_attempt=0
+  while [ "$_pool_attempt" -lt 30 ]; do
+    _pool_port=$(sed -n '/^KEYPOOL_LISTENING_PORT=/{s/^KEYPOOL_LISTENING_PORT=//;p;q;}' "$_pool_output")
+    [ -n "$_pool_port" ] && break
+    kill -0 "$KEYPOOL_PID" 2>/dev/null || break
+    sleep 0.1
+    _pool_attempt=$((_pool_attempt + 1))
+  done
+  rm -f "$_pool_output"
+  if [ -z "$_pool_port" ]; then
+    kill "$KEYPOOL_PID" 2>/dev/null || true
+    KEYPOOL_PID=""
+    return 1
+  fi
+  KEYPOOL_URL="http://127.0.0.1:$_pool_port"
+  export KEYPOOL_URL KEYPOOL_PID
+}
+
 start_surface_pool() {
   [ -n "$NODE_BIN" ] || die "node not found; surface keypool cannot start"
   resolve_surface_tokens
   _cands=$(build_surface_candidates)
   [ "$_cands" != "[]" ] || die "provider '$PROVIDER_NAME': no usable surface candidates"
 
-  KEYPOOL_AUTH_TOKEN=$(_new_local_proxy_token) || die "failed to generate a local keypool token"
-  _out=$(mktemp -t surfacepool.XXXXXX)
-  KEYPOOL_CANDIDATES="$_cands" KEYPOOL_PORT=0 KEYPOOL_CLIENT_TOKEN="$KEYPOOL_AUTH_TOKEN" \
-    CROUTER_CANDIDATE_COOLDOWN_MS="${CROUTER_CANDIDATE_COOLDOWN_MS:-300000}" \
-    "$NODE_BIN" "$BIN_DIR/keypool-proxy" > "$_out" 2>/dev/null &
-  KEYPOOL_PID=$!
-
-  _lp=""
-  _i=0
-  while [ "$_i" -lt 30 ]; do
-    _lp=$(sed -n 's/^KEYPOOL_LISTENING_PORT=//p' "$_out" 2>/dev/null | head -n 1)
-    [ -n "$_lp" ] && break
-    kill -0 "$KEYPOOL_PID" 2>/dev/null || break
-    sleep 0.1
-    _i=$((_i + 1))
-  done
-  rm -f "$_out"
-  if [ -z "$_lp" ]; then
-    kill "$KEYPOOL_PID" 2>/dev/null || true
-    KEYPOOL_PID=""
-    die "surface keypool failed to start (provider '$PROVIDER_NAME')"
-  fi
-  KEYPOOL_URL="http://127.0.0.1:$_lp"
-  export KEYPOOL_URL KEYPOOL_PID
+  _launch_keypool_proxy "$_cands" || die "surface keypool failed to start (provider '$PROVIDER_NAME')"
   info "auth: Token Plan/API candidates isolated ($_SURFACE_COUNT credential(s), local failover on $KEYPOOL_URL)"
 }
 
@@ -260,30 +267,10 @@ start_dual_failover() {
       "$NODE_BIN" "$LIB_DIR/route-build.js" dual-candidates
   )
 
-  KEYPOOL_AUTH_TOKEN=$(_new_local_proxy_token) || die "failed to generate a local keypool token"
-  _out=$(mktemp -t dualpool.XXXXXX)
-  KEYPOOL_CANDIDATES="$_cands" KEYPOOL_PORT=0 KEYPOOL_CLIENT_TOKEN="$KEYPOOL_AUTH_TOKEN" \
-    CROUTER_CANDIDATE_COOLDOWN_MS="${CROUTER_CANDIDATE_COOLDOWN_MS:-300000}" \
-    "$NODE_BIN" "$BIN_DIR/keypool-proxy" > "$_out" 2>/dev/null &
-  KEYPOOL_PID=$!
-
-  _lp=""
-  _i=0
-  while [ $_i -lt 30 ]; do
-    _lp=$(grep -m1 '^KEYPOOL_LISTENING_PORT=' "$_out" 2>/dev/null | cut -d= -f2)
-    [ -n "$_lp" ] && break
-    sleep 0.1
-    _i=$((_i + 1))
-  done
-  rm -f "$_out"
-  if [ -z "$_lp" ]; then
-    kill "$KEYPOOL_PID" 2>/dev/null
-    KEYPOOL_PID=""
+  if ! _launch_keypool_proxy "$_cands"; then
     info "warn: dual-source failover proxy failed to start; using default account only"
     return 0
   fi
-  KEYPOOL_URL="http://127.0.0.1:$_lp"
-  export KEYPOOL_URL KEYPOOL_PID
   info "auth: default account first, API key on 401/402/403/429 (local failover on $KEYPOOL_URL)"
 }
 
@@ -326,28 +313,7 @@ start_keypool() {
 
   _cands=$(build_legacy_keypool_candidates)
 
-  KEYPOOL_AUTH_TOKEN=$(_new_local_proxy_token) || die "failed to generate a local keypool token"
-  _out=$(mktemp -t keypool.XXXXXX)
-  KEYPOOL_CANDIDATES="$_cands" KEYPOOL_PORT=0 KEYPOOL_CLIENT_TOKEN="$KEYPOOL_AUTH_TOKEN" \
-    CROUTER_CANDIDATE_COOLDOWN_MS="${CROUTER_CANDIDATE_COOLDOWN_MS:-300000}" \
-    "$NODE_BIN" "$BIN_DIR/keypool-proxy" > "$_out" 2>/dev/null &
-  KEYPOOL_PID=$!
-
-  _lp=""
-  _i=0
-  while [ $_i -lt 30 ]; do
-    _lp=$(grep -m1 '^KEYPOOL_LISTENING_PORT=' "$_out" 2>/dev/null | cut -d= -f2)
-    [ -n "$_lp" ] && break
-    sleep 0.1
-    _i=$((_i + 1))
-  done
-  rm -f "$_out"
-  if [ -z "$_lp" ]; then
-    kill "$KEYPOOL_PID" 2>/dev/null
-    die "keypool proxy failed to start (provider '$PROVIDER_NAME')"
-  fi
-  KEYPOOL_URL="http://127.0.0.1:$_lp"
-  export KEYPOOL_URL KEYPOOL_PID
+  _launch_keypool_proxy "$_cands" || die "keypool proxy failed to start (provider '$PROVIDER_NAME')"
   _nkeys=$(printf '%s %s\n' "$_plus_pool" "$_main_pool" | wc -w | tr -d ' ')
   _ntargets=1
   [ -n "$_plus_pool" ] && _ntargets=2

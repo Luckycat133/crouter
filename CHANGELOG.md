@@ -4,6 +4,12 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.13] - 2026-11-29
+
+### Fixed
+
+- Dual-source launches fall back to the preferred account if the local proxy exits before reporting its port. Providers that require a pool still report a startup error.
+
 ## [0.7.12] - 2026-11-28
 
 ### Fixed
