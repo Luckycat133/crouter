@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.7.27-blue)
+![Version](https://img.shields.io/badge/version-0.7.28-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.7.27. Release history and in-progress changes are recorded in
+`VERSION` is 0.7.28. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -759,8 +759,8 @@ start this backend.
 
 The configured Qwen3.8 DFlash variants, Qwen3.6 Hauhau and Bonsai2.5 now use
 Claude Code's supported128,000-token unknown-model client budget too. This is
-scoped to their exact IDs/aliases, including both direct Ollama and Songe routes;
-other Ollama models keep their existing policy. Native Ollama sampling, batch,
+scoped to their exact IDs/aliases; the Ollama selections use the direct relay
+and other Ollama models keep their existing policy. Native Ollama sampling, batch,
 context and drafting defaults are inherited, not copied into crouter. See
 [the local-model client contract](docs/local-client-output.md).
 
@@ -861,29 +861,20 @@ and subsequent Vibe cloud ingestion must be checked during normal use.
 crouter ollama qwen3.8:27b-dflash
 ```
 
-To record either DFlash variant with Songe, start Songe on `127.0.0.1:7613`
-and set `OLLAMA_SONGE=1` in `config.sh`. Keep
-`OLLAMA_QWEN38_PRICING_ALIASES=1` to use the Vibe Usage reference-price names.
-New crouter Ollama sessions translate Claude Messages on a session-owned
-loopback port and send them to the corresponding Songe learner. Songe uses a shared
-conversation pool. Set `OLLAMA_SONGE=0` to use the direct Ollama relay again.
-
-For a separate Huihui MLX learner, start Songe on `127.0.0.1:7614` with
-`songe/huihui-qwen38-27b-mlx` and set `OLLAMA_SONGE_HUIHUI_MLX=1`. The
-legacy Huihui ID and its Vibe Usage alias, including `:latest`, select that
-learner. Replies still report `abliterated-dflash/qwen3.8-27b` with token usage.
-Set `OLLAMA_SONGE_HUIHUI_MLX=0` to return to the route selected by
-`OLLAMA_SONGE`.
-
-With the Hauhau MLX learner `songe/hauhau-qwen36-35b-a3b-mlx` available from
-Songe on `127.0.0.1:7615`, select it explicitly with:
+The optional Ollama-to-Songe integration was retired in 0.7.28; it was not a
+standalone `songe` provider. Qwen DFlash variants use the direct Ollama relay.
+For Hauhau Qwen3.6 MLX, select the native Splash provider:
 
 ```sh
-crouter ollama --model qwen3.6-hauhau:35b-a3b-mlx
+crouter splash --model qwen3.6
 ```
 
-Use `qwen3.6-hauhau:35b-a3b-q4_k_p` for the Ollama GGUF. The MLX route is
-available in a provider-specific session and does not appear in `crouter all`.
+Direct launch rejects the retired `qwen3.6-hauhau:35b-a3b-mlx` Ollama
+selection and its `:latest` form with the replacement command above.
+Catalogs filter these IDs, and the unified gateway rejects requests for them.
+Use `qwen3.6-hauhau:35b-a3b-q4_k_p` for the direct Ollama GGUF route.
+Removing this crouter integration does not uninstall the Songe application
+or remove its models or data.
 
 An explicitly selected `qwen3.8-27b` retains the MLX adapter at port 11436,
 `max` effort and its 262,144-token cap. That preset expects an OpenAI-compatible MLX

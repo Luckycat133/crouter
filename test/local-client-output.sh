@@ -87,6 +87,7 @@ assert_launch() {
 
 for pricing in 0 1; do
   for songe in 0 1; do
+    for huihui_mlx in 0 1; do
     for requested in qwen3.8:27b-dflash dflash/qwen3.8-27b dflash/qwen3.8-27b:latest \
       qwen3.8-abliterated:27b-dflash abliterated-dflash/qwen3.8-27b abliterated-dflash/qwen3.8-27b:latest \
       qwen3.6-hauhau:35b-a3b-q4_k_p; do
@@ -102,7 +103,6 @@ for pricing in 0 1; do
         qwen3.6-hauhau:35b-a3b-q4_k_p) effort=max ;;
       esac
       origin=http://127.0.0.1:11435
-      case $expected in qwen3.6-hauhau:35b-a3b-q4_k_p) ;; *) [ "$songe" = 0 ] || origin=http://127.0.0.1:7613 ;; esac
       invoke ollama --model "$requested" --plan > "$TMP_DIR/plan.json"
       assert_plan "$TMP_DIR/plan.json" "$expected" "$effort" "$origin" unknown
       [ ! -e "$TMP_DIR/spy" ] || fail 'pure plan started auth, assets, services or network'
@@ -113,38 +113,42 @@ for pricing in 0 1; do
     printf 'openrouter\n' > "$TMP_DIR/state/crouter/selection"
     invoke ollama --plan > "$TMP_DIR/default.json"
     origin=http://127.0.0.1:11435
-    [ "$songe" = 0 ] || origin=http://127.0.0.1:7613
     assert_plan "$TMP_DIR/default.json" abliterated-dflash/qwen3.8-27b medium "$origin" unknown
     [ "$(cat "$TMP_DIR/state/crouter/selection")" = openrouter ] || fail 'bare crouter target changed'
     [ ! -e "$TMP_DIR/spy" ] || fail 'remembered plan started a resource'
+    done
   done
 done
-pricing=1 huihui_mlx=1
-for songe in 0 1; do
-  for requested in qwen3.8-abliterated:27b-dflash abliterated-dflash/qwen3.8-27b abliterated-dflash/qwen3.8-27b:latest; do
-    invoke ollama --model "$requested" --plan > "$TMP_DIR/huihui.json"
-    assert_plan "$TMP_DIR/huihui.json" abliterated-dflash/qwen3.8-27b medium http://127.0.0.1:7614 unknown
-    assert_launch ollama "$requested" abliterated-dflash/qwen3.8-27b 128000
-  done
-  origin=http://127.0.0.1:11435
-  [ "$songe" = 0 ] || origin=http://127.0.0.1:7613
-  invoke ollama --model dflash/qwen3.8-27b:latest --plan > "$TMP_DIR/standard.json"
-  assert_plan "$TMP_DIR/standard.json" dflash/qwen3.8-27b xhigh "$origin" unknown
-done
+# Retired flags must never select the removed Songe bridge. The matrix above
+# exercises both flags with every native alias and verifies the direct origin.
 hauhau=qwen3.6-hauhau:35b-a3b-mlx
-for huihui_mlx in 0 1; do
+for pricing in 0 1; do
   for songe in 0 1; do
-    invoke ollama --model "$hauhau" --plan > "$TMP_DIR/hauhau.json"
-    assert_plan "$TMP_DIR/hauhau.json" "$hauhau" max http://127.0.0.1:7615 unknown
-    assert_launch ollama "$hauhau" "$hauhau" 128000
-    invoke ollama --model qwen3.6-hauhau:35b-a3b-q4_k_p --plan > "$TMP_DIR/hauhau-gguf.json"
-    assert_plan "$TMP_DIR/hauhau-gguf.json" qwen3.6-hauhau:35b-a3b-q4_k_p max http://127.0.0.1:11435 unknown
+    for huihui_mlx in 0 1; do
+      for retired in "$hauhau" "$hauhau:latest"; do
+      for mode in --plan --apply-only --once; do
+        if invoke ollama --model "$retired" "$mode" > "$TMP_DIR/retired.out" 2> "$TMP_DIR/retired.err"; then
+          fail "retired MLX model accepted: $mode"
+        fi
+        grep -Fq 'crouter splash --model qwen3.6' "$TMP_DIR/retired.err" || fail 'retired MLX model did not explain the Splash replacement'
+        [ ! -e "$TMP_DIR/spy" ] || fail 'retired MLX model started auth, assets, services or network'
+      done
+      done
+    done
   done
 done
+# A remembered retired model also fails before resource acquisition.
+write_selection ollama "$hauhau" ''
+if invoke ollama --plan > "$TMP_DIR/retired-default.out" 2> "$TMP_DIR/retired-default.err"; then
+  fail 'remembered retired MLX model accepted'
+fi
+grep -Fq 'crouter splash --model qwen3.6' "$TMP_DIR/retired-default.err" || fail 'remembered retired model lacked migration command'
+[ ! -e "$TMP_DIR/spy" ] || fail 'remembered retired model started a resource'
+write_selection ollama abliterated-dflash/qwen3.8-27b ''
 cat > "$TMP_DIR/bin/ollama" <<'OLLAMA'
 #!/bin/sh
 [ "$1" = list ] || exit 97
-printf 'NAME ID SIZE MODIFIED\nqwen3.6-hauhau:35b-a3b-q4_k_p dummy 20G now\n'
+printf 'NAME ID SIZE MODIFIED\nqwen3.6-hauhau:35b-a3b-q4_k_p dummy 20G now\nqwen3.6-hauhau:35b-a3b-mlx old 20G now\nqwen3.6-hauhau:35b-a3b-mlx:latest old 20G now\ninkling-2-mini old 18G now\ninkling-2-mini:latest old 18G now\n'
 OLLAMA
 chmod +x "$TMP_DIR/bin/ollama"
 invoke all --check > "$TMP_DIR/unified"
@@ -171,7 +175,7 @@ NODE
 [ ! -e "$TMP_DIR/spy" ] || fail 'save-only persisted or started a service budget'
 
 for provider in ollama bonsai; do
-  case $provider in ollama) model=abliterated-dflash/qwen3.8-27b; effort=medium; origin=http://127.0.0.1:7613 ;;
+  case $provider in ollama) model=abliterated-dflash/qwen3.8-27b; effort=medium; origin=http://127.0.0.1:11435 ;;
     bonsai) model=ternary-bonsai-2.5-27b; effort=max; origin=http://127.0.0.1:11439 ;; esac
   write_selection "$provider" "$model" 8192
   invoke "$provider" --plan > "$TMP_DIR/limited.json"
@@ -195,9 +199,9 @@ NODE
   grep -Fxq 'output=unset' "$TMP_DIR/unrelated-launch" || fail 'client budget leaked to another Ollama model'
   rm "$TMP_DIR/spy"
 done
-# Reusing pure MODEL_SETUP must clear a prior matching choice, even on Songe.
+# Reusing pure MODEL_SETUP must clear a prior matching choice despite retired flags.
 ROOT_DIR="$REPO" PROVIDERS_DIR="$REPO/providers" STATE_DIR="$TMP_DIR/registry" \
-  OLLAMA_SONGE=1 OLLAMA_QWEN38_PRICING_ALIASES=0 "${TEST_SHELL:-sh}" -c '
+  OLLAMA_SONGE=1 OLLAMA_SONGE_HUIHUI_MLX=1 OLLAMA_QWEN38_PRICING_ALIASES=0 "${TEST_SHELL:-sh}" -c '
   set -eu
   die() { printf "%s\n" "$*" >&2; exit 1; }
   . "$ROOT_DIR/lib/provider.sh"
@@ -229,4 +233,4 @@ assert.equal(p.source.origin, 'http://127.0.0.1:11435');
 NODE
   [ ! -e "$TMP_DIR/spy" ] || fail 'Unbound metadata plan started a resource'
 done
-printf 'ok local client output: exact Qwen/Bonsai IDs, alias/Songe matrix, remembered selection, explicit limits and isolated fallback\n'
+printf 'ok local client output: exact Qwen/Bonsai IDs, aliases and retired-flag isolation, remembered selection, explicit limits and isolated fallback\n'

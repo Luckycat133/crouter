@@ -4,6 +4,22 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.28] - 2026-11-29
+
+### Removed
+
+- Remove crouter's optional Ollama-to-Songe routing and session-owned Songe
+  adapter, including the Huihui MLX learner route. The direct Ollama relay,
+  its Qwen pricing aliases and client output budgets remain available.
+- Retire the Songe-only `qwen3.6-hauhau:35b-a3b-mlx` selection, including its
+  `:latest` form. Direct launch rejects it with the actionable replacement
+  `crouter splash --model qwen3.6`; catalogs filter it and the unified gateway
+  rejects requests for it.
+  Keep the direct Ollama Hauhau GGUF route and native Splash, MLX-VLM and
+  Inkling routes.
+  This removes the crouter integration, not the Songe application, models,
+  data or running services; no standalone `songe` provider existed.
+
 ## [0.7.27] - 2026-11-29
 
 ### Added

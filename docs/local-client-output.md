@@ -25,25 +25,20 @@ model maxOutputTokens remains unknown(null) and plans expose client budget/sourc
 
 The standard and abliterated legacy DFlash tags keep the same policy when
 pricing aliases are disabled; :latest aliases normalize normally. The Ollama
-planner clears the fallback on every selection and sets it before the Songe
-early return. Other Ollama models, including DeepSeek and the pre-existing MLX
+planner clears the fallback on every selection before applying the exact-ID
+policy. Other Ollama models, including DeepSeek and the pre-existing MLX
 Qwen route, retain their existing policy. Global bare-crouter target and saved
 provider/model selection are not changed.
 
 ## Native inheritance is preserved
 
-With Songe enabled, the standard public Qwen alias maps to
-songe/qwen3.8-27b-dflash, bound to qwen3.8:27b-dflash; the abliterated alias maps
-to songe/qwen3.8-abliterated-27b-dflash, bound to the corresponding old Ollama
-tag. Metadata inspection found each old/new alias pair has identical target,
-projector, corrected draft, template and parameters. Existing runner logs show
-Q8 K/V, DF2 max7, batch512/micro512,262144 context and one sequence.
-
-The inheritance-mode adapter does not inject default temperature/top_p/top_k,
-num_batch or num_ctx. Songe forwards the selected native model request without
-resetting those defaults. Claude's max_tokens remains an explicit output
-request; fixing its fallback complements the native tuning rather than copying
-native options into crouter. The default crouter ollama selection can remain
+The standard public Qwen alias `dflash/qwen3.8-27b` and its abliterated
+counterpart `abliterated-dflash/qwen3.8-27b` select native Ollama copies of
+the respective DFlash manifests. Their saved model definitions own sampling,
+context, batch and draft settings. The direct Ollama relay does not inject
+those inference defaults. Claude's max_tokens remains an explicit output
+request; the client fallback complements the native settings rather than
+copying them into crouter. The default crouter ollama selection can remain
 the saved abliterated variant. No model is loaded by plan/apply-only checks.
 
 The [Inkling client contract](inkling-claude-output.md) explains why128000 is a
@@ -52,8 +47,8 @@ Claude processes retain their environment; the automatic model policy applies
 to subsequent crouter launches. Native EOS, context capacity and explicit
 request limits still apply. This does not claim128K-output quality validation.
 
-Verification uses isolated HOME/XDG, stub lifecycle boundaries, exact alias and
-Songe on/off planning, explicit-budget precedence, unrelated-model negatives,
+Verification uses isolated HOME/XDG, stub lifecycle boundaries, exact-alias
+planning, explicit-budget precedence, unrelated-model negatives,
 and real installed Claude against a synthetic loopback server. No real model
 benchmark is required to establish the request and inheritance contract.
 

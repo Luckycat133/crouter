@@ -54,4 +54,4 @@ Sources:
 
 The same client ceiling is now also applied to the configured Qwen DFlash/Hauhau
 and Bonsai2.5 profiles. See [the local-model contract](local-client-output.md)
-for exact IDs, Songe mapping and unchanged backend ownership.
+for exact IDs and unchanged native backend ownership.

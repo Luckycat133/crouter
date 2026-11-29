@@ -578,6 +578,6 @@ cap or infinite output; model maxOutputTokens remains null and plan.client
 reports outputBudgetTokens/outputBudgetSource. See docs/inkling-claude-output.md.
 
 The exact configured Qwen3.8 DFlash variants, Qwen3.6 Hauhau and Bonsai2.5 also
-use Claude Code client budget128000, with both Ollama and Songe paths covered.
+use Claude Code client budget128000 on their direct native routes.
 Native sampling/context/batch/draft defaults remain inherited; other Ollama
 models do not receive this fallback. See docs/local-client-output.md.

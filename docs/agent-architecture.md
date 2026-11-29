@@ -117,33 +117,21 @@ with the standard `qwen3.8-27b` reference price. No Vibe CLI patch, raw
 transcript rewrite or historical upload migration is involved. Native copy
 creation and CLI `--plan` / `--apply-only` do not load models.
 
-With `OLLAMA_SONGE=1`, the two Qwen 3.8 DFlash variants use the
-session-owned Anthropic adapter on a dynamic loopback port. The adapter translates
-Claude Messages to Songe's OpenAI-compatible endpoint at
-`127.0.0.1:7613/v1/chat/completions`. It sends each variant to its original
-Songe learner and returns the incoming Claude-facing model ID so Vibe
-Usage can still match the pricing alias. Songe controls which learners
-read its shared conversation pool. Startup reports when Songe is
-unreachable. Other Ollama models use their existing routes.
-
-`OLLAMA_SONGE_HUIHUI_MLX=1` directs the legacy Huihui ID and its pricing aliases
-to Songe on `127.0.0.1:7614`, targeting `songe/huihui-qwen38-27b-mlx`. The
-session-owned adapter forwards the on/off thinking toggle to MLX-LM and
-replies with the canonical `abliterated-dflash/qwen3.8-27b` model ID and token
-usage. Standard Qwen continues to follow `OLLAMA_SONGE`.
-
-The explicit selection `qwen3.6-hauhau:35b-a3b-mlx` starts a session-owned
-adapter for `songe/hauhau-qwen36-35b-a3b-mlx` on `127.0.0.1:7615`, independent
-of `OLLAMA_SONGE`. It forwards the thinking toggle to MLX-LM and returns the
-same Claude-facing model ID and token usage. The Hauhau GGUF ID
-`qwen3.6-hauhau:35b-a3b-q4_k_p` still selects the Ollama relay.
+The optional Ollama-to-Songe integration was retired in 0.7.28. Ollama Qwen
+DFlash selections use the direct relay, including their existing reference-price
+aliases. There was no standalone `songe` provider. The retired Songe-only
+`qwen3.6-hauhau:35b-a3b-mlx` selection and its `:latest` form are blocked by
+shared model validation. Direct launch reports `crouter splash --model qwen3.6`
+as the replacement; catalogs filter the IDs, and the unified gateway rejects
+them as unknown models. The Hauhau GGUF ID
+`qwen3.6-hauhau:35b-a3b-q4_k_p` still selects the Ollama relay. This change
+removes no Songe application, model files, data or running service.
 
 ## Configured local model client budgets
 
 The Ollama model planner clears CLIENT_OUTPUT_TOKENS for each selection and
 sets128000 only for the configured standard/abliterated Qwen3.8 DFlash IDs and
-the Qwen3.6 Hauhau GGUF and MLX IDs. This happens before the Songe early return, so both local
-transports inherit the same client policy. Bonsai2.5 declares the same fallback.
+the Qwen3.6 Hauhau GGUF ID. Bonsai2.5 declares the same fallback.
 Aliases normalize first; unknown models and other Ollama routes keep their
 existing output policy. Model-output capability remains unknown; an explicit
 model/user output limit still wins. Native sampling/context/batch/drafting is
