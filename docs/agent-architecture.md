@@ -9,6 +9,7 @@ Read when changing provider declarations, credential resolution, launch isolatio
 - `BASE_URL`, `MODEL`, `MODEL_OPUS`, `MODEL_SONNET`, `MODEL_HAIKU`, `MODEL_SUBAGENT` define endpoints and model aliases. `EFFORT` passes through as Claude Code `--effort`.
 - `MODEL_ID_ALIASES` accepts space-separated `alias=id` entries. Put aliases containing spaces in `MODEL_LABEL_ALIASES`, one exact `label=id` entry per line. The launcher validates the resolved ID and rejects `MODEL_BLOCKED_IDS` before writing state or running startup hooks.
 - `MODEL_EFFORT_OVERRIDES` lists exact `id=effort` entries that apply when saving or launching a model. `MODEL_SELF_ROUTE_MODELS` maps every tier to the selected ID for the listed models, or for every model when the field is exactly `*`.
+- `MODEL_ENDPOINT_OVERRIDES` binds exact advertised model IDs to separate native URLs in unified routes. It is restricted to unauthenticated providers with credential-free HTTP loopback URLs; it does not run startup hooks or provide a protocol adapter.
 - `CONTEXT_TOKENS`, `MAX_OUTPUT_TOKENS` and `AUTO_COMPACT_TOKENS` separately set the Claude Code context, output and compaction limits. Omit unknown limits. Keep declared limits scoped to their model.
 - `AUTH_MODE` supports `keychain`, `env`, `command`, `static`, `none`, `keypool`, `surfaces`, and `native`. `AUTH_REFERENCE` identifies a Keychain service, environment variable or command. `AUTH_KEYCHAIN_FALLBACK` is used only if an `env` credential is unset.
 - Explicit `surfaces` bind `PLAN_URL`, `PLAN_AUTH_TYPE`, `PLAN_KEY_ENV`, `PLAN_KEYS`, `PLAN_MODEL*` and their `API_*` counterparts. Prefer plan candidates before API candidates; never cross-multiply keys and URLs.
@@ -24,6 +25,15 @@ Read when changing provider declarations, credential resolution, launch isolatio
 `MODEL_SETUP` resolves model-specific service, endpoint, effort, and asset choices without I/O. `bin/crouter` seals model identity, tiers, limits and asset requirements before obtaining credentials. `--plan` prints a redacted view of the same launch configuration.
 
 `PRE_START` may start and health-check the planned service. A compatible relay can be reused. An incompatible Ollama relay produces a diagnostic and stays running. `POST_STOP` stops only resources owned by the session.
+
+A native startup hook may return `RUNTIME_CONTEXT_TOKENS` for the direct Claude
+client after the planned backend is ready. `lib/launch.sh` validates a positive
+integer no larger than the sealed planned context and injects that value into
+the client environment. The actual window also supplies the default
+`CLAUDE_CODE_AUTO_COMPACT_WINDOW`; an explicit smaller `AUTO_COMPACT_TOKENS`
+is preserved, while one exceeding the runtime window rejects launch and
+runs session cleanup. It does not change the saved plan or set the backend
+context; provider loading resets the runtime field between sessions.
 
 ## Directory scope
 
@@ -246,3 +256,51 @@ startup uses `scripts/start_mlx_server.sh` with family `bonsai25`, size
 incompatible occupied ports are rejected, and `bonsai_stop` stops only
 session-started PIDs. Planning and save-only operations stay offline.
 `crouter bonsai` handles per-model startup on the direct provider path.
+
+
+## Splash native transport
+
+`providers/splash.sh` selects either the official Inkling 2 Mini checkpoint
+(`local/inkling2-mini-nvfp4`) or HauhauCS Qwen3.6 vision MLX
+(`local/qwen36-vision`). `MODEL_SETUP` resolves the model-specific source
+paths, loopback port and service name without I/O. The default ports are
+11570 and 11571, respectively. All logical Claude tiers, subagents and the
+small/fast model route to the selected ID, and no provider-specific effort
+or output budget is declared. The native client environment sets
+`CLAUDE_CODE_AUTO_MODE_SERVER=0`; it does not modify user permission mode or
+global Claude settings.
+
+`lib/splash-runtime.sh` invokes `lib/splash-runtime.js` during `PRE_START`.
+The Node helper is a process and lease registry, not an inference HTTP proxy:
+Claude Code sends native Messages requests directly to Splash. The helper
+starts `splash serve` with only the selected model ID, local target and draft
+directories, and listener port. Sampling, thinking, memory/context planning,
+cache, concurrency and native precision/drafting policies remain Splash's
+responsibility.
+
+The registry serializes acquisition, tracks the server PID and process start
+identity, and verifies the native `/status` instance/model/real target path
+and `/v1/models` ID before leasing a managed server. An unmanaged occupied
+port, another source configuration or changed server identity is rejected;
+matching a port or an API-reported PID alone is not ownership. Sessions for
+the same configuration share leases. `POST_STOP` releases that session's
+lease; when cleanup releases the last live lease, it stops only the verified
+managed process. Runtime
+records and logs are private to the state directory. Interrupted or
+unverifiable lock recovery reports the marker path and fails closed; inspect
+the state directory and process ownership before manual recovery. The helper
+does not delete ambiguous recovery markers or kill another service.
+
+After readiness, the native `maximum_context_tokens` bounds the direct
+Claude client's runtime window, up to the declared planning ceilings of
+1,010,000 for Inkling and 262,144 for Qwen3.6. Those declarations do not add
+`--max-context` or `--max-memory` to Splash. Catalog reads, `--plan` and
+`--apply-only` execute no native startup or model loading.
+
+Unified routes use the exact model endpoint map so Qwen3.6 is not sent to
+the default Inkling listener. `crouter all` does not acquire Splash leases,
+start its backends, or apply a live per-model context to Claude Code. It can
+route to the selected model's native endpoint while that managed backend is
+already running. Existing gateway sessions retain their route snapshots.
+See [the Splash provider guide](splash-provider.md) for configuration and
+usage. This contract does not assert a live-client or tool-call test result.

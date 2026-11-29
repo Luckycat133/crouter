@@ -1,0 +1,76 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const net = require('node:net');
+const {spawn, spawnSync} = require('node:child_process');
+const root = path.resolve(__dirname,'..');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(),'crouter-splash-'));
+const fixture = path.join(tmp,'repo with spaces'); const runtime = path.join(tmp,'models with spaces');
+const helper = path.join(root,'lib/splash-runtime.js'); const shell = process.env.TEST_SHELL || 'sh';
+const q = s => "'"+s.replaceAll("'", "'\\''")+"'";
+const cleanupPids = new Set();
+const port = () => new Promise(resolve => { const s=net.createServer();s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p));}); });
+const run = (cmd,args,env={}) => new Promise((resolve,reject)=>{const p=spawn(cmd,args,{env:{PATH:process.env.PATH,HOME:path.join(tmp,'home'),XDG_STATE_HOME:path.join(tmp,'state'),...env},stdio:['ignore','pipe','pipe']});let out='',err='';p.stdout.on('data',x=>out+=x);p.stderr.on('data',x=>err+=x);p.on('error',reject);p.on('exit',code=>resolve({code,out,err}));});
+const get = url => new Promise((resolve,reject)=>{http.get(url,res=>{let s='';res.on('data',c=>s+=c);res.on('end',()=>resolve(JSON.parse(s)));}).on('error',reject);});
+let checks=0;const ok=label=>{checks++;console.log('ok splash '+label);};
+(async()=>{
+ fs.mkdirSync(runtime,{recursive:true});fs.mkdirSync(path.join(tmp,'home'));
+ for(const name of ['inkling','qwen36','draft','other'])fs.mkdirSync(path.join(runtime,name));
+ const native=path.join(tmp,'fake-native.js');const nativeLog=path.join(tmp,'native-log');
+ fs.writeFileSync(native,`const fs=require('node:fs'),http=require('node:http');const a=process.argv.slice(2);const arg=k=>a[a.indexOf(k)+1];const model=arg('--model'),target=arg('--model-dir'),port=Number(arg('--port'));fs.appendFileSync(${JSON.stringify(nativeLog)},JSON.stringify({pid:process.pid,args:a})+'\\n');const id='fixture-'+process.pid;http.createServer((req,res)=>{res.setHeader('content-type','application/json');if(req.url==='/status')return res.end(JSON.stringify({ready:true,instance:{id,pid:process.pid,model},maximum_context_tokens:model.includes('inkling')?786432:131072,memory_plan:{model:{model_name:target}}}));if(req.url==='/v1/models')return res.end(JSON.stringify({data:[{id:model}]}));if(req.url==='/ready')return res.end('{}');if(req.url==='/v1/messages'){let s='';req.on('data',x=>s+=x);return req.on('end',()=>{let b=JSON.parse(s);if(b.model!==model){res.statusCode=400;return res.end('{}')}res.end(JSON.stringify({id:'test',type:'message',model,role:'assistant',content:[{type:'text',text:'OK'}],stop_reason:'end_turn',usage:{input_tokens:1,output_tokens:1}}));});}res.statusCode=404;res.end('{}');}).listen(port,'127.0.0.1');`);
+ const binary=path.join(tmp,'fake-splash');fs.writeFileSync(binary,`#!/bin/sh\nexec ${q(process.execPath)} ${q(native)} "$@"\n`,{mode:0o755});
+ const p1=await port(),p2=await port();const state=path.join(tmp,'registry');
+ const args=(kind,p,bin=binary)=>['acquire',kind,state,kind==='inkling'?'local/inkling2-mini-nvfp4':'local/qwen36-vision',path.join(runtime,kind),path.join(runtime,'draft'),String(p),kind==='inkling'?'1010000':'262144',String(process.pid),bin,'3'];
+ const a=await run(process.execPath,[helper,...args('inkling',p1)]);assert.equal(a.code,0,a.err);const lease1=JSON.parse(a.out);assert.equal(lease1.context,786432);const s1=await get(lease1.url+'/status');cleanupPids.add(s1.instance.pid);ok('native identity and automatic context');
+ const acquired=await Promise.all([run(process.execPath,[helper,...args('inkling',p1)]),run(process.execPath,[helper,...args('inkling',p1)])]);for(const r of acquired)assert.equal(r.code,0,r.err);
+ assert.equal(fs.readFileSync(nativeLog,'utf8').trim().split('\n').length,1);ok('serialized concurrent acquisition reuses one server');
+ for(const lease of [lease1,...acquired.map(x=>JSON.parse(x.out))].slice(0,2)){const r=await run(process.execPath,[helper,'release','inkling',state,lease.lease]);assert.equal(r.code,0,r.err);assert.equal((await get(lease1.url+'/status')).instance.pid,s1.instance.pid);}
+ const last=JSON.parse(acquired[1].out);assert.equal((await run(process.execPath,[helper,'release','inkling',state,last.lease])).code,0);await assert.rejects(get(lease1.url+'/status'));cleanupPids.delete(s1.instance.pid);ok('last lease alone stops managed server');
+ const legacy=path.join(state,'inkling/lock');fs.mkdirSync(legacy);const old=new Date(Date.now()-20000);fs.utimesSync(legacy,old,old);
+ const recovered=await run(process.execPath,[helper,...args('inkling',p1)]);assert.equal(recovered.code,0,recovered.err);const lr=JSON.parse(recovered.out);const sr=await get(lr.url+'/status');cleanupPids.add(sr.instance.pid);
+ assert.equal((await run(process.execPath,[helper,'release','inkling',state,'unknown-token'])).code,0);assert.equal((await get(lr.url+'/status')).instance.pid,sr.instance.pid);
+ assert.equal((await run(process.execPath,[helper,'release','inkling',state,lr.lease])).code,0);cleanupPids.delete(sr.instance.pid);ok('legacy ownerless lock recovery and exact release token');
+ fs.mkdirSync(legacy);const waiting=spawn(process.execPath,[helper,...args('inkling',p1)],{env:{PATH:process.env.PATH,HOME:path.join(tmp,'home')},stdio:['ignore','pipe','pipe']});await new Promise(r=>setTimeout(r,300));assert.equal(fs.existsSync(legacy),true);waiting.kill('SIGTERM');const cancelled=await new Promise(r=>waiting.on('exit',r));assert.notEqual(cancelled,0);fs.rmSync(legacy,{recursive:true});ok('fresh ownerless lock has grace and cancellable wait');
+ for(const mode of ['ownerless','dead-owner']) {
+  fs.mkdirSync(legacy);if(mode==='dead-owner')fs.writeFileSync(path.join(legacy,'owner'),JSON.stringify({pid:2147483647,stamp:'dead',token:'old'}));fs.utimesSync(legacy,old,old);
+  const logBefore=fs.readFileSync(nativeLog,'utf8').trim().split('\n').length;
+  const rs=await Promise.all(Array.from({length:4},()=>run(process.execPath,[helper,...args('inkling',p1)])));
+  for(const r of rs)assert.equal(r.code,0,r.err);
+  const sharedPid=(await get('http://127.0.0.1:'+p1+'/status')).instance.pid;cleanupPids.add(sharedPid);
+  assert.equal(fs.readFileSync(nativeLog,'utf8').trim().split('\n').length,logBefore+1);
+  for(const r of rs)assert.equal((await run(process.execPath,[helper,'release','inkling',state,JSON.parse(r.out).lease])).code,0);
+  cleanupPids.delete(sharedPid);
+ }
+ ok('concurrent stale-owner and ownerless recovery publishes one runtime');
+ fs.mkdirSync(legacy);fs.writeFileSync(path.join(legacy,'owner'),JSON.stringify({pid:2147483647,stamp:'dead',token:'old'}));fs.writeFileSync(path.join(legacy,'reclaim'),JSON.stringify({pid:2147483647,stamp:'dead',token:'interrupted'}));
+ const interrupted=await run(process.execPath,[helper,...args('inkling',p1)]);assert.notEqual(interrupted.code,0);assert.match(interrupted.err,/interrupted Splash lock recovery at/);fs.rmSync(legacy,{recursive:true});ok('interrupted reclaimer fails closed with its state path');
+ const conflict=http.createServer((req,res)=>res.end('{}'));await new Promise(r=>conflict.listen(p1,'127.0.0.1',r));const refused=await run(process.execPath,[helper,...args('inkling',p1)]);assert.notEqual(refused.code,0);assert.match(refused.err,/unmanaged listener/);assert.equal(conflict.listening,true);await new Promise(r=>conflict.close(r));ok('unmanaged occupied listener is not replaced');
+ const b=await run(process.execPath,[helper,...args('qwen36',p2)]);assert.equal(b.code,0,b.err);const lq=JSON.parse(b.out);const sq=await get(lq.url+'/status');cleanupPids.add(sq.instance.pid);const file=path.join(state,'qwen36/server.json'),saved=JSON.parse(fs.readFileSync(file));saved.instance='tampered';fs.writeFileSync(file,JSON.stringify(saved));const noKill=await run(process.execPath,[helper,'release','qwen36',state,lq.lease]);assert.notEqual(noKill.code,0);assert.equal((await get(lq.url+'/status')).instance.pid,sq.instance.pid);saved.instance=sq.instance.id;fs.writeFileSync(file,JSON.stringify(saved));assert.equal((await run(process.execPath,[helper,'release','qwen36',state,lq.lease])).code,0);cleanupPids.delete(sq.instance.pid);ok('changed instance identity is never signalled');
+ // A full isolated CLI launch, including Claude-facing native Messages request.
+ for(const d of ['bin','lib','providers'])fs.mkdirSync(path.join(fixture,d),{recursive:true});
+ for(const f of ['crouter','crouter-models','gateway'])fs.copyFileSync(path.join(root,'bin',f),path.join(fixture,'bin',f));
+ fs.copyFileSync(path.join(root,'VERSION'),path.join(fixture,'VERSION'));
+ for(const f of fs.readdirSync(path.join(root,'lib')))if(/\.(sh|js|mjs)$/.test(f))fs.copyFileSync(path.join(root,'lib',f),path.join(fixture,'lib',f));
+ fs.copyFileSync(path.join(root,'providers/splash.sh'),path.join(fixture,'providers/splash.sh'));
+ const capture=path.join(tmp,'claude.json');const claude=path.join(tmp,'claude');fs.writeFileSync(claude,`#!${process.execPath}\nconst fs=require('node:fs'),http=require('node:http');fs.writeFileSync(${JSON.stringify(capture)},JSON.stringify({env:process.env,args:process.argv.slice(2)}));const u=new URL(process.env.ANTHROPIC_BASE_URL+'/v1/messages');const p=http.request(u,{method:'POST',headers:{'content-type':'application/json'}},r=>{let s='';r.on('data',c=>s+=c);r.on('end',()=>{if(JSON.parse(s).content[0].text!=='OK')process.exitCode=5;});});p.end(JSON.stringify({model:process.env.ANTHROPIC_MODEL,messages:[{role:'user',content:'OK'}],max_tokens:1}));`,{mode:0o755});
+ const env={SPLASH_BIN:binary,SPLASH_INKLING_PORT:String(p1),SPLASH_QWEN36_PORT:String(p2),SPLASH_INKLING_MODEL_DIR:path.join(runtime,'inkling'),SPLASH_INKLING_DRAFT_DIR:path.join(runtime,'draft'),SPLASH_QWEN36_MODEL_DIR:path.join(runtime,'qwen36'),SPLASH_QWEN36_DRAFT_DIR:path.join(runtime,'draft'),SPLASH_STATE_DIR:path.join(tmp,'cli-registry'),SPLASH_STARTUP_TIMEOUT_SECONDS:'3',CLAUDE_BIN:claude,CROUTER_PROVIDER_ASSETS:'0'};
+ const before=fs.readFileSync(nativeLog,'utf8');for(const cmd of [['splash','--plan','--model','qwen3.6'],['splash','--apply-only','--model','inkling'],['models','splash','--list'],['all','--check']]){const r=await run(shell,[path.join(fixture,'bin/crouter'),...cmd],env);assert.equal(r.code,0,r.err);}
+ assert.equal(fs.readFileSync(nativeLog,'utf8'),before);ok('plan save catalog and all-check do not start inference');
+ for(const [alias,id,expectedContext,expectedPort] of [['qwen3.6','local/qwen36-vision','131072',p2],['inkling','local/inkling2-mini-nvfp4','786432',p1]]){
+  const r=await run(shell,[path.join(fixture,'bin/crouter'),'splash','--model',alias,'--once','-p','OK'],env);assert.equal(r.code,0,r.err);const child=JSON.parse(fs.readFileSync(capture));assert.equal(child.env.ANTHROPIC_MODEL,id);assert.equal(child.env.ANTHROPIC_BASE_URL,'http://127.0.0.1:'+expectedPort);assert.equal(child.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS,expectedContext);assert.equal(child.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW,expectedContext);assert.equal(child.env.CLAUDE_CODE_AUTO_MODE_SERVER,'0');assert.equal(child.env.ANTHROPIC_SMALL_FAST_MODEL,id);assert.equal(child.env.CLAUDE_CODE_SUBAGENT_MODEL,id);assert.equal(child.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS,undefined);for(const tier of ['OPUS','SONNET','HAIKU'])assert.equal(child.env['ANTHROPIC_DEFAULT_'+tier+'_MODEL'],id);assert.equal(child.args.includes('--effort'),false);await assert.rejects(get('http://127.0.0.1:'+expectedPort+'/status'));
+ }
+ ok('CLI aliases native Messages same-model tiers defaults and cleanup');
+ const providerFile=path.join(fixture,'providers/splash.sh'),providerSource=fs.readFileSync(providerFile,'utf8');
+ fs.writeFileSync(providerFile,providerSource+'\nAUTO_COMPACT_TOKENS=65536\n');
+ const explicitCompact=await run(shell,[path.join(fixture,'bin/crouter'),'splash','--model','inkling','--once','-p','OK'],env);assert.equal(explicitCompact.code,0,explicitCompact.err);assert.equal(JSON.parse(fs.readFileSync(capture)).env.CLAUDE_CODE_AUTO_COMPACT_WINDOW,'65536');
+ fs.writeFileSync(providerFile,providerSource+'\nAUTO_COMPACT_TOKENS=900000\n');fs.rmSync(capture);
+ const overCompact=await run(shell,[path.join(fixture,'bin/crouter'),'splash','--model','inkling','--once','-p','OK'],env);assert.notEqual(overCompact.code,0);assert.match(overCompact.err,/auto-compaction window exceeds runtime context/);assert.equal(fs.existsSync(capture),false);await assert.rejects(get('http://127.0.0.1:'+p1+'/status'));fs.writeFileSync(providerFile,providerSource);ok('official automatic compaction and explicit smaller window; oversized window rejected with cleanup');
+ const logRows=fs.readFileSync(nativeLog,'utf8').trim().split('\n').map(JSON.parse);for(const row of logRows){const flags=row.args.filter(a=>a.startsWith('--'));assert.deepEqual(flags,['--model','--model-dir','--draft-model','--port']);}ok('all runtime launches preserve inference defaults');
+ fs.writeFileSync(path.join(fixture,'providers/dummy.sh'),'BASE_URL=http://127.0.0.1:1\nMODEL=dummy\nAUTH_MODE=none\n');
+ const isolation=await run(shell,['-c',`die(){ echo "$*" >&2; exit 1; }; ROOT_DIR=${q(fixture)};PROVIDERS_DIR="$ROOT_DIR/providers";STATE_DIR=; . "$ROOT_DIR/lib/provider.sh";load_provider splash;RUNTIME_CONTEXT_TOKENS=1;load_provider dummy;test -z "$RUNTIME_CONTEXT_TOKENS$MODEL_ENDPOINT_OVERRIDES"`],env);assert.equal(isolation.code,0,isolation.err);ok('provider loading clears runtime context and endpoint overrides');
+ const unknown=await run(shell,[path.join(fixture,'bin/crouter'),'splash','--plan','--model','other'],env);assert.notEqual(unknown.code,0);ok('unsupported model rejected before startup');
+ console.log('PASS splash '+checks+' groups');
+})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{for(const pid of cleanupPids)try{process.kill(pid,'SIGTERM')}catch{}fs.rmSync(tmp,{recursive:true,force:true});});

@@ -81,3 +81,14 @@
 # Default: 0 (off). Set to 1 to enable by default. SECURITY: grants Claude Code
 # unrestricted command execution for the session; only on trusted projects.
 #BYPASS_PERMISSIONS=0
+
+# Splash native Messages provider: local checkpoints and matching DFlash2 drafts.
+# Server sampling, memory/context planning, cache and drafting remain native defaults.
+#SPLASH_INKLING_MODEL_DIR='/path/to/Inkling-2-Mini'
+#SPLASH_INKLING_DRAFT_DIR='/path/to/Inkling-2-Mini-DFlash2'
+#SPLASH_QWEN36_MODEL_DIR='/path/to/Qwen3.6-HauhauCS-Aggressive-oQ4-vision-MLX'
+#SPLASH_QWEN36_DRAFT_DIR='/path/to/Qwen3.6-35B-A3B-DFlash2'
+# Optional executable override and distinct loopback ports.
+#SPLASH_BIN='/path/to/splash'
+#SPLASH_INKLING_PORT=11570
+#SPLASH_QWEN36_PORT=11571

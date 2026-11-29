@@ -161,11 +161,21 @@ launch_claude() {
       ;;
   esac
   set -- "ANTHROPIC_MODEL=$_main_model" "$@"
-  [ -n "$CONTEXT_TOKENS" ] && set -- "CLAUDE_CODE_MAX_CONTEXT_TOKENS=$CONTEXT_TOKENS" "$@"
+  _client_context_tokens=${RUNTIME_CONTEXT_TOKENS:-$CONTEXT_TOKENS}
+  if [ -n "${RUNTIME_CONTEXT_TOKENS:-}" ]; then
+    case $RUNTIME_CONTEXT_TOKENS in ''|*[!0-9]*|??????????*) die 'invalid runtime context limit' ;; esac
+    [ "$RUNTIME_CONTEXT_TOKENS" -gt 0 ] || die 'invalid runtime context limit'
+    if [ -n "$CONTEXT_TOKENS" ] && [ "$RUNTIME_CONTEXT_TOKENS" -gt "$CONTEXT_TOKENS" ]; then die 'runtime context exceeds planned context'; fi
+  fi
+  [ -z "$_client_context_tokens" ] || set -- "CLAUDE_CODE_MAX_CONTEXT_TOKENS=$_client_context_tokens" "$@"
   _client_output_tokens=${MAX_OUTPUT_TOKENS:-${CLIENT_OUTPUT_TOKENS:-}}
   [ -z "$_client_output_tokens" ] || set -- "CLAUDE_CODE_MAX_OUTPUT_TOKENS=$_client_output_tokens" "$@"
-  [ -n "${AUTO_COMPACT_TOKENS:-}" ] &&
-    set -- "CLAUDE_CODE_AUTO_COMPACT_WINDOW=$AUTO_COMPACT_TOKENS" "$@"
+  _client_compact_tokens=${AUTO_COMPACT_TOKENS:-}
+  if [ -n "${RUNTIME_CONTEXT_TOKENS:-}" ]; then
+    if [ -z "$_client_compact_tokens" ]; then _client_compact_tokens=$RUNTIME_CONTEXT_TOKENS
+    elif [ "$_client_compact_tokens" -gt "$RUNTIME_CONTEXT_TOKENS" ]; then die 'auto-compaction window exceeds runtime context'; fi
+  fi
+  [ -z "$_client_compact_tokens" ] || set -- "CLAUDE_CODE_AUTO_COMPACT_WINDOW=$_client_compact_tokens" "$@"
 
   # A local proxy (surface/keypool rotation or legacy dual-source failover) owns auth: Claude
   # Code just talks to it with a placeholder credential.

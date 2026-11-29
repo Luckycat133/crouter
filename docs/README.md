@@ -17,3 +17,5 @@ Navigation index for all files in `docs/`. For installation, usage, provider cat
 - [Inkling Claude Code output budgets](inkling-claude-output.md): client fallback, explicit-budget precedence and model-capability boundaries.
 
 - [Local model Claude budgets](local-client-output.md): exact-model fallback scope and native defaults inheritance.
+
+- [Splash provider](splash-provider.md): native Messages routes, automatic backend defaults, local source configuration and lease ownership.

@@ -105,6 +105,18 @@ for (const r of ROUTES) {
     c._pathBase = u.pathname.replace(/\/+$/, '');
     c.auth = c.auth || { type: 'none', token: '' };
   }
+  r._modelEndpoints = new Map();
+  if (r.modelEndpoints !== undefined) {
+    if (!r.modelEndpoints || Array.isArray(r.modelEndpoints) || typeof r.modelEndpoints !== 'object' ||
+        r.auth_mode !== 'none' || r.candidates.some(c => c.auth.type !== 'none')) fail('model endpoints require an unauthenticated local provider');
+    for (const [model, endpoint] of Object.entries(r.modelEndpoints)) {
+      let u;
+      try { u = new URL(endpoint); } catch { fail('invalid model endpoint'); }
+      if (!r.models.includes(model) || u.protocol !== 'http:' || !['127.0.0.1','localhost','[::1]'].includes(u.hostname) ||
+          u.username || u.password || u.search || u.hash) fail('model endpoint must be an exact credential-free HTTP loopback route');
+      r._modelEndpoints.set(model,{_proto:u.protocol,_host:u.hostname,_port:u.port || 80,_pathBase:u.pathname.replace(/\/+$/, '')});
+    }
+  }
   try {
     r._candidateCooldown = createCandidateCooldown(
       r.candidates.length,
@@ -286,17 +298,21 @@ function handleMessage(clientReq, clientRes) {
         parsed.model = candidateModel(cand, realModel);
         const newBody = Buffer.from(JSON.stringify(parsed), 'utf8');
         const headers = buildHeaders(cand, clientReq);
-        const path = cand._pathBase + (clientReq.url || '/');
+        // The model prefix rewrite changes the UTF-8 body length. Native
+        // Messages servers such as Splash reject chunked request bodies.
+        headers['content-length'] = String(newBody.length);
+        const target = route._modelEndpoints.get(realModel) || cand;
+        const path = target._pathBase + (clientReq.url || '/');
         const options = {
-          protocol: cand._proto,
-          host: cand._host,
-          port: cand._port,
+          protocol: target._proto,
+          host: target._host,
+          port: target._port,
           method: clientReq.method,
           path: path,
           headers: headers,
           signal: signal,
         };
-        const transport = cand._proto === 'https:' ? https : http;
+        const transport = target._proto === 'https:' ? https : http;
         const up = transport.request(options, (upRes) => {
           upstreamResponses.add(upRes);
           upRes.once('close', () => upstreamResponses.delete(upRes));

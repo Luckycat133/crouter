@@ -61,6 +61,7 @@ build_all_routes() {
       CR_AUTH_MODE="$AUTH_MODE" CR_AUTH_SCHEME="$_AUTH_SCHEME" CR_NONE_TOKEN="$_te" \
       CR_CONTEXT_TOKENS="$CONTEXT_TOKENS" CR_MAX_OUTPUT_TOKENS="$MAX_OUTPUT_TOKENS" \
       CR_MODEL_CONTEXT_OVERRIDES="$MODEL_CONTEXT_OVERRIDES" \
+      CR_MODEL_ENDPOINT_OVERRIDES="$MODEL_ENDPOINT_OVERRIDES" \
         catalog_exec "$NODE_BIN" "$LIB_DIR/route-build.js" candidates
     ) >> "$_rt"; then die "failed to build unified routes for provider '$_n'"; fi
   done

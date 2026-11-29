@@ -4,6 +4,25 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.26] - 2026-11-29
+
+### Added
+
+- Add an independent `splash` provider for official Inkling 2 Mini and
+  HauhauCS Qwen3.6 vision MLX through Splash's native Anthropic Messages API.
+- Manage model-specific ports with identity-checked runtime leases. Sessions
+  share a crouter-owned backend, and the final lease releases that backend
+  without stopping unrelated listeners.
+- Read the running backend's `/status` context for the Claude Code client
+  declaration. Leave Splash's sampling, effort, memory and server context
+  defaults unchanged.
+- Map exact Splash model IDs to their individual endpoints in `crouter all`
+  without automatically cold-starting the backends.
+
+### Fixed
+
+- Send the exact UTF-8 byte length of rewritten gateway request bodies as `Content-Length` so native Splash backends do not receive unsupported chunked requests.
+
 ## [0.7.25] - 2026-11-28
 
 ### Added

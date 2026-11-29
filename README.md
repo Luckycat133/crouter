@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.7.25-blue)
+![Version](https://img.shields.io/badge/version-0.7.26-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.7.25. Release history and in-progress changes are recorded in
+`VERSION` is 0.7.26. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -318,6 +318,7 @@ limit; the selected vendor model or native backend remains authoritative.
 | `bedrock` | native AWS credentials | `sonnet` alias | — | — |
 | `bonsai` | local MLX / GGUF | `ternary-bonsai-2.5-27b` | 262,144 | — |
 | `mlx-vlm` | local official MLX-VLM | `inkling-2-mini:latest` | 1,048,576 | native APC / DSpark defaults |
+| `splash` | local native Splash Messages | `local/inkling2-mini-nvfp4` | automatic, up to 1,010,000 for Inkling / 262,144 for Qwen3.6 | native Splash defaults |
 | `llama-cpp` | local llama.cpp GGUF | `inkling-2-mini-unbound-v3` | 524,288 by default, configurable to 1,048,576 | native cache / drafting defaults |
 | `codex` | local ChatGPT subscription proxy | `gpt-5.6-sol` | 1,050,000 | — |
 | `dashscope` | Token Plan + API | `qwen3.8-max` | 983,616 | Plan media skill + API WebSearch MCP |
@@ -692,7 +693,29 @@ limit still wins. This is separate from native model output capability; see
 [the local client contract](docs/local-client-output.md). The reasoning effort remains `xhigh`. Configure the
 Ollama model with `num_ctx=262144` to match the advertised native window.
 
-Inkling 2 Mini uses its own **`mlx-vlm` provider**, independent of Ollama:
+The **`splash` provider** connects Claude Code directly to Splash's native
+Anthropic Messages API. It provides the official Inkling 2 Mini checkpoint and
+the selected HauhauCS Qwen3.6 vision MLX checkpoint, independently of Ollama
+and without the Anthropic-to-OpenAI adapter:
+
+```sh
+crouter splash --model inkling
+crouter splash --model qwen3.6
+crouter splash --model inkling --plan
+crouter models splash --list
+```
+
+Install [Splash](https://github.com/incoai/splash) and configure the existing
+local model and matching DFlash2 draft directories in ignored `config.sh`.
+A direct launch starts only the selected backend. Sampling, reasoning, memory,
+context allocation, cache, concurrency and drafting settings remain Splash's
+defaults; the Claude client's context is bounded by the running server's
+reported automatic window. `crouter all` records distinct native endpoints
+for both models, but does not cold-start their backends. See
+[the Splash provider guide](docs/splash-provider.md) for paths, ports,
+shared-session ownership and this unified-route limitation.
+
+Inkling 2 Mini also has an independent **`mlx-vlm` provider**:
 
 ```sh
 crouter mlx-vlm
