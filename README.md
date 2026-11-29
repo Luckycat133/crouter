@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.7.28-blue)
+![Version](https://img.shields.io/badge/version-0.7.29-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.7.28. Release history and in-progress changes are recorded in
+`VERSION` is 0.7.29. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -318,7 +318,7 @@ limit; the selected vendor model or native backend remains authoritative.
 | `bedrock` | native AWS credentials | `sonnet` alias | — | — |
 | `bonsai` | local MLX / GGUF | `ternary-bonsai-2.5-27b` | 262,144 | — |
 | `mlx-vlm` | local official MLX-VLM | `inkling-2-mini:latest` | 1,048,576 | native APC / DSpark defaults |
-| `splash` | local native Splash Messages | `local/inkling2-mini-nvfp4` | automatic, up to 1,010,000 for Inkling / 262,144 for Qwen | native Splash defaults |
+| `splash` | local native Splash Messages | `inkling-2-mini` | automatic, up to 1,010,000 for Inkling / 262,144 for Qwen | native Splash defaults |
 | `llama-cpp` | local llama.cpp GGUF | `inkling-2-mini-unbound-v3` | 524,288 by default, configurable to 1,048,576 | native cache / drafting defaults |
 | `codex` | local ChatGPT subscription proxy | `gpt-5.6-sol` | 1,050,000 | — |
 | `dashscope` | Token Plan + API | `qwen3.8-max` | 983,616 | Plan media skill + API WebSearch MCP |
@@ -707,6 +707,14 @@ crouter splash --model qwen3.8-huihui
 crouter splash --model inkling --plan
 crouter models splash --list
 ```
+
+New Inkling and Hauhau Qwen3.6 usage records use the readable model names
+`inkling-2-mini` and `hauhau/qwen3.6-35b-a3b`. The short commands above and
+previous full model IDs remain accepted. Existing backends keep their old
+identity until their sessions exit normally; the next launch uses the new
+name. Existing Vibe Usage history is not renamed. Its current pricing table
+has no supported estimate for these two models, so their reference cost
+remains zero; Qwen3.8 pricing identities are unchanged.
 
 Install [Splash](https://github.com/incoai/splash) and configure the existing
 local model and matching DFlash2 draft directories in ignored `config.sh`.

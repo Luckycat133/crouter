@@ -17,13 +17,13 @@ for _splash_port in "$_splash_inkling_port" "$_splash_qwen36_port" "$_splash_qwe
   _splash_seen_ports="$_splash_seen_ports$_splash_port "
 done
 BASE_URL="http://127.0.0.1:$_splash_inkling_port"
-MODEL="local/inkling2-mini-nvfp4"
+MODEL="inkling-2-mini"
 CONTEXT_TOKENS="1010000"
-MODEL_CONTEXT_OVERRIDES="local/inkling2-mini-nvfp4=1010000 local/qwen36-vision=262144 splash/qwen3.8-27b=262144 splash-huihui/qwen3.8-27b=262144"
+MODEL_CONTEXT_OVERRIDES="inkling-2-mini=1010000 hauhau/qwen3.6-35b-a3b=262144 splash/qwen3.8-27b=262144 splash-huihui/qwen3.8-27b=262144"
 MODEL_SELF_ROUTE_MODELS="*"
-MODEL_ALIASES="local/inkling2-mini-nvfp4 local/qwen36-vision splash/qwen3.8-27b splash-huihui/qwen3.8-27b"
-MODEL_ID_ALIASES="inkling=local/inkling2-mini-nvfp4 inkling-2-mini=local/inkling2-mini-nvfp4 qwen3.6=local/qwen36-vision qwen3.6-hauhau=local/qwen36-vision qwen3.8=splash/qwen3.8-27b qwen3.8-original=splash/qwen3.8-27b qwen3.8-huihui=splash-huihui/qwen3.8-27b qwen3.8-abliterated=splash-huihui/qwen3.8-27b local/qwen38-eigenlabs-4bit=splash/qwen3.8-27b local/Qwen3.8-27B-Huihui-4bit=splash-huihui/qwen3.8-27b"
-MODEL_ENDPOINT_OVERRIDES="local/inkling2-mini-nvfp4=http://127.0.0.1:$_splash_inkling_port local/qwen36-vision=http://127.0.0.1:$_splash_qwen36_port splash/qwen3.8-27b=http://127.0.0.1:$_splash_qwen38_port splash-huihui/qwen3.8-27b=http://127.0.0.1:$_splash_qwen38_huihui_port"
+MODEL_ALIASES="inkling-2-mini hauhau/qwen3.6-35b-a3b splash/qwen3.8-27b splash-huihui/qwen3.8-27b"
+MODEL_ID_ALIASES="inkling=inkling-2-mini qwen3.6=hauhau/qwen3.6-35b-a3b qwen3.6-hauhau=hauhau/qwen3.6-35b-a3b local/inkling2-mini-nvfp4=inkling-2-mini local/qwen36-vision=hauhau/qwen3.6-35b-a3b qwen3.8=splash/qwen3.8-27b qwen3.8-original=splash/qwen3.8-27b qwen3.8-huihui=splash-huihui/qwen3.8-27b qwen3.8-abliterated=splash-huihui/qwen3.8-27b local/qwen38-eigenlabs-4bit=splash/qwen3.8-27b local/Qwen3.8-27B-Huihui-4bit=splash-huihui/qwen3.8-27b"
+MODEL_ENDPOINT_OVERRIDES="inkling-2-mini=http://127.0.0.1:$_splash_inkling_port hauhau/qwen3.6-35b-a3b=http://127.0.0.1:$_splash_qwen36_port splash/qwen3.8-27b=http://127.0.0.1:$_splash_qwen38_port splash-huihui/qwen3.8-27b=http://127.0.0.1:$_splash_qwen38_huihui_port"
 MODELS_DISCOVERY="static"
 AUTH_MODE="none"
 EXTRA_ENV="ANTHROPIC_AUTH_TOKEN=splash

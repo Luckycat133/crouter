@@ -1,13 +1,13 @@
 #!/bin/sh
 splash_model_plan() {
   case $1 in
-    local/inkling2-mini-nvfp4)
+    inkling-2-mini)
       _splash_kind=inkling
       _splash_port=${_splash_inkling_port:-11570}
       _splash_target=${SPLASH_INKLING_MODEL_DIR:-$HOME/.local/share/splash/models/Inkling-2-Mini}
       _splash_draft=${SPLASH_INKLING_DRAFT_DIR:-$HOME/.local/share/splash/drafts/Inkling-2-Mini-DFlash2}
       ;;
-    local/qwen36-vision)
+    hauhau/qwen3.6-35b-a3b)
       _splash_kind=qwen36
       _splash_port=${_splash_qwen36_port:-11571}
       _splash_target=${SPLASH_QWEN36_MODEL_DIR:-$HOME/.local/share/splash/models/Qwen3.6-HauhauCS-Aggressive-oQ4-vision-MLX}

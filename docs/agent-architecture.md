@@ -249,8 +249,8 @@ session-started PIDs. Planning and save-only operations stay offline.
 ## Splash native transport
 
 `providers/splash.sh` selects the official Inkling 2 Mini checkpoint
-(`local/inkling2-mini-nvfp4`), HauhauCS Qwen3.6 vision MLX
-(`local/qwen36-vision`), EigenLabs Qwen3.8 27B original-weight 4bit MLX
+(`inkling-2-mini`), HauhauCS Qwen3.6 vision MLX
+(`hauhau/qwen3.6-35b-a3b`), EigenLabs Qwen3.8 27B original-weight 4bit MLX
 (`splash/qwen3.8-27b`) or Huihui Qwen3.8 27B Abliterated 4bit MLX
 (`splash-huihui/qwen3.8-27b`). `MODEL_SETUP` resolves the model-specific source
 paths, loopback port and service name without I/O. The respective default
@@ -259,6 +259,16 @@ and the small/fast model route to the selected ID, and no provider-specific effo
 or output budget is declared. The native client environment sets
 `CLAUDE_CODE_AUTO_MODE_SERVER=0`; it does not modify user permission mode or
 global Claude settings.
+
+The old IDs `local/inkling2-mini-nvfp4` and `local/qwen36-vision` normalize to
+`inkling-2-mini` and `hauhau/qwen3.6-35b-a3b` before startup. Existing servers
+keep their original identity while their sessions remain active. A migration
+conflict is reported rather than renaming or stopping the active backend;
+after those sessions and the backend exit normally, the next launch records
+the readable ID. Source paths, ports and inference settings do not change.
+Historical Vibe Usage records are not rewritten. The current pricing table
+has no supported Inkling/Qwen3.6 reference price, so their estimates stay zero;
+Qwen3.8 IDs and price matching remain unchanged.
 
 `lib/splash-runtime.sh` invokes `lib/splash-runtime.js` during `PRE_START`.
 The Node helper is a process and lease registry, not an inference HTTP proxy:

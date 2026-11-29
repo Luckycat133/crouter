@@ -4,6 +4,25 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.29] - 2026-11-29
+
+### Changed
+
+- Use readable native Splash usage IDs `inkling-2-mini` and
+  `hauhau/qwen3.6-35b-a3b` for Inkling and Hauhau Qwen3.6. Keep their previous
+  IDs as aliases and preserve commands, local sources, ports and inference
+  defaults. Qwen3.8 IDs and their Vibe Usage pricing identity are unchanged.
+- Apply the new usage names to newly persisted client records after the old
+  backend and its sessions exit normally. Do not rename active backends or
+  rewrite historical Vibe Usage records. Unsupported Inkling and Qwen3.6
+  reference prices remain zero rather than using a fabricated price.
+
+### Fixed
+
+- Fail closed when a recorded Splash process identity cannot be verified but
+  its PID is still alive. Preserve the server record and session leases
+  rather than pruning ownership or stopping an unverifiable process.
+
 ## [0.7.28] - 2026-11-29
 
 ### Removed

@@ -9,8 +9,8 @@ and `ollama` providers remain separate choices.
 
 | Friendly selection | Native model ID | Source | Default listener |
 | --- | --- | --- | --- |
-| `inkling` or `inkling-2-mini` | `local/inkling2-mini-nvfp4` | Official Inkling 2 Mini checkpoint, native NVFP4/MXFP8 | `http://127.0.0.1:11570` |
-| `qwen3.6` or `qwen3.6-hauhau` | `local/qwen36-vision` | HauhauCS Qwen3.6 vision MLX | `http://127.0.0.1:11571` |
+| `inkling` or `inkling-2-mini` | `inkling-2-mini` | Official Inkling 2 Mini checkpoint, native NVFP4/MXFP8 | `http://127.0.0.1:11570` |
+| `qwen3.6` or `qwen3.6-hauhau` | `hauhau/qwen3.6-35b-a3b` | HauhauCS Qwen3.6 vision MLX | `http://127.0.0.1:11571` |
 | `qwen3.8` or `qwen3.8-original` | `splash/qwen3.8-27b` | EigenLabs Qwen3.8 27B original-weight 4bit MLX conversion | `http://127.0.0.1:11572` |
 | `qwen3.8-huihui` or `qwen3.8-abliterated` | `splash-huihui/qwen3.8-27b` | Huihui Qwen3.8 27B Abliterated 4bit MLX | `http://127.0.0.1:11573` |
 
@@ -24,6 +24,10 @@ crouter splash --model qwen3.6
 crouter splash --model qwen3.8
 crouter splash --model qwen3.8-huihui
 ```
+
+The previous full IDs `local/inkling2-mini-nvfp4` and `local/qwen36-vision`
+remain accepted aliases for `inkling-2-mini` and `hauhau/qwen3.6-35b-a3b`.
+The short commands above are unchanged.
 
 The canonical IDs in the table are accepted too. Opus, Sonnet, Haiku,
 subagent and small/fast requests all use the selected local model, rather
@@ -177,6 +181,26 @@ plan. See [model context metadata](agent-architecture.md#model-context-metadata)
 for the gateway's existing client limitation.
 
 ## Usage identity and pricing
+
+New persisted Claude Code records identify Inkling as `inkling-2-mini` and
+Hauhau Qwen3.6 as `hauhau/qwen3.6-35b-a3b`, so Vibe Usage can show readable
+model names. The official pricing table currently has no supported reference
+price for either model; their cost estimate remains **zero**. Token accounting
+and the recorded model name remain separate from price availability. No
+substitute price or false Claude identity is used.
+
+An already running backend or Claude session retains its original model
+identity. Let all sessions using that backend exit normally, then launch the
+same short command again to apply the new name. Startup reports a migration
+conflict if a backend with the previous identity is still active; it does not
+rename or stop that backend. If the recorded process identity cannot be
+verified while its PID remains alive, lifecycle operations fail closed and
+preserve its server record and session leases. The model source, draft, port
+and automatic inference settings remain unchanged.
+
+Existing Vibe Usage history keeps its recorded model IDs. There is no safe
+supported service API for renaming those historical records, so this change
+applies only to newly persisted client records after the backend transition.
 
 Qwen3.8 original-weight and Huihui requests retain the distinct native IDs
 `splash/qwen3.8-27b` and `splash-huihui/qwen3.8-27b` in Claude Code usage
