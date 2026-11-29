@@ -104,7 +104,7 @@ status_one() (
       if [ "${NATIVE_BACKEND:-}" = foundry ]; then
         info "next: set ANTHROPIC_FOUNDRY_AUTH_TOKEN or ANTHROPIC_FOUNDRY_API_KEY, or configure Azure SDK credentials, then retry crouter doctor '$1'"
       elif is_surface_provider; then
-        if [ -n "$PLAN_URL" ]; then _doctor_surface=plan; else _doctor_surface=api; fi
+        _doctor_surface=$(default_key_surface)
         info "next: run crouter add '$1' --surface $_doctor_surface to configure a credential"
       elif is_dual_source; then
         if [ -n "${API_KEY_REF:-}" ]; then info "next: run crouter add '$1' to configure an API credential"

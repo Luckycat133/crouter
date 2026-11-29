@@ -334,11 +334,7 @@ cmd_add_key() {
 
   # Pooled providers: multiple keys per surface, rich --surface/--name flags.
   if [ "${AUTH_MODE:-}" = "keypool" ] || [ "${AUTH_MODE:-}" = surfaces ]; then
-    if [ "${AUTH_MODE:-}" = surfaces ]; then
-      if [ -n "${PLAN_URL:-}" ]; then _surface=plan; else _surface=api; fi
-    else
-      _surface=main
-    fi
+    _surface=$(default_key_surface)
     _name=
     _secret_stdin=0
     while [ $# -gt 0 ]; do
@@ -442,11 +438,7 @@ cmd_remove_key() {
   load_provider "$_p"
 
   if [ "${AUTH_MODE:-}" = "keypool" ] || [ "${AUTH_MODE:-}" = surfaces ]; then
-    if [ "${AUTH_MODE:-}" = surfaces ]; then
-      if [ -n "${PLAN_URL:-}" ]; then _surface=plan; else _surface=api; fi
-    else
-      _surface=main
-    fi
+    _surface=$(default_key_surface)
     _name=
     _yes=0
     while [ $# -gt 0 ]; do

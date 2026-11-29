@@ -90,6 +90,13 @@ load_provider() {
   MODEL_SUBAGENT=${MODEL_SUBAGENT:-$MODEL_HAIKU}
 }
 is_surface_provider() { [ "${AUTH_MODE:-}" = surfaces ]; }
+
+default_key_surface() {
+  if ! is_surface_provider; then printf '%s\n' main
+  elif [ -n "${PLAN_URL:-}" ]; then printf '%s\n' plan
+  else printf '%s\n' api
+  fi
+}
 resolve_model_id() {
   _rmi_model=$1
   # Labels are exact newline-delimited records. Keep the original space-separated
