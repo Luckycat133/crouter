@@ -21,8 +21,9 @@ as `client.outputBudgetTokens`, with `client.outputBudgetSource` identifying
 `provider-client-fallback` or `model-limit`. This is the value passed to Claude
 Code, which may apply its own ceiling; it is not a model capability guarantee.
 
-The native `llama-cpp` Unbound profile declares 524,288 tokens. The Ollama
-Unbound profile and the original MLX model declare 1,048,576. EOS, stops,
+The native `llama-cpp` Unbound profile defaults to 524,288 tokens and can
+declare 1,048,576 with a matching runtime. The Ollama Unbound profile and the
+original MLX model declare 1,048,576. EOS, stops,
 available context and explicit request budgets still apply. Native Unbound can retain
 `--n-predict -1`; Claude Code still sends a finite per-request `max_tokens`.
 The MLX service's finite32768 fallback is overridden by explicit client budgets

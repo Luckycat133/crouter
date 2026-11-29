@@ -5,6 +5,11 @@ llama_cpp_model_plan() {
     inkling-2-mini-unbound-v3) ;;
     *) die 'llama-cpp currently supports inkling-2-mini-unbound-v3; run: crouter llama-cpp' ;;
   esac
+  case $CONTEXT_TOKENS in
+    524288|1048576) ;;
+    *) die 'INKLING_UNBOUND_CONTEXT_TOKENS must be 524288 or 1048576' ;;
+  esac
+  _llama_cpp_expected_context=$CONTEXT_TOKENS
   _llama_cpp_selected_model=$1
   _llama_cpp_runtime_dir=${INKLING_UNBOUND_RUNTIME_DIR:-$HOME/.local/share/local-llm/inkling-unbound-llama}
   MODEL_SERVICE=inkling-unbound-llama-cpp
@@ -24,8 +29,8 @@ llama_cpp_native_identity() {
     const path = require("path");
     try {
       const [plan, health, props, models] = process.argv.slice(1, 5).map(JSON.parse);
-      const alias = process.argv[5];
-      if (plan.alias !== alias || plan.context_tokens !== 524288 || health.status !== "ok") process.exit(1);
+      const [alias, expectedContext] = process.argv.slice(5);
+      if (plan.alias !== alias || plan.context_tokens !== Number(expectedContext) || health.status !== "ok") process.exit(1);
       if (typeof plan.model_path !== "string" || !path.isAbsolute(plan.model_path)) process.exit(1);
       const expected = fs.realpathSync(plan.model_path);
       if (!fs.statSync(expected).isFile() || fs.realpathSync(props.model_path) !== expected) process.exit(1);
@@ -34,7 +39,7 @@ llama_cpp_native_identity() {
       if (!models.data?.some(row => row.id === alias)) process.exit(1);
       process.stdout.write(alias);
     } catch { process.exit(1); }
-  ' "$_llama_cpp_plan" "$_llama_cpp_health" "$_llama_cpp_props" "$_llama_cpp_models" "$_llama_cpp_selected_model"
+  ' "$_llama_cpp_plan" "$_llama_cpp_health" "$_llama_cpp_props" "$_llama_cpp_models" "$_llama_cpp_selected_model" "$_llama_cpp_expected_context"
 }
 
 llama_cpp_adapter_identity() {

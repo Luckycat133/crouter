@@ -13,6 +13,9 @@ import { once } from 'node:events';
 import http from 'node:http';
 
 const requests = [];
+const huihuiMLX = process.env.OLLAMA_SONGE_HUIHUI_MODEL;
+const hauhauMLX = process.env.OLLAMA_SONGE_HAUHAU_MODEL;
+const hauhau = 'qwen3.6-hauhau:35b-a3b-mlx';
 const usage = {
   prompt_tokens: 52, completion_tokens: 7, prompt_tokens_details: { cached_tokens: 40 },
 };
@@ -96,21 +99,30 @@ try {
     ['qwen3.8-abliterated:27b-dflash', abliterated],
     ['abliterated-dflash/qwen3.8-27b', abliterated],
     ['abliterated-dflash/qwen3.8-27b:latest', abliterated],
+    [hauhau, hauhauMLX],
   ]) {
     const result = await send(model);
+    if ((hauhauMLX && model !== hauhau) || (!hauhauMLX && model === hauhau) ||
+        (huihuiMLX && expected === standard)) {
+      assert.equal(result.status, 400, model);
+      await result.text();
+      continue;
+    }
     assert.equal(result.status, 200, model);
     const message = await result.json();
-    assert.equal(message.model, model, 'preserve the caller’s model ID for usage tracking');
+    assert.equal(message.model, huihuiMLX ? 'abliterated-dflash/qwen3.8-27b' : model,
+      'expose the priced model ID for usage tracking');
     assert.deepEqual(message.usage, expectedUsage);
     assert.deepEqual(message.content, [{ type: 'text', text: 'fixture reply' }]);
     assert.equal(requests.at(-1).path, '/v1/chat/completions');
-    assert.equal(requests.at(-1).body.model, expected);
+    assert.equal(requests.at(-1).body.model, huihuiMLX || expected);
     assert.deepEqual(requests.at(-1).body.messages, [{ role: 'user', content: 'fixture prompt' }]);
   }
 
-  const pricedModel = 'abliterated-dflash/qwen3.8-27b';
-  const toolResponse = await send(pricedModel, {
+  const pricedModel = hauhauMLX ? hauhau : 'abliterated-dflash/qwen3.8-27b';
+  const toolResponse = await send(huihuiMLX ? `${pricedModel}:latest` : pricedModel, {
     stream: true,
+    ...((huihuiMLX || hauhauMLX) ? { thinking: { type: 'disabled' } } : {}),
     tools: [{ name: 'read_fixture', input_schema: { type: 'object' } }],
   });
   assert.equal(toolResponse.status, 200);
@@ -126,10 +138,15 @@ try {
   assert.equal(event('message_delta').delta.stop_reason, 'tool_use');
   assert.deepEqual(event('message_delta').usage, expectedUsage);
   assert.equal(events.at(-1).type, 'message_stop');
-  assert.equal(requests.at(-1).body.model, abliterated);
+  assert.equal(requests.at(-1).body.model, hauhauMLX || huihuiMLX || abliterated);
   assert.equal(requests.at(-1).body.tools[0].function.name, 'read_fixture');
   assert.equal(requests.at(-1).body.stream_options.include_usage, true);
-  assert.equal(requests.at(-1).body.reasoning_effort, 'medium');
+  if (huihuiMLX || hauhauMLX) {
+    assert.equal(requests.at(-1).body.reasoning_effort, undefined);
+    assert.deepEqual(requests.at(-1).body.chat_template_kwargs, { enable_thinking: false });
+  } else {
+    assert.equal(requests.at(-1).body.reasoning_effort, 'medium');
+  }
 
   const before = requests.length;
   const rejected = await send('qwen3.6-hauhau:35b-a3b', { stream: true });

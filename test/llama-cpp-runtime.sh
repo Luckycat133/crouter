@@ -24,7 +24,7 @@ alias=inkling-2-mini-unbound-v3
 [ "$FIXTURE_NATIVE_STATE" != wrong-plan-alias ] || alias=other-model
 model_path=$INKLING_UNBOUND_RUNTIME_DIR/model.gguf
 [ "$FIXTURE_NATIVE_STATE" != relative-plan-path ] || model_path=VERSION
-printf '{"model_path":"%s","alias":"%s","context_tokens":524288}\n' "$model_path" "$alias"
+printf '{"model_path":"%s","alias":"%s","context_tokens":%s}\n' "$model_path" "$alias" "$FIXTURE_PLAN_CONTEXT"
 WRAPPER
 chmod +x "$RUNTIME/start-server.sh"
 cp "$ROOT_DIR/bin/crouter" "$ROOT_DIR/bin/crouter-models" "$REPO/bin/"
@@ -57,7 +57,7 @@ case $url in
     model_path=$INKLING_UNBOUND_RUNTIME_DIR/$model.gguf
     # Relative declaration otherwise resolves to this same real file.
     [ "$FIXTURE_NATIVE_STATE" != relative-plan-path ] || model_path=$PWD/VERSION
-    context=524288
+    context=$FIXTURE_NATIVE_CONTEXT
     [ "$FIXTURE_NATIVE_STATE" != short-context ] || context=32768
     printf '{"model_path":"%s","default_generation_settings":{"n_ctx":%s}}' "$model_path" "$context" ;;
   http://127.0.0.1:8085/v1/models)
@@ -116,8 +116,10 @@ chmod +x "$TMP_DIR/bin/"* "$TMP_DIR/claude"
 unset MLX_TEMPERATURE MLX_TOP_P MLX_TOP_K MLX_MIN_P MLX_MAX_OUTPUT_TOKENS MLX_REASONING_EFFORT APC_ENABLED APC_MEMORY_MAX_GB
 unset KV_BITS LLAMA_ARG_CACHE_RAM LLAMA_ARG_CACHE_PROMPT LLAMA_ARG_CACHE_IDLE_SLOTS MLX_VLM_DRAFT_MODEL MLX_VLM_DRAFT_KIND MLX_VLM_DRAFT_BLOCK_SIZE
 invoke() {
-  HOME="$TMP_DIR/home" XDG_STATE_HOME="$TMP_DIR/state" USER=crouter-fixture \
+  HOME="$TMP_DIR/home" XDG_STATE_HOME="${state_dir:-$TMP_DIR/state}" USER=crouter-fixture \
     FIXTURE_DIR="$TMP_DIR" FIXTURE_NATIVE_STATE="${native_state:-compatible}" FIXTURE_ADAPTER_STATE="${adapter_state:-absent}" \
+    FIXTURE_PLAN_CONTEXT="${plan_context:-524288}" FIXTURE_NATIVE_CONTEXT="${native_context:-524288}" \
+    INKLING_UNBOUND_CONTEXT_TOKENS="${configured_context:-}" \
     INKLING_UNBOUND_RUNTIME_DIR="$RUNTIME" CLAUDE_BIN="$TMP_DIR/claude" PATH="$TMP_DIR/bin:$PATH" \
     "${TEST_SHELL:-sh}" "$REPO/bin/crouter" "$@"
 }
@@ -151,6 +153,15 @@ node - "$TMP_DIR/stock.json" <<'NODE'
 const assert = require('node:assert/strict'); const p = require(process.argv[2]);
 assert.equal(p.model, 'inkling-2-mini:latest'); assert.equal(p.source.origin, 'http://127.0.0.1:11440');
 NODE
+state_dir="$TMP_DIR/state-1m" configured_context=1048576
+run --plan > "$TMP_DIR/plan-1m.json"
+node - "$TMP_DIR/plan-1m.json" <<'NODE'
+const assert = require('node:assert/strict');
+assert.equal(require(process.argv[2]).contextTokens, 1048576);
+NODE
+if configured_context=65536 run --plan > "$TMP_DIR/wrong" 2> "$TMP_DIR/error"; then fail 'unsupported context accepted'; fi
+grep -Fq 'INKLING_UNBOUND_CONTEXT_TOKENS must be 524288 or 1048576' "$TMP_DIR/error"
+unset state_dir configured_context
 [ ! -e "$TMP_DIR/network" ] || fail 'catalog/plan/save touched native or Ollama HTTP'
 [ ! -e "$TMP_DIR/launcher-checks" ] || fail 'plan/save executed native check'
 [ ! -e "$TMP_DIR/native-pid" ] && [ ! -e "$TMP_DIR/adapter-pid" ] || fail 'plan/save started service'
@@ -184,6 +195,16 @@ for adapter_state in wrong-model wrong-upstream wrong-defaults; do
   if run --once > "$TMP_DIR/wrong" 2> "$TMP_DIR/error"; then fail 'wrong adapter identity accepted'; fi
   [ ! -e "$TMP_DIR/native-pid" ] && [ ! -e "$TMP_DIR/adapter-pid" ] || fail 'incompatible adapter was replaced'
 done
+state_dir="$TMP_DIR/state-1m" configured_context=1048576 adapter_state=compatible
+native_context=1048576 plan_context=1048576 run --once > "$TMP_DIR/shared-1m"
+grep -Fxq 'context=1048576' "$TMP_DIR/shared-1m" || fail 'configured context did not reach Claude'
+if native_context=1048576 plan_context=524288 run --once > "$TMP_DIR/wrong" 2> "$TMP_DIR/error"; then
+  fail '1M route accepted a 512K launcher declaration'
+fi
+if native_context=524288 plan_context=1048576 run --once > "$TMP_DIR/wrong" 2> "$TMP_DIR/error"; then
+  fail '1M route accepted a 512K listener'
+fi
+[ ! -e "$TMP_DIR/native-pid" ] && [ ! -e "$TMP_DIR/adapter-pid" ] || fail '1M shared services became owned'
 if NODE_BIN=/definitely/missing/node invoke doctor llama-cpp > "$TMP_DIR/doctor" 2> "$TMP_DIR/doctor-error"; then fail 'doctor ignored missing Node'; fi
 grep -Fq 'node unavailable' "$TMP_DIR/doctor" || fail 'doctor Node diagnostic missing'
-printf 'ok    llama-cpp static discovery, normalized IDs, 512K native identity, absolute paths, default inheritance and owned cleanup\n'
+printf 'ok    llama-cpp static discovery, normalized IDs, 512K and 1M native identity, absolute paths, default inheritance and owned cleanup\n'

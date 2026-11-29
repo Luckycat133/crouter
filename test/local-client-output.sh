@@ -50,7 +50,7 @@ NODE_BIN=$(command -v node)
 invoke() {
   HOME="$FIXTURE_HOME" XDG_STATE_HOME="$TMP_DIR/state" FIXTURE_SPY="$TMP_DIR/spy" \
     USER=crouter-fixture OLLAMA_QWEN38_PRICING_ALIASES="$pricing" OLLAMA_SONGE="$songe" \
-    MLX_UPSTREAM_HOST=mlx.fixture.invalid MLX_UPSTREAM_PORT=18080 \
+    OLLAMA_SONGE_HUIHUI_MLX="${huihui_mlx:-0}" MLX_UPSTREAM_HOST=mlx.fixture.invalid MLX_UPSTREAM_PORT=18080 \
     CLAUDE_BIN="$TMP_DIR/claude with spaces" NODE_BIN="$NODE_BIN" PATH="$TMP_DIR/bin:$PATH" \
     "${TEST_SHELL:-sh}" "$REPO/bin/crouter" "$@"
 }
@@ -119,6 +119,41 @@ for pricing in 0 1; do
     [ ! -e "$TMP_DIR/spy" ] || fail 'remembered plan started a resource'
   done
 done
+pricing=1 huihui_mlx=1
+for songe in 0 1; do
+  for requested in qwen3.8-abliterated:27b-dflash abliterated-dflash/qwen3.8-27b abliterated-dflash/qwen3.8-27b:latest; do
+    invoke ollama --model "$requested" --plan > "$TMP_DIR/huihui.json"
+    assert_plan "$TMP_DIR/huihui.json" abliterated-dflash/qwen3.8-27b medium http://127.0.0.1:7614 unknown
+    assert_launch ollama "$requested" abliterated-dflash/qwen3.8-27b 128000
+  done
+  origin=http://127.0.0.1:11435
+  [ "$songe" = 0 ] || origin=http://127.0.0.1:7613
+  invoke ollama --model dflash/qwen3.8-27b:latest --plan > "$TMP_DIR/standard.json"
+  assert_plan "$TMP_DIR/standard.json" dflash/qwen3.8-27b xhigh "$origin" unknown
+done
+hauhau=qwen3.6-hauhau:35b-a3b-mlx
+for huihui_mlx in 0 1; do
+  for songe in 0 1; do
+    invoke ollama --model "$hauhau" --plan > "$TMP_DIR/hauhau.json"
+    assert_plan "$TMP_DIR/hauhau.json" "$hauhau" max http://127.0.0.1:7615 unknown
+    assert_launch ollama "$hauhau" "$hauhau" 128000
+    invoke ollama --model qwen3.6-hauhau:35b-a3b-q4_k_p --plan > "$TMP_DIR/hauhau-gguf.json"
+    assert_plan "$TMP_DIR/hauhau-gguf.json" qwen3.6-hauhau:35b-a3b-q4_k_p max http://127.0.0.1:11435 unknown
+  done
+done
+cat > "$TMP_DIR/bin/ollama" <<'OLLAMA'
+#!/bin/sh
+[ "$1" = list ] || exit 97
+printf 'NAME ID SIZE MODIFIED\nqwen3.6-hauhau:35b-a3b-q4_k_p dummy 20G now\n'
+OLLAMA
+chmod +x "$TMP_DIR/bin/ollama"
+invoke all --check > "$TMP_DIR/unified"
+grep -q '^ollama:' "$TMP_DIR/unified" || fail 'unified fixture omitted the Ollama provider'
+invoke provider show ollama > "$TMP_DIR/ollama-metadata"
+grep -Fq 'qwen3.6-hauhau:35b-a3b-q4_k_p' "$TMP_DIR/ollama-metadata" || fail 'model seeds omitted native Hauhau GGUF'
+! grep -Fq "$hauhau" "$TMP_DIR/ollama-metadata" || fail 'unified model seeds advertised a model requiring session setup'
+[ ! -e "$TMP_DIR/spy" ] || fail 'unified validation started a resource'
+huihui_mlx=0
 pricing=1 songe=1
 for requested in bonsai ternary-bonsai-2.5-27b; do
   invoke bonsai --model "$requested" --plan > "$TMP_DIR/bonsai.json"

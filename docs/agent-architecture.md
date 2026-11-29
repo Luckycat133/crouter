@@ -116,11 +116,23 @@ Usage can still match the pricing alias. Songe controls which learners
 read its shared conversation pool. Startup reports when Songe is
 unreachable. Other Ollama models use their existing routes.
 
+`OLLAMA_SONGE_HUIHUI_MLX=1` directs the legacy Huihui ID and its pricing aliases
+to Songe on `127.0.0.1:7614`, targeting `songe/huihui-qwen38-27b-mlx`. The
+session-owned adapter forwards the on/off thinking toggle to MLX-LM and
+replies with the canonical `abliterated-dflash/qwen3.8-27b` model ID and token
+usage. Standard Qwen continues to follow `OLLAMA_SONGE`.
+
+The explicit selection `qwen3.6-hauhau:35b-a3b-mlx` starts a session-owned
+adapter for `songe/hauhau-qwen36-35b-a3b-mlx` on `127.0.0.1:7615`, independent
+of `OLLAMA_SONGE`. It forwards the thinking toggle to MLX-LM and returns the
+same Claude-facing model ID and token usage. The Hauhau GGUF ID
+`qwen3.6-hauhau:35b-a3b-q4_k_p` still selects the Ollama relay.
+
 ## Configured local model client budgets
 
 The Ollama model planner clears CLIENT_OUTPUT_TOKENS for each selection and
 sets128000 only for the configured standard/abliterated Qwen3.8 DFlash IDs and
-Qwen3.6 Hauhau ID. This happens before the Songe early return, so both local
+the Qwen3.6 Hauhau GGUF and MLX IDs. This happens before the Songe early return, so both local
 transports inherit the same client policy. Bonsai2.5 declares the same fallback.
 Aliases normalize first; unknown models and other Ollama routes keep their
 existing output policy. Model-output capability remains unknown; an explicit
@@ -182,22 +194,21 @@ does not implement per-model native startup.
 
 `providers/llama-cpp.sh` is independent of Ollama and the original `mlx-vlm`
 provider. Its static catalog contains only `inkling-2-mini-unbound-v3`, with
-`:latest` normalized to the same ID, a 524,288-token (512K) client window and all
-tiers self-routed. Unknown selections fail before state is saved or services
+`:latest` normalized to the same ID and all tiers self-routed. The configured
+window is 524,288 by default. `INKLING_UNBOUND_CONTEXT_TOKENS` also accepts
+1048576 when the native launcher declares 1M. Unknown selections fail before state is saved or services
 are started. `lib/llama-cpp-runtime.sh` consumes the sealed plan and uses
 adapter 11441 → native 8085. The native directory is
 `INKLING_UNBOUND_RUNTIME_DIR` or
 `$HOME/.local/share/local-llm/inkling-unbound-llama`.
 
 Only `PRE_START` executes native `start-server.sh --check`, whose JSON declares
-`model_path`, `alias` and `context_tokens`. The declaration must name this exact
-alias and 512K window; the declared model path must be absolute, native health
+`model_path`, `alias` and `context_tokens`. The declaration must match the exact
+alias and the configured context. The declared model path must be absolute, native health
 must be `ok`, `/props.model_path` must match the declared file by realpath,
 the actual per-slot `n_ctx` must meet the declared window, and `/v1/models`
-must contain the alias. This checks
-allocation/identity, not quality at that context. An initial1M/default-batch attempt failed compute-buffer allocation; context
-and batching then changed together. That does not prove1M impossible with
-smaller batching, and a512K declaration alone does not verify allocation. Compatible native listeners are reused.
+must contain the alias. This verifies allocation and model identity. Compatible
+native listeners are reused.
 A native launch receives no crouter inference arguments, and the
 adapter uses `MLX_INHERIT_DEFAULTS=1`. Its health must match selected ID,
 upstream, upstream ID and inheritance mode. Conflicting listeners are rejected

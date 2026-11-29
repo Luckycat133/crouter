@@ -10,8 +10,8 @@ MODEL="qwen3.8:27b-dflash"
 CONTEXT_TOKENS="65536"
 # Keep context windows scoped to the selected model; both native Qwen routes
 # and the DFlash profile retain their 262K window.
-MODEL_CONTEXT_OVERRIDES="deepseek-v4-flash:q8=373760 deepseek-v4-flash=373760 qwen3.8-27b=262144 qwen3.8-27b-heretic:q4=262144 qwen3.8-27b-heretic:q4-dflash=262144 qwen3.8-27b-heretic=262144 qwen3.8:27b-dflash=262144 dflash/qwen3.8-27b=262144 qwen3.6-hauhau:35b-a3b-q4_k_p=262144 qwen3.8-abliterated:27b-dflash=262144 abliterated-dflash/qwen3.8-27b=262144"
-MODEL_SELF_ROUTE_MODELS="deepseek-v4-flash:q8 deepseek-v4-flash qwen3.8-27b qwen3.8-27b-heretic:q4 qwen3.8-27b-heretic:q4-dflash qwen3.8-27b-heretic qwen3.8:27b-dflash dflash/qwen3.8-27b qwen3.8-abliterated:27b-dflash abliterated-dflash/qwen3.8-27b qwen3.6-hauhau:35b-a3b-q4_k_p"
+MODEL_CONTEXT_OVERRIDES="deepseek-v4-flash:q8=373760 deepseek-v4-flash=373760 qwen3.8-27b=262144 qwen3.8-27b-heretic:q4=262144 qwen3.8-27b-heretic:q4-dflash=262144 qwen3.8-27b-heretic=262144 qwen3.8:27b-dflash=262144 dflash/qwen3.8-27b=262144 qwen3.6-hauhau:35b-a3b-q4_k_p=262144 qwen3.6-hauhau:35b-a3b-mlx=262144 qwen3.8-abliterated:27b-dflash=262144 abliterated-dflash/qwen3.8-27b=262144"
+MODEL_SELF_ROUTE_MODELS="deepseek-v4-flash:q8 deepseek-v4-flash qwen3.8-27b qwen3.8-27b-heretic:q4 qwen3.8-27b-heretic:q4-dflash qwen3.8-27b-heretic qwen3.8:27b-dflash dflash/qwen3.8-27b qwen3.8-abliterated:27b-dflash abliterated-dflash/qwen3.8-27b qwen3.6-hauhau:35b-a3b-q4_k_p qwen3.6-hauhau:35b-a3b-mlx"
 # The installed Unbound GGUF uses its own 1M Ollama model definition.
 MODEL_CONTEXT_OVERRIDES="$MODEL_CONTEXT_OVERRIDES inkling-2-mini-unbound-v3=1048576"
 MODEL_SELF_ROUTE_MODELS="$MODEL_SELF_ROUTE_MODELS inkling-2-mini-unbound-v3"
@@ -55,10 +55,13 @@ ollama_model_plan() {
   # Claude Code's unknown-model client ceiling, only for these local profiles.
   # This is not a model output capability and also applies through Songe.
   case $1 in
-    qwen3.8:27b-dflash|dflash/qwen3.8-27b|qwen3.8-abliterated:27b-dflash|abliterated-dflash/qwen3.8-27b|qwen3.6-hauhau:35b-a3b-q4_k_p)
+    qwen3.8:27b-dflash|dflash/qwen3.8-27b|qwen3.8-abliterated:27b-dflash|abliterated-dflash/qwen3.8-27b|qwen3.6-hauhau:35b-a3b-q4_k_p|qwen3.6-hauhau:35b-a3b-mlx)
       CLIENT_OUTPUT_TOKENS=128000 ;;
   esac
   ASSET_PLUGIN_DIRS=
+  _songe_upstream_port=7613
+  _songe_huihui_model=
+  _songe_hauhau_model=
   MODEL_SERVICE=ollama-heartbeat
   BASE_URL=http://127.0.0.1:11435
   EFFORT=max
@@ -81,13 +84,25 @@ ollama_model_plan() {
     qwen3.8:27b-dflash|dflash/qwen3.8-27b) EFFORT=xhigh; _ollama_effort_cap=xhigh ;;
     abliterated-dflash/qwen3.8-27b) EFFORT=medium; _ollama_effort_cap=medium ;;
     qwen3.8*) EFFORT=medium; _ollama_effort_cap=medium ;;
+    qwen3.6-hauhau:35b-a3b-mlx)
+      _songe_upstream_port=7615
+      _songe_hauhau_model=songe/hauhau-qwen36-35b-a3b-mlx
+      ;;
     inkling-2-mini-unbound-v3) CLIENT_OUTPUT_TOKENS=128000 ;;
   esac
-  if [ "${OLLAMA_SONGE:-0}" = 1 ]; then
+  if [ "${OLLAMA_SONGE_HUIHUI_MLX:-0}" = 1 ]; then
     case $1 in
-      qwen3.8:27b-dflash|dflash/qwen3.8-27b|qwen3.8-abliterated:27b-dflash|abliterated-dflash/qwen3.8-27b)
+      qwen3.8-abliterated:27b-dflash|abliterated-dflash/qwen3.8-27b)
+        _songe_upstream_port=7614
+        _songe_huihui_model=songe/huihui-qwen38-27b-mlx
+        ;;
+    esac
+  fi
+  if [ -n "$_songe_huihui_model$_songe_hauhau_model" ] || [ "${OLLAMA_SONGE:-0}" = 1 ]; then
+    case $1 in
+      qwen3.8:27b-dflash|dflash/qwen3.8-27b|qwen3.8-abliterated:27b-dflash|abliterated-dflash/qwen3.8-27b|qwen3.6-hauhau:35b-a3b-mlx)
         MODEL_SERVICE=ollama-songe-adapter
-        BASE_URL=http://127.0.0.1:7613
+        BASE_URL=http://127.0.0.1:$_songe_upstream_port
         HEALTH_CHECK_URL=$BASE_URL/v1/models
         return 0
         ;;
@@ -104,10 +119,10 @@ _songe_startup=
 _local_selected_model=${_main_model:-$MODEL}
 if [ "$MODEL_SERVICE" = ollama-songe-adapter ]; then
   curl -fsS --max-time 3 "$HEALTH_CHECK_URL" >/dev/null ||
-    die "Songe is unavailable at http://127.0.0.1:7613"
+    die "Songe is unavailable at $BASE_URL"
   # Each Claude session owns its listener and can exit independently.
   _songe_startup=$(mktemp "${TMPDIR:-/tmp}/crouter-songe.XXXXXX") || die "Cannot create Songe startup file"
-  OLLAMA_SONGE_ADAPTER=1 MLX_INHERIT_DEFAULTS=1 MLX_PROXY_HOST=127.0.0.1 MLX_PROXY_PORT=0 MLX_UPSTREAM_HOST=127.0.0.1 MLX_UPSTREAM_PORT=7613 nohup node "$ROOT_DIR/lib/anthropic-openai-proxy.mjs" >"$_songe_startup" 2>&1 &
+  OLLAMA_SONGE_ADAPTER=1 MLX_INHERIT_DEFAULTS=1 MLX_PROXY_HOST=127.0.0.1 MLX_PROXY_PORT=0 MLX_UPSTREAM_HOST=127.0.0.1 MLX_UPSTREAM_PORT=$_songe_upstream_port OLLAMA_SONGE_HUIHUI_MODEL=$_songe_huihui_model OLLAMA_SONGE_HAUHAU_MODEL=$_songe_hauhau_model nohup node "$ROOT_DIR/lib/anthropic-openai-proxy.mjs" >"$_songe_startup" 2>&1 &
   _OLLAMA_SONGE_PROXY_PID=$!
   for _songe_try in 1 2 3 4 5 6 7 8 9 10; do
     _songe_port=$(sed -n "s/^Songe Anthropic adapter listening on http:\/\/127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p" "$_songe_startup")

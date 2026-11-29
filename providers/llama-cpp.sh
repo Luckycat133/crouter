@@ -5,8 +5,8 @@ PROVIDER_DESC="Local llama.cpp: Inkling 2 Mini Unbound v3"
 
 BASE_URL="http://127.0.0.1:11441"
 MODEL="inkling-2-mini-unbound-v3"
-CONTEXT_TOKENS="524288"
-MODEL_CONTEXT_OVERRIDES="inkling-2-mini-unbound-v3=524288"
+CONTEXT_TOKENS=${INKLING_UNBOUND_CONTEXT_TOKENS:-524288}
+MODEL_CONTEXT_OVERRIDES="$MODEL=$CONTEXT_TOKENS"
 # Claude Code's supported ceiling for an unrecognized model ID, not a model cap.
 CLIENT_OUTPUT_TOKENS="128000"
 MODEL_SELF_ROUTE_MODELS="inkling-2-mini-unbound-v3"

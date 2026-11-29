@@ -31,6 +31,8 @@
 #OLLAMA_QWEN38_PRICING_ALIASES=1
 # Route the two local Qwen3.8 DFlash variants through a running Songe service.
 #OLLAMA_SONGE=1
+# Route only Huihui Qwen3.8 to Songe MLX at 127.0.0.1:7614.
+#OLLAMA_SONGE_HUIHUI_MLX=1
 
 # Independent mlx-vlm provider: native launcher/model link and shared env.
 # Default model: inkling-2-mini:latest; see README.
@@ -38,6 +40,8 @@
 # Independent llama-cpp provider: configured Inkling Unbound v3 GGUF runtime.
 # Native wrapper owns inference defaults; crouter does not set KV/cache/drafting.
 #INKLING_UNBOUND_RUNTIME_DIR="$HOME/.local/share/local-llm/inkling-unbound-llama"
+# Match the native launcher's declared context. Default: 524288 (512K).
+#INKLING_UNBOUND_CONTEXT_TOKENS=1048576
 
 # Provider-owned MCPs and skills are activated only for the current crouter
 # session; crouter never edits ~/.claude.json or globally installs a plugin.

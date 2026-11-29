@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.7.22-blue)
+![Version](https://img.shields.io/badge/version-0.7.25-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.7.22. Release history and in-progress changes are recorded in
+`VERSION` is 0.7.25. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -318,7 +318,7 @@ limit; the selected vendor model or native backend remains authoritative.
 | `bedrock` | native AWS credentials | `sonnet` alias | — | — |
 | `bonsai` | local MLX / GGUF | `ternary-bonsai-2.5-27b` | 262,144 | — |
 | `mlx-vlm` | local official MLX-VLM | `inkling-2-mini:latest` | 1,048,576 | native APC / DSpark defaults |
-| `llama-cpp` | local llama.cpp GGUF | `inkling-2-mini-unbound-v3` | 524,288 | native cache / drafting defaults |
+| `llama-cpp` | local llama.cpp GGUF | `inkling-2-mini-unbound-v3` | 524,288 by default, configurable to 1,048,576 | native cache / drafting defaults |
 | `codex` | local ChatGPT subscription proxy | `gpt-5.6-sol` | 1,050,000 | — |
 | `dashscope` | Token Plan + API | `qwen3.8-max` | 983,616 | Plan media skill + API WebSearch MCP |
 | `dashscope-coding` | Coding Plan | `qwen3.7-plus` | — | — |
@@ -776,15 +776,15 @@ The native entry point is
 the model file, alias and context. crouter starts it without inference arguments
 and inherits its sampler, KV, cache and drafting defaults.
 
-This profile declares a 524,288-token (512K) client window. An initial1M/default-batch attempt failed compute-buffer allocation on the64GB
-host; context and batching were subsequently changed together, so this does
-not establish a universal1M limit. The512K profile passed
-native allocation and a local Claude Code Read → tool result → exact nonce
-smoke test, with 3,695 reused prefix tokens. Startup requires the
+The native route defaults to 524,288 tokens. For a native launcher configured
+to allocate 1,048,576 tokens, set `INKLING_UNBOUND_CONTEXT_TOKENS=1048576` in
+local `config.sh`. A 64 GiB M5 Pro verified the 1M allocation and short
+generation with llama.cpp b12823, batch 512 / microbatch 64 and Q8 KV.
+Startup requires the
 native server's actual per-slot allocation to meet that declaration, health
 `ok`, an absolute declared model path whose realpath matches `/props.model_path`,
-and the exact friendly alias in `/v1/models`. Allocation is not a 512K-input
-quality or throughput result. Correct existing native/adapter services can be
+and the exact friendly alias in `/v1/models`. The check verifies allocation
+and identity. Correct existing native/adapter services can be
 reused without ownership; incompatible occupied ports are rejected. Only
 session-started PIDs are stopped on exit. Catalog reads, `--plan` and
 `--apply-only` never execute the launcher or load a model. `crouter all` does
@@ -841,6 +841,23 @@ and set `OLLAMA_SONGE=1` in `config.sh`. Keep
 New crouter Ollama sessions translate Claude Messages on a session-owned
 loopback port and send them to the corresponding Songe learner. Songe uses a shared
 conversation pool. Set `OLLAMA_SONGE=0` to use the direct Ollama relay again.
+
+For a separate Huihui MLX learner, start Songe on `127.0.0.1:7614` with
+`songe/huihui-qwen38-27b-mlx` and set `OLLAMA_SONGE_HUIHUI_MLX=1`. The
+legacy Huihui ID and its Vibe Usage alias, including `:latest`, select that
+learner. Replies still report `abliterated-dflash/qwen3.8-27b` with token usage.
+Set `OLLAMA_SONGE_HUIHUI_MLX=0` to return to the route selected by
+`OLLAMA_SONGE`.
+
+With the Hauhau MLX learner `songe/hauhau-qwen36-35b-a3b-mlx` available from
+Songe on `127.0.0.1:7615`, select it explicitly with:
+
+```sh
+crouter ollama --model qwen3.6-hauhau:35b-a3b-mlx
+```
+
+Use `qwen3.6-hauhau:35b-a3b-q4_k_p` for the Ollama GGUF. The MLX route is
+available in a provider-specific session and does not appear in `crouter all`.
 
 An explicitly selected `qwen3.8-27b` retains the MLX adapter at port 11436,
 `max` effort and its 262,144-token cap. That preset expects an OpenAI-compatible MLX

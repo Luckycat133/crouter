@@ -4,6 +4,30 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.25] - 2026-11-28
+
+### Added
+
+- Select the Qwen3.6 Hauhau MLX learner through Songe with
+  `crouter ollama --model qwen3.6-hauhau:35b-a3b-mlx`. The installed Hauhau
+  GGUF keeps its own Ollama model ID and route.
+
+## [0.7.24] - 2026-11-28
+
+### Added
+
+- Opt in to route Huihui Qwen3.8 requests through a dedicated Songe MLX
+  learner while retaining the canonical Vibe Usage model ID and token usage.
+  Other Ollama selections keep their existing routes.
+
+## [0.7.23] - 2026-11-28
+
+### Added
+
+- Allow the native Inkling Unbound route to use a configured 1M context.
+  Check the native launcher's declaration and the active service's allocation
+  before launching Claude Code. Existing 512K configurations remain supported.
+
 ## [0.7.22] - 2026-11-28
 
 ### Added
