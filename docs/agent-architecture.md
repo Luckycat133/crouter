@@ -251,10 +251,11 @@ session-started PIDs. Planning and save-only operations stay offline.
 `providers/splash.sh` selects the official Inkling 2 Mini checkpoint
 (`inkling-2-mini`), HauhauCS Qwen3.6 vision MLX
 (`hauhau/qwen3.6-35b-a3b`), EigenLabs Qwen3.8 27B original-weight 4bit MLX
-(`splash/qwen3.8-27b`) or Huihui Qwen3.8 27B Abliterated 4bit MLX
-(`splash-huihui/qwen3.8-27b`). `MODEL_SETUP` resolves the model-specific source
+(`splash/qwen3.8-27b`), Huihui Qwen3.8 27B Abliterated 4bit MLX
+(`splash-huihui/qwen3.8-27b`) or Inkling 2 Mini Unbound v3 Q4_K_M GGUF
+(`inkling-2-mini-unbound-v3`). `MODEL_SETUP` resolves the model-specific source
 paths, loopback port and service name without I/O. The respective default
-ports are 11570, 11571, 11572 and 11573. All logical Claude tiers, subagents
+ports are 11570, 11571, 11572, 11573 and 11574. All logical Claude tiers, subagents
 and the small/fast model route to the selected ID, and no provider-specific effort
 or output budget is declared. The native client environment sets
 `CLAUDE_CODE_AUTO_MODE_SERVER=0`; it does not modify user permission mode or
@@ -270,17 +271,35 @@ Historical Vibe Usage records are not rewritten. The current pricing table
 has no supported Inkling/Qwen3.6 reference price, so their estimates stay zero;
 Qwen3.8 IDs and price matching remain unchanged.
 
+`inkling-unbound` and `inkling-unbound-v3` select the readable
+`inkling-2-mini-unbound-v3` ID; `local/inkling-unbound-gguf` remains an alias.
+That kind alone accepts a GGUF file target and requires a vision projector
+GGUF file, with a directory for its matching official Inkling DFlash2 draft.
+Its sources are bound by `SPLASH_INKLING_UNBOUND_MODEL_FILE`,
+`SPLASH_INKLING_UNBOUND_MMPROJ_FILE` and `SPLASH_INKLING_UNBOUND_DRAFT_DIR`.
+The runtime validates those files and their owned process/source identity.
+Existing directory-based kinds and independent Ollama/llama.cpp Unbound routes
+retain their contracts. Unsupported Unbound reference pricing remains zero;
+its readable ID does not itself prove live usage ingestion.
+
 `lib/splash-runtime.sh` invokes `lib/splash-runtime.js` during `PRE_START`.
 The Node helper is a process and lease registry, not an inference HTTP proxy:
 Claude Code sends native Messages requests directly to Splash. The helper
-starts `splash serve` with only the selected model ID, local target and draft
-directories, and listener port. Sampling, thinking, memory/context planning,
-cache, concurrency and native precision/drafting policies remain Splash's
-responsibility.
+starts `splash serve` with the engine model ID, local target, draft directory,
+required Unbound projector file and listener port. `--mmproj` is added only
+for the Unbound GGUF kind. The two bare public Inkling IDs use internal
+`splash/<public-ID>` engine names to meet Splash's owner/repository requirement,
+plus official `--served-model-name <public-ID>` and `--announce-served-name`
+API identity flags. `/status.instance.model` exposes the engine ID;
+`/v1/models` advertises the public ID first and the engine ID, while responses
+and usage records report the public ID. Slash-qualified Qwen IDs remain
+unchanged. The alias flags do not override sampling, thinking, memory/context
+planning, cache, concurrency or native precision/drafting policies; those
+remain Splash's responsibility.
 
 The registry serializes acquisition, tracks the server PID and process start
-identity, and verifies the native `/status` instance/model/real target path
-and `/v1/models` ID before leasing a managed server. An unmanaged occupied
+identity, and verifies the native `/status` instance/engine model/real target
+path and `/v1/models` public and engine IDs before leasing a managed server. An unmanaged occupied
 port, another source configuration or changed server identity is rejected;
 matching a port or an API-reported PID alone is not ownership. Sessions for
 the same configuration share leases. `POST_STOP` releases that session's
@@ -293,7 +312,8 @@ does not delete ambiguous recovery markers or kill another service.
 
 After readiness, the native `maximum_context_tokens` bounds the direct
 Claude client's runtime window, up to the declared planning ceilings of
-1,010,000 for Inkling and 262,144 for Qwen3.6 and both Qwen3.8 variants.
+1,010,000 for official Inkling and Unbound, and 262,144 for Qwen3.6 and both
+Qwen3.8 variants.
 Those declarations do not add `--max-context` or `--max-memory` to Splash. Catalog reads, `--plan` and
 `--apply-only` execute no native startup or model loading.
 

@@ -4,6 +4,30 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.30] - 2026-11-29
+
+### Added
+
+- Add Inkling 2 Mini Unbound v3 Q4_K_M GGUF to the native Splash provider,
+  selected with `inkling-unbound` or `inkling-unbound-v3`. Use the readable
+  `inkling-2-mini-unbound-v3` ID in new usage records and keep
+  `local/inkling-unbound-gguf` as an alias.
+- Bind the GGUF target, required vision projector and matching Inkling
+  DFlash2 draft to a separate listener at port 11574. Keep Splash's automatic
+  inference settings and read its live context up to the 1,010,000-token
+  planning ceiling. The existing four Splash models and independent Ollama
+  and llama.cpp Unbound routes remain available. A real Unbound Claude Code
+  call was parsed and accepted by Vibe Usage with the readable model name;
+  authenticated readback confirmed its unsupported reference cost remains zero.
+
+### Fixed
+
+- Fix startup of the readable bare Inkling IDs introduced in 0.7.29: Splash
+  requires an owner/repository engine ID. Use internal `splash/` engine IDs
+  with official `--served-model-name` and `--announce-served-name` API aliases
+  so responses and usage keep the readable public names. These identity flags
+  do not override sampling, memory, context or reasoning settings.
+
 ## [0.7.29] - 2026-11-29
 
 ### Changed

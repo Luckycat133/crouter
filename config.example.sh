@@ -82,6 +82,9 @@
 # Server sampling, memory/context planning, cache and drafting remain native defaults.
 #SPLASH_INKLING_MODEL_DIR='/path/to/Inkling-2-Mini'
 #SPLASH_INKLING_DRAFT_DIR='/path/to/Inkling-2-Mini-DFlash2'
+#SPLASH_INKLING_UNBOUND_MODEL_FILE='/path/to/Inkling-2-Mini-Unbound-v3-Q4_K_M.gguf'
+#SPLASH_INKLING_UNBOUND_MMPROJ_FILE='/path/to/mmproj.gguf'
+#SPLASH_INKLING_UNBOUND_DRAFT_DIR='/path/to/Inkling-2-Mini-DFlash2'
 #SPLASH_QWEN36_MODEL_DIR='/path/to/Qwen3.6-HauhauCS-Aggressive-oQ4-vision-MLX'
 #SPLASH_QWEN36_DRAFT_DIR='/path/to/Qwen3.6-35B-A3B-DFlash2'
 #SPLASH_QWEN38_MODEL_DIR='/path/to/Qwen3.8-27B-EigenLabs-4bit-mtp'
@@ -91,6 +94,7 @@
 # Optional executable override and distinct loopback ports.
 #SPLASH_BIN='/path/to/splash'
 #SPLASH_INKLING_PORT=11570
+#SPLASH_INKLING_UNBOUND_PORT=11574
 #SPLASH_QWEN36_PORT=11571
 #SPLASH_QWEN38_PORT=11572
 #SPLASH_QWEN38_HUIHUI_PORT=11573

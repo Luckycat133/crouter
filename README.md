@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.7.29-blue)
+![Version](https://img.shields.io/badge/version-0.7.30-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.7.29. Release history and in-progress changes are recorded in
+`VERSION` is 0.7.30. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -694,13 +694,15 @@ limit still wins. This is separate from native model output capability; see
 Ollama model with `num_ctx=262144` to match the advertised native window.
 
 The **`splash` provider** connects Claude Code directly to Splash's native
-Anthropic Messages API. It provides the official Inkling 2 Mini checkpoint and
-the selected HauhauCS Qwen3.6 vision MLX checkpoint, plus Qwen3.8 27B
+Anthropic Messages API. It provides the official Inkling 2 Mini checkpoint,
+Inkling 2 Mini Unbound v3 Q4_K_M GGUF and the selected HauhauCS Qwen3.6
+vision MLX checkpoint, plus Qwen3.8 27B
 EigenLabs original-weight and Huihui Abliterated 4bit MLX variants, independently
 of Ollama and without the Anthropic-to-OpenAI adapter:
 
 ```sh
 crouter splash --model inkling
+crouter splash --model inkling-unbound
 crouter splash --model qwen3.6
 crouter splash --model qwen3.8
 crouter splash --model qwen3.8-huihui
@@ -717,14 +719,22 @@ has no supported estimate for these two models, so their reference cost
 remains zero; Qwen3.8 pricing identities are unchanged.
 
 Install [Splash](https://github.com/incoai/splash) and configure the existing
-local model and matching DFlash2 draft directories in ignored `config.sh`.
+local model sources and matching DFlash2 draft directories in ignored `config.sh`.
 A direct launch starts only the selected backend. Sampling, reasoning, memory,
 context allocation, cache, concurrency and drafting settings remain Splash's
 defaults; the Claude client's context is bounded by the running server's
 reported automatic window. `crouter all` records distinct native endpoints
-for all four models, but does not cold-start their backends. See
+for all five models, but does not cold-start their backends. See
 [the Splash provider guide](docs/splash-provider.md) for paths, ports,
 shared-session ownership and this unified-route limitation.
+
+The Splash Unbound selection binds an existing GGUF model file, required
+vision projector and matching official Inkling DFlash2 draft through
+`SPLASH_INKLING_UNBOUND_MODEL_FILE`, `SPLASH_INKLING_UNBOUND_MMPROJ_FILE`
+and `SPLASH_INKLING_UNBOUND_DRAFT_DIR`. It reports the readable usage ID
+`inkling-2-mini-unbound-v3`; unsupported reference pricing remains zero.
+Its separate listener defaults to port 11574. The independent Ollama and
+llama.cpp Unbound routes remain available.
 
 Inkling 2 Mini also has an independent **`mlx-vlm` provider**:
 

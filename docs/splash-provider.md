@@ -7,12 +7,13 @@ and `ollama` providers remain separate choices.
 
 ## Models and commands
 
-| Friendly selection | Native model ID | Source | Default listener |
+| Friendly selection | Served model ID | Source | Default listener |
 | --- | --- | --- | --- |
 | `inkling` or `inkling-2-mini` | `inkling-2-mini` | Official Inkling 2 Mini checkpoint, native NVFP4/MXFP8 | `http://127.0.0.1:11570` |
 | `qwen3.6` or `qwen3.6-hauhau` | `hauhau/qwen3.6-35b-a3b` | HauhauCS Qwen3.6 vision MLX | `http://127.0.0.1:11571` |
 | `qwen3.8` or `qwen3.8-original` | `splash/qwen3.8-27b` | EigenLabs Qwen3.8 27B original-weight 4bit MLX conversion | `http://127.0.0.1:11572` |
 | `qwen3.8-huihui` or `qwen3.8-abliterated` | `splash-huihui/qwen3.8-27b` | Huihui Qwen3.8 27B Abliterated 4bit MLX | `http://127.0.0.1:11573` |
+| `inkling-unbound` or `inkling-unbound-v3` | `inkling-2-mini-unbound-v3` | Inkling 2 Mini Unbound v3 Q4_K_M GGUF with vision projector | `http://127.0.0.1:11574` |
 
 The declaration defaults to Inkling; an existing saved model selection can
 still be used by normal crouter launch semantics. Select explicitly when
@@ -20,6 +21,7 @@ switching:
 
 ```sh
 crouter splash --model inkling
+crouter splash --model inkling-unbound
 crouter splash --model qwen3.6
 crouter splash --model qwen3.8
 crouter splash --model qwen3.8-huihui
@@ -27,7 +29,8 @@ crouter splash --model qwen3.8-huihui
 
 The previous full IDs `local/inkling2-mini-nvfp4` and `local/qwen36-vision`
 remain accepted aliases for `inkling-2-mini` and `hauhau/qwen3.6-35b-a3b`.
-The short commands above are unchanged.
+The short commands above are unchanged. The legacy
+`local/inkling-unbound-gguf` ID aliases `inkling-2-mini-unbound-v3`.
 
 The canonical IDs in the table are accepted too. Opus, Sonnet, Haiku,
 subagent and small/fast requests all use the selected local model, rather
@@ -50,13 +53,16 @@ backend is running or that inference has succeeded.
 ## Local installation and model sources
 
 Install the [Splash CLI](https://github.com/incoai/splash#quick-start) and
-provide local model and compatible DFlash2 draft directories. This provider
-does not download weights or install Splash/Python dependencies. For example,
+provide local model sources and compatible DFlash2 draft directories. This
+provider does not download weights or install Splash/Python dependencies. For example,
 add the following to the repository's ignored `config.sh`:
 
 ```sh
 export SPLASH_INKLING_MODEL_DIR='/path/to/Inkling-2-Mini'
 export SPLASH_INKLING_DRAFT_DIR='/path/to/Inkling-2-Mini-DFlash2'
+export SPLASH_INKLING_UNBOUND_MODEL_FILE='/path/to/Inkling-2-Mini-Unbound-v3-Q4_K_M.gguf'
+export SPLASH_INKLING_UNBOUND_MMPROJ_FILE='/path/to/mmproj.gguf'
+export SPLASH_INKLING_UNBOUND_DRAFT_DIR='/path/to/Inkling-2-Mini-DFlash2'
 export SPLASH_QWEN36_MODEL_DIR='/path/to/Qwen3.6-HauhauCS-Aggressive-oQ4-vision-MLX'
 export SPLASH_QWEN36_DRAFT_DIR='/path/to/Qwen3.6-35B-A3B-DFlash2'
 export SPLASH_QWEN38_MODEL_DIR='/path/to/Qwen3.8-27B-EigenLabs-4bit-mtp'
@@ -65,13 +71,15 @@ export SPLASH_QWEN38_HUIHUI_MODEL_DIR='/path/to/Qwen3.8-27B-Huihui-Abliterated-M
 export SPLASH_QWEN38_HUIHUI_DRAFT_DIR='/path/to/Qwen3.8-27B-DFlash2'
 ```
 
-Targets and drafts must be existing local directories. The Inkling entry
-uses the original checkpoint directly; it does not require a separately
-re-quantized MLX copy or an Unbound GGUF. The Qwen3.6 entry selects the vision
-MLX directory. Qwen3.8 entries bind their respective existing MLX checkpoint
+The four checkpoint-directory targets and all drafts must be existing local
+directories. Only the Unbound entry accepts a GGUF file target; it also requires
+an existing GGUF vision projector file. The official Inkling entry uses the
+original checkpoint directly and does not require a separately re-quantized
+MLX copy. The Unbound entry selects its own GGUF and projector sources. The
+Qwen3.6 entry selects the vision MLX directory. Qwen3.8 entries bind their respective existing MLX checkpoint
 directories and do not start Darkbloom or route through an Ollama model alias.
 
-Without overrides, model sources are read under
+Without overrides, the four checkpoint-directory sources are read under
 `$HOME/.local/share/splash/models`:
 
 - `Inkling-2-Mini`
@@ -85,6 +93,11 @@ Drafts default under `$HOME/.local/share/splash/drafts` to
 matching draft directory; `SPLASH_QWEN38_HUIHUI_DRAFT_DIR` overrides the
 Huihui draft independently and otherwise inherits `SPLASH_QWEN38_DRAFT_DIR`.
 
+Bind the Unbound model and projector with the corresponding `_MODEL_FILE`
+and `_MMPROJ_FILE` variables. Its `_DRAFT_DIR` otherwise inherits
+`SPLASH_INKLING_DRAFT_DIR` and the default `Inkling-2-Mini-DFlash2` draft.
+The file paths select source artifacts; they do not change inference tuning.
+
 Other local settings are optional:
 
 | Setting | Default | Purpose |
@@ -94,18 +107,32 @@ Other local settings are optional:
 | `SPLASH_QWEN36_PORT` | `11571` | Qwen3.6 loopback listener |
 | `SPLASH_QWEN38_PORT` | `11572` | Qwen3.8 original-weight loopback listener |
 | `SPLASH_QWEN38_HUIHUI_PORT` | `11573` | Qwen3.8 Huihui loopback listener |
+| `SPLASH_INKLING_UNBOUND_PORT` | `11574` | Inkling Unbound GGUF loopback listener |
 | `SPLASH_STATE_DIR` | `${XDG_STATE_HOME:-$HOME/.local/state}/crouter/splash` | Private process/lease records and server logs |
 | `SPLASH_STARTUP_TIMEOUT_SECONDS` | `900` | Readiness wait, not an inference timeout |
 
-All four ports must be distinct integers from 1 to 65535. Keep source paths
+All five ports must be distinct integers from 1 to 65535. Keep source paths
 local to `config.sh`; provider source does not contain machine-specific
 volume paths or credentials.
 
 ## Splash defaults and client context
 
-The lifecycle helper starts the selected model with only its native model ID,
-local model and draft directories, and port. It does not pass inference
-settings such as `--max-memory`, `--max-context`, sampling parameters,
+The lifecycle helper starts the selected model with its engine model ID,
+local model source, draft directory, required Unbound projector file and port.
+Only the Unbound GGUF selection adds `--mmproj`; the other four selections
+keep their checkpoint-directory source flags.
+
+Splash requires an owner/repository engine ID. Official Inkling and Unbound
+therefore use `splash/inkling-2-mini` and
+`splash/inkling-2-mini-unbound-v3` internally, with the official API identity
+flags `--served-model-name` set to the corresponding readable public ID and
+`--announce-served-name`. `/status.instance.model` reports the internal engine
+ID; `/v1/models` lists the public ID first as well as the engine ID. Responses
+and client usage records retain `inkling-2-mini` or
+`inkling-2-mini-unbound-v3`. The slash-qualified Qwen IDs are unchanged.
+These two API alias flags control identity, not inference tuning.
+
+The helper does not pass inference settings such as `--max-memory`, `--max-context`, sampling parameters,
 reasoning effort, precision, cache quotas or concurrency. Splash retains its
 own automatic planning and native defaults. Supplying an explicit local
 matching draft is a source binding, not a change to drafting policy.
@@ -114,7 +141,7 @@ After Splash reports ready, crouter reads `maximum_context_tokens` from
 `/status` and uses the smaller of that automatic capacity and the declared
 native ceiling for the direct Claude client:
 
-- Inkling: up to **1,010,000 tokens** in Splash.
+- Official Inkling and Inkling Unbound: up to **1,010,000 tokens** in Splash.
 - Qwen3.6 and both Qwen3.8 variants: up to **262,144 tokens**.
 
 These ceilings are planning metadata, not forced server allocations. The
@@ -142,7 +169,8 @@ Each model variant uses its own native listener. The Node helper
 session leases only; it is not an inference proxy.
 
 For a managed server, startup checks the recorded process identity, native
-`/status` model/instance/real target path, and `/v1/models` ID. Sessions using
+`/status` engine model/instance/real target path, and `/v1/models` served and
+engine IDs. Sessions using
 the same source configuration share that server through separate leases.
 Normal session cleanup releases its own lease; when cleanup releases the
 last live lease, it stops only the verified managed process.
@@ -161,9 +189,9 @@ another service to make recovery proceed.
 
 ## Unified gateway limitation
 
-`crouter all` records distinct model-specific native endpoints. Inkling,
-Qwen3.6 and both Qwen3.8 variants go to their own listeners rather than all
-being sent to the provider's default Inkling URL. That endpoint map is restricted to
+`crouter all` records distinct model-specific native endpoints. Official
+Inkling, Inkling Unbound, Qwen3.6 and both Qwen3.8 variants go to their own
+listeners rather than all being sent to the provider's default Inkling URL. That endpoint map is restricted to
 unauthenticated, credential-free HTTP loopback sources.
 
 The unified gateway **does not cold-start Splash models or acquire their
@@ -188,6 +216,21 @@ model names. The official pricing table currently has no supported reference
 price for either model; their cost estimate remains **zero**. Token accounting
 and the recorded model name remain separate from price availability. No
 substitute price or false Claude identity is used.
+
+The Unbound entry uses the readable `inkling-2-mini-unbound-v3` ID for new
+client records. On **2026-11-29**, real Unbound native and Claude Code
+acceptance passed, including streaming, tool use and unified-gateway routing.
+Splash reported vision enabled, automatic memory planning, no reasoning-effort
+override and a 1,010,000-token context. The internal status engine ID was
+`splash/inkling-2-mini-unbound-v3`; API responses and the persisted Claude
+record used `inkling-2-mini-unbound-v3`. The official Vibe Usage parser read
+that real record as **5,109 input / 41 output tokens, zero cache tokens**.
+Ingestion accepted the record, and authenticated server readback confirmed
+the readable model name with a **zero** unsupported reference-cost estimate.
+The managed backend was released normally after the test. This validates the
+Unbound route; it does not claim a new live test of official Inkling.
+The independent llama.cpp and Ollama Unbound routes retain their existing
+identities and lifecycle.
 
 An already running backend or Claude session retains its original model
 identity. Let all sessions using that backend exit normally, then launch the
