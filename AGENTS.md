@@ -13,7 +13,7 @@ crouter 只服务 Claude Code：API、订阅、多 Key、本地推理和 App 反
 - `crouter claude` retains native account/login behavior; native Claude account subscription credentials must not enter provider proxies or the unified gateway. Explicitly authorized App reverse-proxy sources keep their own authentication boundary.
 - Managed MCP files are temporary, mode `0600`, and deleted at exit. Skills/assets are session-scoped and namespaced. Cleanup stops only processes started by that session.
 - For auth, routing, lifecycle or provider changes, read [provider and proxy contracts](docs/agent-architecture.md). Provider facts and source provenance live in [provider-audit.md](docs/provider-audit.md); recheck primary sources before changing an audit date.
-- The nested `antigravity-claude-proxy/` has its own `CLAUDE.md` and commands.
+- Antigravity uses a separately installed proxy; [lib/antigravity-common.sh](lib/antigravity-common.sh) resolves its directory. Read that installation's own instructions before changing it; the optional ignored `antigravity-claude-proxy/` checkout is not bundled here.
 
 ## Commands and release
 

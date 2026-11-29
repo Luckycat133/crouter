@@ -15,7 +15,8 @@
 #LOG_DIR="$ROOT_DIR/logs"
 
 # Antigravity proxy checkout and listen port.
-# Defaults: $ROOT_DIR/antigravity-claude-proxy and 18080.
+# Default port: 18080. Directory: optional nested checkout, otherwise
+# ${XDG_DATA_HOME:-$HOME/.local/share}/crouter/antigravity-claude-proxy.
 #ANTIGRAVITY_PROXY_DIR="$ROOT_DIR/antigravity-claude-proxy"
 #ANTIGRAVITY_PORT=18080
 
