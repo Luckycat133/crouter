@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.8.2-blue)
+![Version](https://img.shields.io/badge/version-0.8.3-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -1061,14 +1061,26 @@ adapter has a private session port; `crouter all` does not run that lifecycle.
 Keep `songe` in `CROUTER_ALL_EXCLUDE_PROVIDERS` when using the unified gateway.
 
 Configure `SONGE_URL` (default `http://127.0.0.1:7613`) and `SONGE_MODEL` in
-your local `config.sh`. For the Qwen3.6 setup, set
-`SONGE_MODEL=hauhau/qwen3.6-35b-a3b`,
-`SONGE_UPSTREAM_MODEL=songe/qwen3.6-35b-a3b`, and
-`SONGE_SPLASH_MODEL=hauhau/qwen3.6-35b-a3b`. Songe's own serve-only
-configuration must bind that alias to the same native model on the managed
-Splash endpoint. The launcher verifies this local binding before acquiring
-a Splash lease. `SONGE_PYTHON` and `SONGE_CONFIG_FILE` may select the Python
-and configuration used for that check. crouter does not install or globally
+your local `config.sh`. Songe catalogs may publish an internal `id` together
+with its native learner `root` and positive `context_length`. crouter resolves
+that binding at startup, keeps the native model name in Claude usage, and
+uses that model's context limit without increasing a smaller planned limit.
+Planning and save-only operations do not contact or load Songe. Ambiguous or
+conflicting bindings fail instead of selecting a different model. The legacy
+`SONGE_UPSTREAM_MODEL` remains available for a configured default alias.
+
+For native Deep Dream, configure Songe's own supported training and adapter
+serving backend, leaving `SONGE_SPLASH_MODEL` empty. Each learner owns its base,
+calibration, lessons, practice, versions and adapter; crouter neither copies
+LoRA between models nor bypasses the quality gate. A recorded conversation,
+a trainable calibration, an optimizer test and an accepted learned version
+are separate results. A native MLX adapter server can apply a learned adapter;
+this does not imply the direct Splash route applies that adapter too.
+
+For the optional **serve-only Splash binding**, set `SONGE_SPLASH_MODEL` to the
+native model and bind `SONGE_UPSTREAM_MODEL` to its alias in Songe. The launcher
+verifies that binding before acquiring a Splash lease. `SONGE_PYTHON` and
+`SONGE_CONFIG_FILE` select the checker. crouter does not install or globally
 reconfigure Songe, change other agents' providers, or take over an unrelated
 model server.
 

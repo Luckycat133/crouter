@@ -48,7 +48,7 @@ let server,songeServer;const sockets=new Set();
   songeServer=http.createServer((req,res)=>{
     songeCalls.push({url:req.url,method:req.method,authorization:req.headers.authorization});
     res.setHeader('Content-Type','application/json');
-    res.end(JSON.stringify({data:[{id:'songe/qwen3.6-35b-a3b',context_length:262144},{id:'another/model'}]}));
+    res.end(JSON.stringify({data:[{id:'songe/qwen3.6-35b-a3b',context_length:262144},{id:'another/model'},{id:'songe/other-public-name',root:'publisher/other-dense-model',context_length:262144}]}));
   });
   await new Promise(resolve=>songeServer.listen(0,'127.0.0.1',resolve));
   env.SONGE_URL=`http://127.0.0.1:${songeServer.address().port}`;
@@ -77,6 +77,8 @@ let server,songeServer;const sockets=new Set();
   assert.deepEqual(new Set(doc.models.map(x=>x.provider)),new Set(['splash','llama-cpp','mlx-vlm','bonsai','ollama','songe']));
   assert.equal(rows.get('songe/hauhau/qwen3.6-35b-a3b').context_length,262144);
   assert.ok(rows.has('songe/another/model'));
+  assert.equal(rows.get('songe/publisher/other-dense-model').context_length,262144);
+  assert.ok(!rows.has('songe/songe/other-public-name'),'public aliases never replace native usage identity');
   assert.ok(!rows.has('songe/songe/qwen3.6-35b-a3b'),'internal learning alias stays internal');
   assert.equal(rows.get('songe/another/model').context_length,undefined);
   for(const call of songeCalls)assert.deepEqual(call,{url:'/v1/models',method:'GET',authorization:undefined});

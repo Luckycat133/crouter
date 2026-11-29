@@ -44,11 +44,9 @@ songe_start() {
     });
   ' || die 'The configured endpoint is not a running Songe installation'
   _songe_catalog=$(curl -fsS --max-time 5 "$_songe_url/v1/models") || die 'Songe model catalog is unavailable'
-  printf '%s' "$_songe_catalog" | "$NODE_BIN" -e '
-    let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{
-      try{const d=JSON.parse(s);process.exit(Array.isArray(d.data)&&d.data.some(x=>x.id===process.argv[1])?0:1);}catch{process.exit(1);}
-    });
-  ' "$_songe_upstream_model" || die 'The selected model is not exposed by Songe'
+  _songe_upstream_model=$(printf '%s' "$_songe_catalog" | "$NODE_BIN" "$LIB_DIR/songe-models.js" resolve "$_songe_model" "$_songe_upstream_model") || die 'The selected model is not exposed by Songe, or its alias binding is invalid'
+  _songe_context=$(printf '%s' "$_songe_catalog" | "$NODE_BIN" "$LIB_DIR/songe-models.js" context "$_songe_model" "$_songe_upstream_model" "${CONTEXT_TOKENS:-}") || die 'Songe model context metadata is invalid'
+  if [ -n "$_songe_context" ]; then RUNTIME_CONTEXT_TOKENS=$_songe_context; fi
   if [ "$_songe_uses_splash" = 1 ]; then
     # The same managed Splash lifecycle owns sources, defaults and leases.
     # Songe itself never starts a second MLX server for this serve-only binding.

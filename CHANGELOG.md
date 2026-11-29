@@ -4,6 +4,20 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-11-29
+
+### Fixed
+
+- Resolve every Songe learner from catalog `root` metadata instead of mapping
+  only the default model. Preserve native model names in Claude usage and HAPI
+  catalog rows while keeping Songe's public routing aliases internal.
+- Apply each Songe model's published context ceiling at runtime without
+  increasing a smaller planned ceiling; retain native sampling defaults.
+- Add passive metadata status checks that skip credential-producing commands
+  for catalog observers while keeping ordinary authentication unchanged.
+- Reject ambiguous or conflicting Songe model bindings before inference and
+  preserve compatibility with explicitly configured legacy default aliases.
+
 ## [0.8.2] - 2026-11-29
 
 ### Added

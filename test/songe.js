@@ -8,6 +8,7 @@ const {spawn}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
 const home=fs.mkdtempSync(path.join(os.tmpdir(),'crouter-songe-test-'));
 const raw='hauhau/qwen3.6-35b-a3b',alias='songe/qwen3.6-35b-a3b';
+const otherRaw='publisher/other-dense-model',otherAlias='songe/other-dense-model';
 const calls=[];
 let server,delayCatalog=0,catalogResponseAt=0;
 function run(args,extra={}) {
@@ -25,7 +26,7 @@ function run(args,extra={}) {
   fs.writeFileSync(path.join(home,'claude'),`#!${process.execPath}\n`+String.raw`
 const http=require('node:http');
 const clientStartedAt=Date.now();
-const body={model:'hauhau/qwen3.6-35b-a3b',max_tokens:37,stream:false,
+const body={model:process.env.ANTHROPIC_MODEL||'hauhau/qwen3.6-35b-a3b',max_tokens:37,stream:false,
  system:'System rules',messages:[{role:'user',content:'Tool test'}],
  tools:[{name:'inspect_state',description:'Read state',input_schema:{type:'object',properties:{key:{type:'string'}},required:['key']}}]};
 const req=http.request(new URL('/v1/messages',process.env.ANTHROPIC_BASE_URL),{method:'POST',headers:{'Content-Type':'application/json'}},res=>{
@@ -37,8 +38,8 @@ const req=http.request(new URL('/v1/messages',process.env.ANTHROPIC_BASE_URL),{m
       calls.push({path:req.url,method:req.method,authorization:req.headers.authorization,body:text?JSON.parse(text):null});
       res.setHeader('Content-Type','application/json');
       if(req.url==='/api/state?service=1')res.end(JSON.stringify({schema:1,service_running:true,service_version:'0.1.0a15',installation_id:'test-installation'}));
-      else if(req.url==='/v1/models')setTimeout(()=>{catalogResponseAt=Date.now();res.end(JSON.stringify({data:[{id:alias}]}));},delayCatalog);
-      else if(req.url==='/v1/chat/completions')res.end(JSON.stringify({id:'chat-test',object:'chat.completion',model:alias,
+      else if(req.url==='/v1/models')setTimeout(()=>{catalogResponseAt=Date.now();res.end(JSON.stringify({data:[{id:alias,root:raw},{id:otherAlias,root:otherRaw,context_length:262144}]}));},delayCatalog);
+      else if(req.url==='/v1/chat/completions')res.end(JSON.stringify({id:'chat-test',object:'chat.completion',model:calls.at(-1).body.model,
         choices:[{index:0,message:{role:'assistant',content:null,tool_calls:[{id:'call-1',type:'function',function:{name:'inspect_state',arguments:'{"key":"progress"}'}}]},finish_reason:'tool_calls'}],
         usage:{prompt_tokens:10,completion_tokens:8,total_tokens:18}}));
       else {res.statusCode=404;res.end('{}');}
@@ -79,5 +80,9 @@ const r=require('node:child_process').spawnSync(process.execPath,process.argv.sl
   assert.match(fs.readFileSync(diagnostic,'utf8'),/owned-adapter-failure-fixture/,'failed startup keeps its actionable diagnostic');
   assert.ok(path.basename(path.dirname(diagnostic)).startsWith('crouter-songe-session.'));
   fs.rmSync(path.dirname(diagnostic),{recursive:true,force:true});
+  const generic=await run(['--once','--model',otherRaw,'-p','test']);assert.equal(generic.code,0,generic.stderr);
+  assert.equal(JSON.parse(generic.stdout).response.model,otherRaw);
+  assert.equal(JSON.parse(generic.stdout).context,'262144','new model context comes from its own metadata');
+  assert.equal(calls.filter(x=>x.path==='/v1/chat/completions').at(-1).body.model,otherAlias,'non-default models bind by root metadata');
   console.log('songe: no-load planning, private adapter, unchanged identity, native defaults, tools, alias scope and owned cleanup passed');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{if(server)server.close();fs.rmSync(home,{recursive:true,force:true});});

@@ -425,3 +425,18 @@ route to the selected model's native endpoint while that managed backend is
 already running. Existing gateway sessions retain their route snapshots.
 See [the Splash provider guide](splash-provider.md) for configuration and
 usage. This contract does not assert a live-client or tool-call test result.
+
+## Passive catalog observers
+
+`CROUTER_METADATA_PASSIVE=1` makes status metadata report command-based
+authentication as unknown without evaluating the credential command. It does
+not grant access or change normal launches. HAPI public catalog observers use
+this flag and `CR_ACCOUNT_LIVE_NETWORK=0`; missing authentication evidence must
+preserve prior public metadata instead of deleting configured model rows.
+
+Songe `root` metadata identifies the native learner separately from its public
+routing `id`. Resolve this binding only during `PRE_START`, retaining no-I/O
+`MODEL_SETUP` and planning. Catalog exports use the native identity; the private
+protocol adapter uses the public alias. Each runtime context ceiling is positive
+model metadata clamped to any smaller sealed context ceiling. Unknown metadata
+does not establish a context limit or trainability.

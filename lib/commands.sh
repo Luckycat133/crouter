@@ -12,6 +12,11 @@ provider_auth_mode() {
 provider_status() {
   case ${NATIVE_BACKEND:-} in ?*) printf native; return 0 ;; esac
   case $AUTH_MODE in static|none) printf local; return 0 ;; esac
+  # Passive catalog observers must not execute credential-producing commands.
+  if [ "${CROUTER_METADATA_PASSIVE:-0}" = 1 ] && [ "$AUTH_MODE" = command ]; then
+    printf unknown
+    return 0
+  fi
   if check_auth; then printf ready; else printf no-key; fi
 }
 provider_scan() {
