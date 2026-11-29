@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.7.31-blue)
+![Version](https://img.shields.io/badge/version-0.7.32-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.7.31. Release history and in-progress changes are recorded in
+`VERSION` is 0.7.32. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -744,6 +744,25 @@ and `SPLASH_INKLING_UNBOUND_DRAFT_DIR`. It reports the readable usage ID
 Its separate listener defaults to port 11574. The independent Ollama and
 llama.cpp Unbound routes remain available.
 
+Interactive direct launches for `mlx-vlm`, `llama-cpp` and `bonsai` open
+Claude Code while their existing startup checks and model loading run in an
+owned background worker. A per-session loopback gate holds requests until
+the selected native service and adapter pass their original checks, then
+forwards the existing transport unchanged without replay. Native inference
+defaults, model identity and configured service ports remain unchanged.
+`-p` / `--print` stays synchronous; use `CROUTER_LOCAL_WAIT_FOR_READY=1`
+for the same behavior interactively, for example:
+
+```sh
+CROUTER_LOCAL_WAIT_FOR_READY=1 crouter mlx-vlm
+```
+
+Exit stops only that session's gate and worker; the worker runs the original
+provider cleanup and preserves reusable services it did not start. See
+[local startup behavior](docs/local-fast-entry.md). Ollama retains its
+existing service/relay checks and native lazy model loading. Splash keeps
+its separate [wait-gate and context contract](docs/splash-provider.md).
+
 Inkling 2 Mini also has an independent **`mlx-vlm` provider**:
 
 ```sh
@@ -776,8 +795,9 @@ documented by the DFlash2 author. **Inkling Q8 KV is incompatible with
 this official version; this backend retains BF16 KV.**
 `start-server.sh --check` inspects native defaults without loading a model.
 Selecting, planning or saving the crouter profile also starts no services;
-a normal direct launch starts the native backend only when needed and stops
-only session-owned processes. A local Claude Code smoke test passed a real
+an interactive direct launch opens Claude while a session-owned worker
+starts the native backend only when needed. Requests wait for verified
+readiness, and cleanup stops only session-owned processes. A local Claude Code smoke test passed a real
 Read tool call, its tool result and an exact nonce answer; the backend reported
 3,573 reused prefix tokens. This does not verify quality with a 1M-token input
 or a speed comparison against the previous backend. `crouter all` does not
@@ -826,7 +846,9 @@ The native entry point is
 `$HOME/.local/share/local-llm/inkling-unbound-llama/start-server.sh`, or
 `$INKLING_UNBOUND_RUNTIME_DIR/start-server.sh`. Its pure `--check` JSON declares
 the model file, alias and context. crouter starts it without inference arguments
-and inherits its sampler, KV, cache and drafting defaults.
+and inherits its sampler, KV, cache and drafting defaults. Interactive Claude
+startup precedes readiness through the session wait gate; `-p` / `--print`
+and `CROUTER_LOCAL_WAIT_FOR_READY=1` retain synchronous startup.
 
 The native route defaults to 524,288 tokens. For a native launcher configured
 to allocate 1,048,576 tokens, set `INKLING_UNBOUND_CONTEXT_TOKENS=1048576` in
@@ -965,7 +987,9 @@ ports are rejected, and only session-started processes are stopped at exit.
 The adapter runs with `MLX_INHERIT_DEFAULTS=1`, keeping the selected model ID
 and leaving inference defaults to the native backend.
 Launch with `crouter bonsai`. Local service startup belongs to the direct
-provider launch; unified mode expects a running endpoint.
+provider launch; interactive requests wait at the session gate while it
+loads. `-p` / `--print` and `CROUTER_LOCAL_WAIT_FOR_READY=1` wait before
+Claude starts. Unified mode expects a running endpoint.
 
 Codex requires `icebear0828/codex-proxy` on port 19000 and a completed ChatGPT
 OAuth PKCE login. Its available catalog remains account-dependent.

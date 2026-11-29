@@ -2,6 +2,9 @@
 # Real dispatcher and env-i launcher, fake native endpoint and adapter process.
 # This covers PRE_START after build_launch_plan has sealed MODEL_SERVICE.
 set -eu
+# Exercise the synchronous native identity/ownership contract; early-entry
+# orchestration is covered separately in local-fast-entry.sh.
+export CROUTER_LOCAL_WAIT_FOR_READY=1
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 TMP_DIR=$(mktemp -d)
 cleanup() {

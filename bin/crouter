@@ -112,7 +112,15 @@ check_claude_binary() {
   _ccb_real=$(CDPATH= cd -- "$(dirname -- "$_ccb_path")" && pwd)/${_ccb_path##*/}
   [ "$_ccb_real" != "$BIN_DIR/crouter" ] || die 'CLAUDE_BIN resolves to crouter itself; set it to the real Claude executable'
 }
-run_pre_start() { [ -n "$PRE_START" ] || return 0; eval "$PRE_START" || die "PRE_START hook failed for '$PROVIDER_NAME'"; }
+run_pre_start() {
+  [ -n "$PRE_START" ] || return 0
+  if [ "${_LOCAL_DEFER_START:-0}" = 1 ]; then
+    . "$LIB_DIR/local-session.sh"
+    local_session_start
+  else
+    eval "$PRE_START" || die "PRE_START hook failed for '$PROVIDER_NAME'"
+  fi
+}
 cmd_claude() { check_claude_binary; exec "$CLAUDE_BIN" "$@"; }
 
 cmd_run() {
@@ -217,6 +225,17 @@ cmd_run() {
         case $_splash_arg in -p|--print|--print=*) _SPLASH_DEFER_START=0 ;; esac
       done
     fi
+    _LOCAL_DEFER_START=0
+    case $PROVIDER_NAME in
+      mlx-vlm|llama-cpp|bonsai)
+        if [ "${CROUTER_LOCAL_WAIT_FOR_READY:-0}" != 1 ]; then
+          _LOCAL_DEFER_START=1
+          for _local_arg in "$@"; do
+            case $_local_arg in -p|--print|--print=*) _LOCAL_DEFER_START=0 ;; esac
+          done
+        fi
+        ;;
+    esac
     run_pre_start
     # A session-owned loopback adapter may bind its port at startup.
     BASE_URL=${_local_adapter_url:-$LAUNCH_SOURCE_URL}

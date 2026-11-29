@@ -41,6 +41,38 @@ ceiling while the per-session gate's `frontend.json` records
 native verification and the gate's capacity check. `-p` / `--print` retains
 the synchronous actual-context path described above.
 
+## Interactive local startup ordering
+
+Direct interactive `mlx-vlm`, `llama-cpp` and `bonsai` launches use the same
+session wait transport as the Splash early-entry path, with a provider worker
+instead of Splash lease acquisition. The launcher seals the selected plan
+first. Its owned background worker invokes the original provider start hook
+and keeps that hook's native identity, context allocation, adapter health and
+source checks. Claude Code opens against an ephemeral HTTP loopback frontend
+while those checks and loading continue. Configured native and adapter ports
+stay unchanged behind it.
+
+The gate forwards a request only after the worker reports full readiness. It
+passes the existing Anthropic-facing bodies and streams unchanged, adds no
+request replay, and does not replace the providers' existing protocol adapter.
+A loading/error state is not proof of successful model inference. The worker
+owns its provider stop hook, so exit stops the session's gate and worker and
+runs the same cleanup contract: only session-started resources are stopped;
+compatible services reused without ownership remain running. Existing client
+sessions are not modified.
+
+`-p` / `--print` keeps the original synchronous start-before-client path.
+`CROUTER_LOCAL_WAIT_FOR_READY=1` selects that path for interactive launches of
+these three providers. Help, version, catalog, `--plan` and `--apply-only` do
+not load a backend. This ordering change preserves declared client limits and
+backend inference defaults; it does not add Splash's provisional-context
+mechanism to these providers. Ollama keeps its current service/relay checks
+and native lazy loading. Splash retains its separate
+`SPLASH_WAIT_FOR_READY=1` override and verified-context contract.
+
+See [local startup behavior](local-fast-entry.md). Offline worker/gate tests
+must be reported separately from real model-loading or interactive UI timing.
+
 ## Directory scope
 
 Directory snapshots bind a provider, canonical directory URLs, the inference endpoint and the billing surface to the credential digest for account-only catalogs. Model picking, launch limits, home inventory and unified model listings use the shared validator in `lib/catalog.js`. The home and plan can verify public or environment-bound snapshots without decrypting Keychain. The gateway compares authenticated directory scopes to its resolved candidates and advertises entries only when all candidates match. A stale same-scope snapshot remains available for offline browsing with a stale label. Declared model limits and the selected model are saved independently of catalog freshness.
@@ -191,7 +223,8 @@ place to official mlx-vlm 0.8.1; it has no separate Inkling venv. It uses
 original weights and bundled DSpark, and retains BF16 KV because the
 Inkling-specific Q8 path is incompatible. Offline fixtures verify transport
 and lifecycle, not actual model inference or cache hit performance. This
-startup path applies only to direct `crouter mlx-vlm` launches; `crouter all`
+startup path applies only to direct `crouter mlx-vlm` launches; interactive
+launches use the background worker and wait gate described above. `crouter all`
 does not implement per-model native startup.
 
 ## Inkling Unbound llama.cpp transport
@@ -217,8 +250,9 @@ A native launch receives no crouter inference arguments, and the
 adapter uses `MLX_INHERIT_DEFAULTS=1`. Its health must match selected ID,
 upstream, upstream ID and inheritance mode. Conflicting listeners are rejected
 without replacement; cleanup stops only session-created PIDs. Planning,
-save-only and catalog operations remain offline. Unified mode does not add
-per-model startup.
+save-only and catalog operations remain offline. Interactive launch moves
+these same checks into the owned worker; synchronous print/override launches
+retain the original order. Unified mode does not add per-model startup.
 
 The shared Anthropic/OpenAI adapter translates explicit
 `output_config.effort` only for the exact native Bonsai 2.5 and Inkling IDs.
@@ -249,7 +283,9 @@ startup uses `scripts/start_mlx_server.sh` with family `bonsai25`, size
 `27B` and port `8081`. Compatible listeners are reused without ownership,
 incompatible occupied ports are rejected, and `bonsai_stop` stops only
 session-started PIDs. Planning and save-only operations stay offline.
-`crouter bonsai` handles per-model startup on the direct provider path.
+`crouter bonsai` handles per-model startup on the direct provider path,
+using the owned worker and wait gate for interactive entry while preserving
+these readiness and cleanup checks.
 
 
 ## Splash native transport

@@ -4,6 +4,25 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.32] - 2026-11-29
+
+### Changed
+
+- Open interactive `mlx-vlm`, `llama-cpp` and `bonsai` Claude Code sessions
+  while a session-owned background worker performs the original provider
+  startup. Reuse the session loopback wait transport to hold requests until
+  native service and adapter verification succeeds, without message rewriting
+  or request replay. Preserve the sealed plan, native identity, service ports
+  and backend inference defaults.
+- Retain synchronous startup for `-p` / `--print` and add
+  `CROUTER_LOCAL_WAIT_FOR_READY=1` for synchronous interactive launches of
+  those three providers. Help, version, plan and apply-only remain free of
+  backend startup. Ollama service/relay checks and lazy model loading, and
+  Splash's existing gate and context behavior, are unchanged.
+- Scope exit cleanup to the session's gate and background worker; the worker
+  runs its original provider stop hook and preserves reusable services that
+  it did not start. Already running sessions are unchanged.
+
 ## [0.7.31] - 2026-11-29
 
 ### Changed

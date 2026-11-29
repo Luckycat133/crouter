@@ -1,6 +1,9 @@
 #!/bin/sh
 # CLI, static catalog, identity and ownership fixtures; no real model endpoint.
 set -eu
+# Exercise the synchronous native identity/ownership contract; early-entry
+# orchestration is covered separately in local-fast-entry.sh.
+export CROUTER_LOCAL_WAIT_FOR_READY=1
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 TMP_DIR=$(mktemp -d)
 cleanup() {
