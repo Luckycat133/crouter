@@ -14,6 +14,7 @@
 #   crouter <provider> --once            Launch without changing the default model
 #   crouter models <provider> [--list|--refresh|--set <id>]
 #                                         Read/select models without launching Claude
+#   crouter models --local-json           Credential-free local catalog as JSON
 #   crouter all [--check]                 Unified gateway / redacted route proof
 #   crouter list [--all]                  Configured providers / full catalog
 #   crouter list keys <provider>          Registered keys (never secret values)
@@ -274,7 +275,13 @@ case $cmd in
     exec "$NODE_BIN" "$LIB_DIR/home.js" "$ROOT_DIR" ;;
   _inventory) [ $# -eq 0 ] || die 'inventory does not accept arguments'; cmd_inventory ;;
   models)
-    case ${1:-} in ''|-h|--help) info 'usage: crouter models <provider> [--list|--list-free|--current|--set <id>] [--refresh]'; info '       crouter models <local-provider> --add-local <id> --source <path> [--python <path>|--binary <path>] [options]'; exit 0 ;; esac
+    if [ "${1:-}" = --local-json ]; then
+      [ $# -eq 1 ] || die 'usage: crouter models --local-json'
+      . "$LIB_DIR/local-catalog.sh"
+      local_catalog_export
+      exit $?
+    fi
+    case ${1:-} in ''|-h|--help) info 'usage: crouter models --local-json'; info '       crouter models <provider> [--list|--list-free|--current|--set <id>] [--refresh]'; info '       crouter models <local-provider> --add-local <id> --source <path> [--python <path>|--binary <path>] [options]'; exit 0 ;; esac
     _models_provider=$1; shift
     if [ "${1:-}" = --add-local ]; then
       shift

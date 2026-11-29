@@ -4,6 +4,20 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-11-29
+
+### Added
+
+- Add `crouter models --local-json`, a credential-free schema-1 catalog for
+  Splash, llama.cpp, MLX-VLM, Bonsai and Ollama. Export canonical public IDs,
+  exact model settings and verified modalities without starting backends,
+  loading weights or changing model defaults. Registered profiles remain
+  visible when their model disks are disconnected.
+- Bound loopback Ollama tag/capability discovery to a four-second metadata
+  budget. Mark unavailable or incomplete tag inventories with
+  `incompleteProviders: ["ollama"]` so consumers can retain previous entries;
+  omit unknown capabilities and keep native inference defaults unchanged.
+
 ## [0.8.0] - 2026-11-29
 
 ### Added

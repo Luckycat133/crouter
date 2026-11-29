@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.8.0-blue)
+![Version](https://img.shields.io/badge/version-0.8.1-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.8.0. Release history and in-progress changes are recorded in
+`VERSION` is 0.8.1. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -217,6 +217,7 @@ crouter <provider> --model <id> --set-default  # save the model and the default 
 crouter <provider> --model <id> --once         # launch once without changing the saved default model
 crouter models <provider> --list               # inspect cached/live provider models without launching Claude
 crouter models <provider> --refresh            # refresh the provider model directory cache
+crouter models --local-json                    # credential-free local model metadata for integrations
 crouter openrouter --browse                    # pick from the current OpenRouter catalog
 crouter openrouter --model <id>                # launch any OpenRouter model with its settings applied
 
@@ -761,6 +762,31 @@ for Bonsai. Unknown limits and effort stay unspecified. Existing tuned
 Inkling, Unbound and Bonsai presets remain in force unless explicitly
 overridden by a same-ID registry profile. See [generic local models](docs/generic-local-models.md)
 for optional arguments, configuration and override rules.
+
+Integrations can read the current local catalog without starting a backend:
+
+```sh
+crouter models --local-json
+```
+
+The schema-1 JSON object contains `version`, an ISO `generatedAt` timestamp,
+and `models`. Each model has a canonical provider-prefixed `id` (for example,
+`splash/splash/qwen3.8-27b`), `provider` and readable `label`. Optional
+`context_length`, `max_output_tokens`, `effort` and `input_modalities` are
+included only when exact model settings or local metadata establish them;
+`effort` is a configured setting, not a list of supported reasoning levels.
+Client output fallback budgets are not reported as model capacities.
+
+The export includes declared and registered models from `splash`, `llama-cpp`,
+`mlx-vlm`, `bonsai` and `ollama`; registered model files need not be mounted.
+Ollama discovery uses only loopback `/api/tags` and `/api/show` metadata with
+a four-second total network budget. It does not load models, start services,
+download weights or resolve credentials. If the tag inventory is unavailable,
+malformed or truncated, `incompleteProviders: ["ollama"]` tells consumers to
+retain previous Ollama IDs missing from this snapshot. A successful empty
+inventory is complete; individual capability lookup failures merely omit
+unknown metadata. Native inference defaults and tuned model presets remain
+unchanged.
 
 Interactive direct launches for `mlx-vlm`, `llama-cpp` and `bonsai` open
 Claude Code while their existing startup checks and model loading run in an

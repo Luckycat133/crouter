@@ -1,0 +1,110 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const http=require('node:http');
+const {spawn}=require('node:child_process');
+const source=path.resolve(__dirname,'..');
+const temp=fs.mkdtempSync(path.join(os.tmpdir(),'crouter-local-catalog-test-'));
+const root=path.join(temp,'repo'), home=path.join(temp,'home'), fakebin=path.join(temp,'bin');
+for(const dir of [root,home,fakebin]) fs.mkdirSync(dir,{recursive:true});
+for(const dir of ['bin','lib','providers']) fs.cpSync(path.join(source,dir),path.join(root,dir),{recursive:true});
+fs.copyFileSync(path.join(source,'VERSION'),path.join(root,'VERSION'));
+const marker=path.join(temp,'forbidden');
+for(const name of ['security','claude','ollama','splash','python','llama-server']) {
+  fs.writeFileSync(path.join(fakebin,name),'#!/bin/sh\nprintf forbidden >> "$TEST_FORBIDDEN"\nexit 91\n',{mode:0o755});
+}
+// A cloud declaration would execute immediately if the exporter enumerated it.
+fs.writeFileSync(path.join(root,'providers','cloud-sentinel.sh'),'printf cloud >> "$TEST_FORBIDDEN"\nexit 92\n');
+for(const provider of ['splash','llama-cpp','mlx-vlm','bonsai','ollama']) {
+  fs.appendFileSync(path.join(root,'providers',provider+'.sh'),'\nAUTH_MODE=command\nAUTH_REFERENCE=\'printf credential >> "$TEST_FORBIDDEN"\'\nPRE_START=\'printf startup >> "$TEST_FORBIDDEN"\'\n');
+}
+fs.appendFileSync(path.join(root,'providers','splash.sh'),'\nMODEL_EFFORT_OVERRIDES=\'inkling=max inkling-2-mini=max\'\n');
+const profiles=path.join(temp,'profiles.json');
+fs.writeFileSync(profiles,JSON.stringify({schema:1,models:[
+  {provider:'splash',id:'my-org/new-model',source:'${UNMOUNTED_TEST_DISK}/private/model',contextTokens:123456,maxOutputTokens:8192,effort:'high'},
+  {provider:'splash',id:'inkling',source:'/absent/overrides-alias'},
+  {provider:'splash',id:'inkling-2-mini',source:'/absent/overrides-preset'},
+  {provider:'mlx-vlm',id:'new-unknown',source:'/absent/unknown'},
+  {provider:'bonsai',id:'ternary-bonsai-2-27b',backend:'mlx-vlm',source:'/absent/replaces-blocked-preset'}
+]}));
+const env={HOME:home,XDG_CONFIG_HOME:path.join(home,'.config'),XDG_STATE_HOME:path.join(home,'.local/state'),
+  PATH:fakebin+path.delimiter+process.env.PATH,NODE_BIN:process.execPath,TEST_FORBIDDEN:marker,CROUTER_LOCAL_MODELS_FILE:profiles};
+function run(extra={},args=['models','--local-json']) {
+  return new Promise((resolve,reject)=>{
+    const started=Date.now();
+    const child=spawn(process.env.TEST_SHELL || 'sh',[path.join(root,'bin/crouter'),...args],{env:{...env,...extra}});
+    let stdout='',stderr='';
+    child.stdout.on('data',x=>stdout+=x);child.stderr.on('data',x=>stderr+=x);
+    const timeout=setTimeout(()=>{child.kill();reject(new Error('catalog exceeded 8 seconds'));},8000);
+    child.on('error',reject);child.on('close',code=>{clearTimeout(timeout);resolve({code,stdout,stderr,elapsed:Date.now()-started});});
+  });
+}
+let server;const sockets=new Set();
+(async()=>{
+  const calls=[];
+  server=http.createServer((req,res)=>{
+    calls.push({url:req.url,method:req.method,authorization:req.headers.authorization});
+    let body='';req.on('data',x=>body+=x);req.on('end',()=>{
+      res.setHeader('Content-Type','application/json');
+      if(req.url==='/api/tags'&&req.method==='GET') res.end(JSON.stringify({models:[
+        {name:'custom/local:small'}, {name:'custom/unknown:latest'},
+        {name:'inkling-2-mini-unbound-v3:latest'}, {name:'qwen3.6-hauhau:35b-a3b-mlx'}]}));
+      else if(req.url==='/api/show'&&req.method==='POST') {
+        const model=JSON.parse(body).model;
+        res.end(JSON.stringify(model==='custom/local:small'?{parameters:'num_ctx 32768\n',capabilities:['completion','vision'],model_info:{'x.context_length':999999}}:
+          model==='custom/unknown:latest'?{model_info:{'x.context_length':999999}}:{capabilities:['completion']}));
+      } else {res.statusCode=500;res.end('{}');}
+    });
+  });
+  server.on('connection',socket=>{sockets.add(socket);socket.on('close',()=>sockets.delete(socket));});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const url=`http://127.0.0.1:${server.address().port}/v1/models`;
+  const result=await run({OLLAMA_MODELS_URL:url});assert.equal(result.code,0,result.stderr);
+  const doc=JSON.parse(result.stdout), rows=new Map(doc.models.map(row=>[row.id,row]));
+  assert.equal(doc.incompleteProviders,undefined);
+  assert.equal(doc.schema,1);assert.equal(doc.version,fs.readFileSync(path.join(root,'VERSION'),'utf8').trim());assert.ok(Date.parse(doc.generatedAt));
+  assert.deepEqual(new Set(doc.models.map(x=>x.provider)),new Set(['splash','llama-cpp','mlx-vlm','bonsai','ollama']));
+  for(const id of ['inkling-2-mini','hauhau/qwen3.6-35b-a3b','splash/qwen3.8-27b','splash-huihui/qwen3.8-27b','inkling-2-mini-unbound-v3']) assert.ok(rows.has('splash/'+id),id);
+  assert.ok(rows.has('bonsai/ternary-bonsai-2-27b'),'explicit registry IDs precede legacy blocked IDs');
+  assert.equal(rows.get('splash/my-org/new-model').context_length,123456);
+  assert.equal(rows.get('splash/my-org/new-model').max_output_tokens,8192);
+  assert.equal(rows.get('splash/my-org/new-model').effort,'high');
+  for(const id of ['splash/inkling','splash/inkling-2-mini','mlx-vlm/new-unknown','ollama/custom/unknown:latest']) {
+    assert.ok(rows.has(id));for(const key of ['context_length','max_output_tokens','effort','input_modalities']) assert.equal(rows.get(id)[key],undefined,id+' '+key);
+  }
+  assert.equal(rows.get('ollama/custom/local:small').context_length,32768);
+  assert.deepEqual(rows.get('ollama/custom/local:small').input_modalities,['text','image']);
+  assert.ok(rows.has('ollama/inkling-2-mini-unbound-v3'));assert.ok(!rows.has('ollama/inkling-2-mini-unbound-v3:latest'));
+  assert.ok(!rows.has('ollama/qwen3.6-hauhau:35b-a3b-mlx'));
+  assert.equal(rows.get('splash/splash/qwen3.8-27b').context_length,262144);
+  assert.equal(rows.get('llama-cpp/inkling-2-mini-unbound-v3').context_length,524288);
+  assert.equal(rows.get('ollama/qwen3.8:27b-dflash').max_output_tokens,undefined,'client fallback is not a model capability');
+  for(const call of calls) {assert.ok(['/api/tags','/api/show'].includes(call.url));assert.equal(call.authorization,undefined);}
+  for(const secret of ['/absent','private/model','UNMOUNTED_TEST_DISK','AUTH_REFERENCE','credential']) assert.ok(!result.stdout.includes(secret));
+  const count=calls.length;
+  const rejected=await run({OLLAMA_MODELS_URL:'https://example.invalid/v1/models'});
+  assert.equal(rejected.code,0,rejected.stderr);assert.deepEqual(JSON.parse(rejected.stdout).incompleteProviders,['ollama']);assert.equal(calls.length,count);
+  const missing=await run({OLLAMA_MODELS_URL:'http://127.0.0.1:1/v1/models'});assert.equal(missing.code,0,missing.stderr);
+  assert.deepEqual(JSON.parse(missing.stdout).incompleteProviders,['ollama']);
+  assert.ok(JSON.parse(missing.stdout).models.some(x=>x.id==='splash/my-org/new-model'));
+  const extra=await run({OLLAMA_MODELS_URL:url},['models','--local-json','unexpected']);assert.notEqual(extra.code,0);assert.equal(calls.length,count);
+  server.removeAllListeners('request');server.on('request',(req,res)=>{if(req.url==='/api/tags')res.end(JSON.stringify({models:Array.from({length:100},(_,i)=>({name:'timeout-'+i}))}));});
+  const stalled=await run({OLLAMA_MODELS_URL:url});assert.equal(stalled.code,0,stalled.stderr);assert.ok(stalled.elapsed<7000,stalled.elapsed);
+  assert.equal(JSON.parse(stalled.stdout).incompleteProviders,undefined,'show failures do not make a complete names inventory incomplete');
+  assert.ok(JSON.parse(stalled.stdout).models.some(x=>x.id==='ollama/timeout-99'));
+  for(const body of [{}, {models:'not-an-array'}, {models:[{name:'invalid model'}]}, {models:Array.from({length:2049},(_,i)=>({name:'many-'+i}))}]) {
+    server.removeAllListeners('request');server.on('request',(_req,res)=>res.end(JSON.stringify(body)));
+    const partial=await run({OLLAMA_MODELS_URL:url});assert.equal(partial.code,0,partial.stderr);
+    assert.deepEqual(JSON.parse(partial.stdout).incompleteProviders,['ollama']);
+  }
+  server.removeAllListeners('request');server.on('request',(_req,res)=>res.end(JSON.stringify({models:[]})));
+  const empty=await run({OLLAMA_MODELS_URL:url});assert.equal(JSON.parse(empty.stdout).incompleteProviders,undefined,'empty successful inventory is complete');
+  server.removeAllListeners('request');server.on('request',()=>{});
+  const tagsTimeout=await run({OLLAMA_MODELS_URL:url});assert.deepEqual(JSON.parse(tagsTimeout.stdout).incompleteProviders,['ollama']);
+  assert.ok(!fs.existsSync(marker),'credentials, cloud, inference or start command was invoked');
+  console.log('local catalog: dispatcher, all five providers, offline profiles, aliases, metadata safety and bounded timeout passed');
+})().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>{
+  for(const socket of sockets) socket.destroy();if(server)server.close();fs.rmSync(temp,{recursive:true,force:true});
+});
