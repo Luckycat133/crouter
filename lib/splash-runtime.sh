@@ -13,7 +13,19 @@ splash_model_plan() {
       _splash_target=${SPLASH_QWEN36_MODEL_DIR:-$HOME/.local/share/splash/models/Qwen3.6-HauhauCS-Aggressive-oQ4-vision-MLX}
       _splash_draft=${SPLASH_QWEN36_DRAFT_DIR:-$HOME/.local/share/splash/drafts/Qwen3.6-35B-A3B-DFlash2}
       ;;
-    *) die 'Splash supports inkling or qwen3.6-hauhau; select one with --model' ;;
+    splash/qwen3.8-27b)
+      _splash_kind=qwen38
+      _splash_port=${_splash_qwen38_port:-11572}
+      _splash_target=${SPLASH_QWEN38_MODEL_DIR:-$HOME/.local/share/splash/models/Qwen3.8-27B-EigenLabs-4bit-mtp}
+      _splash_draft=${SPLASH_QWEN38_DRAFT_DIR:-$HOME/.local/share/splash/drafts/Qwen3.8-27B-DFlash2}
+      ;;
+    splash-huihui/qwen3.8-27b)
+      _splash_kind=qwen38-huihui
+      _splash_port=${_splash_qwen38_huihui_port:-11573}
+      _splash_target=${SPLASH_QWEN38_HUIHUI_MODEL_DIR:-$HOME/.local/share/splash/models/Qwen3.8-27B-Huihui-Abliterated-MLX-4bit/4bit}
+      _splash_draft=${SPLASH_QWEN38_HUIHUI_DRAFT_DIR:-${SPLASH_QWEN38_DRAFT_DIR:-$HOME/.local/share/splash/drafts/Qwen3.8-27B-DFlash2}}
+      ;;
+    *) die 'Splash supports inkling, qwen3.6-hauhau, qwen3.8 or qwen3.8-huihui; select one with --model' ;;
   esac
   _splash_model=$1
   EXTRA_ENV="$EXTRA_ENV

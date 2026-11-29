@@ -11,6 +11,8 @@ and `ollama` providers remain separate choices.
 | --- | --- | --- | --- |
 | `inkling` or `inkling-2-mini` | `local/inkling2-mini-nvfp4` | Official Inkling 2 Mini checkpoint, native NVFP4/MXFP8 | `http://127.0.0.1:11570` |
 | `qwen3.6` or `qwen3.6-hauhau` | `local/qwen36-vision` | HauhauCS Qwen3.6 vision MLX | `http://127.0.0.1:11571` |
+| `qwen3.8` or `qwen3.8-original` | `splash/qwen3.8-27b` | EigenLabs Qwen3.8 27B original-weight 4bit MLX conversion | `http://127.0.0.1:11572` |
+| `qwen3.8-huihui` or `qwen3.8-abliterated` | `splash-huihui/qwen3.8-27b` | Huihui Qwen3.8 27B Abliterated 4bit MLX | `http://127.0.0.1:11573` |
 
 The declaration defaults to Inkling; an existing saved model selection can
 still be used by normal crouter launch semantics. Select explicitly when
@@ -19,6 +21,8 @@ switching:
 ```sh
 crouter splash --model inkling
 crouter splash --model qwen3.6
+crouter splash --model qwen3.8
+crouter splash --model qwen3.8-huihui
 ```
 
 The canonical IDs in the table are accepted too. Opus, Sonnet, Haiku,
@@ -51,19 +55,31 @@ export SPLASH_INKLING_MODEL_DIR='/path/to/Inkling-2-Mini'
 export SPLASH_INKLING_DRAFT_DIR='/path/to/Inkling-2-Mini-DFlash2'
 export SPLASH_QWEN36_MODEL_DIR='/path/to/Qwen3.6-HauhauCS-Aggressive-oQ4-vision-MLX'
 export SPLASH_QWEN36_DRAFT_DIR='/path/to/Qwen3.6-35B-A3B-DFlash2'
+export SPLASH_QWEN38_MODEL_DIR='/path/to/Qwen3.8-27B-EigenLabs-4bit-mtp'
+export SPLASH_QWEN38_DRAFT_DIR='/path/to/Qwen3.8-27B-DFlash2'
+export SPLASH_QWEN38_HUIHUI_MODEL_DIR='/path/to/Qwen3.8-27B-Huihui-Abliterated-MLX-4bit/4bit'
+export SPLASH_QWEN38_HUIHUI_DRAFT_DIR='/path/to/Qwen3.8-27B-DFlash2'
 ```
 
 Targets and drafts must be existing local directories. The Inkling entry
 uses the original checkpoint directly; it does not require a separately
-re-quantized MLX copy or an Unbound GGUF. The Qwen entry selects the vision
-MLX directory, not a Darkbloom cache or an Ollama model alias.
+re-quantized MLX copy or an Unbound GGUF. The Qwen3.6 entry selects the vision
+MLX directory. Qwen3.8 entries bind their respective existing MLX checkpoint
+directories and do not start Darkbloom or route through an Ollama model alias.
 
-Without overrides, model sources are read from
-`$HOME/.local/share/splash/models/Inkling-2-Mini` and
-`$HOME/.local/share/splash/models/Qwen3.6-HauhauCS-Aggressive-oQ4-vision-MLX`;
-their drafts default to the corresponding `Inkling-2-Mini-DFlash2` and
-`Qwen3.6-35B-A3B-DFlash2` directories under
-`$HOME/.local/share/splash/drafts`.
+Without overrides, model sources are read under
+`$HOME/.local/share/splash/models`:
+
+- `Inkling-2-Mini`
+- `Qwen3.6-HauhauCS-Aggressive-oQ4-vision-MLX`
+- `Qwen3.8-27B-EigenLabs-4bit-mtp`
+- `Qwen3.8-27B-Huihui-Abliterated-MLX-4bit/4bit`
+
+Drafts default under `$HOME/.local/share/splash/drafts` to
+`Inkling-2-Mini-DFlash2`, `Qwen3.6-35B-A3B-DFlash2` and
+`Qwen3.8-27B-DFlash2`, respectively. Both Qwen3.8 variants share the default
+matching draft directory; `SPLASH_QWEN38_HUIHUI_DRAFT_DIR` overrides the
+Huihui draft independently and otherwise inherits `SPLASH_QWEN38_DRAFT_DIR`.
 
 Other local settings are optional:
 
@@ -72,10 +88,12 @@ Other local settings are optional:
 | `SPLASH_BIN` | `splash` from `PATH` | Splash executable |
 | `SPLASH_INKLING_PORT` | `11570` | Inkling loopback listener |
 | `SPLASH_QWEN36_PORT` | `11571` | Qwen3.6 loopback listener |
+| `SPLASH_QWEN38_PORT` | `11572` | Qwen3.8 original-weight loopback listener |
+| `SPLASH_QWEN38_HUIHUI_PORT` | `11573` | Qwen3.8 Huihui loopback listener |
 | `SPLASH_STATE_DIR` | `${XDG_STATE_HOME:-$HOME/.local/state}/crouter/splash` | Private process/lease records and server logs |
 | `SPLASH_STARTUP_TIMEOUT_SECONDS` | `900` | Readiness wait, not an inference timeout |
 
-The two ports must be distinct integers from 1 to 65535. Keep source paths
+All four ports must be distinct integers from 1 to 65535. Keep source paths
 local to `config.sh`; provider source does not contain machine-specific
 volume paths or credentials.
 
@@ -93,7 +111,7 @@ After Splash reports ready, crouter reads `maximum_context_tokens` from
 native ceiling for the direct Claude client:
 
 - Inkling: up to **1,010,000 tokens** in Splash.
-- Qwen3.6: up to **262,144 tokens**.
+- Qwen3.6 and both Qwen3.8 variants: up to **262,144 tokens**.
 
 These ceilings are planning metadata, not forced server allocations. The
 value may be lower if Splash's automatic plan reports less. The runtime
@@ -115,7 +133,7 @@ user's permission mode or global Claude configuration.
 
 ## Session ownership and conflicts
 
-Inkling and Qwen use separate native listeners. The Node helper
+Each model variant uses its own native listener. The Node helper
 [`lib/splash-runtime.js`](../lib/splash-runtime.js) manages processes and
 session leases only; it is not an inference proxy.
 
@@ -139,9 +157,9 @@ another service to make recovery proceed.
 
 ## Unified gateway limitation
 
-`crouter all` records distinct model-specific native endpoints. Inkling goes
-to its listener and Qwen3.6 goes to its own, rather than both being sent to
-the provider's default Inkling URL. That endpoint map is restricted to
+`crouter all` records distinct model-specific native endpoints. Inkling,
+Qwen3.6 and both Qwen3.8 variants go to their own listeners rather than all
+being sent to the provider's default Inkling URL. That endpoint map is restricted to
 unauthenticated, credential-free HTTP loopback sources.
 
 The unified gateway **does not cold-start Splash models or acquire their
@@ -157,6 +175,35 @@ per-model Claude Code context switch. Use the direct provider launch when
 the session needs the client window derived from Splash's current automatic
 plan. See [model context metadata](agent-architecture.md#model-context-metadata)
 for the gateway's existing client limitation.
+
+## Usage identity and pricing
+
+Qwen3.8 original-weight and Huihui requests retain the distinct native IDs
+`splash/qwen3.8-27b` and `splash-huihui/qwen3.8-27b` in Claude Code usage
+records. Both preserve the `qwen3.8-27b` basename for a usage service's model
+price lookup without presenting either checkpoint as a Claude model.
+Token ingestion, price recognition and successful remote synchronization
+are separate checks; selecting a model or receiving a successful response
+does not establish all three.
+
+On **2026-11-29**, both models passed native Messages, streaming, tool use,
+unified-gateway routing and real Claude Code acceptance. The official Vibe
+Usage parser read the persisted Claude transcripts, and its ingestion
+endpoint accepted both records without dropping either. Authenticated
+server readback confirmed:
+
+| Native model ID | Input tokens | Output tokens | Reference-cost estimate (USD) |
+| --- | ---: | ---: | ---: |
+| `splash/qwen3.8-27b` | 4,350 | 389 | 0.003342 |
+| `splash-huihui/qwen3.8-27b` | 4,356 | 158 | 0.002652 |
+
+Those records were priced at the recognized base rates of USD 0.50 input,
+USD 3.00 output and USD 0.10 cache-read per million tokens. These are
+**reference-cost estimates**, not a charge from the local Splash backend.
+The readback verifies parser ingestion and server-side price recognition;
+it does not establish every cloud-provider UI view or future pricing.
+Use the live acceptance record for the installed revision and recheck when
+upgrading the usage service's parser or pricing catalog.
 
 ## Verification scope
 

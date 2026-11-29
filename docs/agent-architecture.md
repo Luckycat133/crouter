@@ -260,12 +260,14 @@ session-started PIDs. Planning and save-only operations stay offline.
 
 ## Splash native transport
 
-`providers/splash.sh` selects either the official Inkling 2 Mini checkpoint
-(`local/inkling2-mini-nvfp4`) or HauhauCS Qwen3.6 vision MLX
-(`local/qwen36-vision`). `MODEL_SETUP` resolves the model-specific source
-paths, loopback port and service name without I/O. The default ports are
-11570 and 11571, respectively. All logical Claude tiers, subagents and the
-small/fast model route to the selected ID, and no provider-specific effort
+`providers/splash.sh` selects the official Inkling 2 Mini checkpoint
+(`local/inkling2-mini-nvfp4`), HauhauCS Qwen3.6 vision MLX
+(`local/qwen36-vision`), EigenLabs Qwen3.8 27B original-weight 4bit MLX
+(`splash/qwen3.8-27b`) or Huihui Qwen3.8 27B Abliterated 4bit MLX
+(`splash-huihui/qwen3.8-27b`). `MODEL_SETUP` resolves the model-specific source
+paths, loopback port and service name without I/O. The respective default
+ports are 11570, 11571, 11572 and 11573. All logical Claude tiers, subagents
+and the small/fast model route to the selected ID, and no provider-specific effort
 or output budget is declared. The native client environment sets
 `CLAUDE_CODE_AUTO_MODE_SERVER=0`; it does not modify user permission mode or
 global Claude settings.
@@ -293,13 +295,13 @@ does not delete ambiguous recovery markers or kill another service.
 
 After readiness, the native `maximum_context_tokens` bounds the direct
 Claude client's runtime window, up to the declared planning ceilings of
-1,010,000 for Inkling and 262,144 for Qwen3.6. Those declarations do not add
-`--max-context` or `--max-memory` to Splash. Catalog reads, `--plan` and
+1,010,000 for Inkling and 262,144 for Qwen3.6 and both Qwen3.8 variants.
+Those declarations do not add `--max-context` or `--max-memory` to Splash. Catalog reads, `--plan` and
 `--apply-only` execute no native startup or model loading.
 
-Unified routes use the exact model endpoint map so Qwen3.6 is not sent to
-the default Inkling listener. `crouter all` does not acquire Splash leases,
-start its backends, or apply a live per-model context to Claude Code. It can
+Unified routes use the exact model endpoint map so Qwen3.6 and Qwen3.8
+variants are not sent to the default Inkling listener. `crouter all` does not
+acquire Splash leases, start its backends, or apply a live per-model context to Claude Code. It can
 route to the selected model's native endpoint while that managed backend is
 already running. Existing gateway sessions retain their route snapshots.
 See [the Splash provider guide](splash-provider.md) for configuration and

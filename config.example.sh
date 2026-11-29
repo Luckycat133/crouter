@@ -88,7 +88,13 @@
 #SPLASH_INKLING_DRAFT_DIR='/path/to/Inkling-2-Mini-DFlash2'
 #SPLASH_QWEN36_MODEL_DIR='/path/to/Qwen3.6-HauhauCS-Aggressive-oQ4-vision-MLX'
 #SPLASH_QWEN36_DRAFT_DIR='/path/to/Qwen3.6-35B-A3B-DFlash2'
+#SPLASH_QWEN38_MODEL_DIR='/path/to/Qwen3.8-27B-EigenLabs-4bit-mtp'
+#SPLASH_QWEN38_DRAFT_DIR='/path/to/Qwen3.8-27B-DFlash2'
+#SPLASH_QWEN38_HUIHUI_MODEL_DIR='/path/to/Qwen3.8-27B-Huihui-Abliterated-MLX-4bit/4bit'
+#SPLASH_QWEN38_HUIHUI_DRAFT_DIR='/path/to/Qwen3.8-27B-DFlash2'
 # Optional executable override and distinct loopback ports.
 #SPLASH_BIN='/path/to/splash'
 #SPLASH_INKLING_PORT=11570
 #SPLASH_QWEN36_PORT=11571
+#SPLASH_QWEN38_PORT=11572
+#SPLASH_QWEN38_HUIHUI_PORT=11573

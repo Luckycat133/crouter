@@ -1,24 +1,29 @@
 #!/bin/sh
 # Splash's native Anthropic Messages API; no protocol or inference adapter.
 PROVIDER_NAME="splash"
-PROVIDER_DESC="Local Splash: official Inkling 2 Mini and HauhauCS Qwen3.6"
+PROVIDER_DESC="Local Splash: official Inkling 2 Mini, HauhauCS Qwen3.6 and Qwen3.8 MLX"
 _splash_inkling_port=${SPLASH_INKLING_PORT:-11570}
 _splash_qwen36_port=${SPLASH_QWEN36_PORT:-11571}
+_splash_qwen38_port=${SPLASH_QWEN38_PORT:-11572}
+_splash_qwen38_huihui_port=${SPLASH_QWEN38_HUIHUI_PORT:-11573}
 _splash_validate_port() {
-  case $1 in ''|*[!0-9]*|??????*) die 'Splash ports must be integers from 1 to 65535' ;; esac
+  case $1 in ''|0*|*[!0-9]*|??????*) die 'Splash ports must be integers from 1 to 65535' ;; esac
   [ "$1" -gt 0 ] && [ "$1" -le 65535 ] || die 'Splash ports must be integers from 1 to 65535'
 }
-_splash_validate_port "$_splash_inkling_port"
-_splash_validate_port "$_splash_qwen36_port"
-[ "$_splash_inkling_port" -ne "$_splash_qwen36_port" ] || die 'Splash model ports must be distinct'
+_splash_seen_ports=" "
+for _splash_port in "$_splash_inkling_port" "$_splash_qwen36_port" "$_splash_qwen38_port" "$_splash_qwen38_huihui_port"; do
+  _splash_validate_port "$_splash_port"
+  case $_splash_seen_ports in *" $_splash_port "*) die 'Splash model ports must be distinct' ;; esac
+  _splash_seen_ports="$_splash_seen_ports$_splash_port "
+done
 BASE_URL="http://127.0.0.1:$_splash_inkling_port"
 MODEL="local/inkling2-mini-nvfp4"
 CONTEXT_TOKENS="1010000"
-MODEL_CONTEXT_OVERRIDES="local/inkling2-mini-nvfp4=1010000 local/qwen36-vision=262144"
+MODEL_CONTEXT_OVERRIDES="local/inkling2-mini-nvfp4=1010000 local/qwen36-vision=262144 splash/qwen3.8-27b=262144 splash-huihui/qwen3.8-27b=262144"
 MODEL_SELF_ROUTE_MODELS="*"
-MODEL_ALIASES="local/inkling2-mini-nvfp4 local/qwen36-vision"
-MODEL_ID_ALIASES="inkling=local/inkling2-mini-nvfp4 inkling-2-mini=local/inkling2-mini-nvfp4 qwen3.6=local/qwen36-vision qwen3.6-hauhau=local/qwen36-vision"
-MODEL_ENDPOINT_OVERRIDES="local/inkling2-mini-nvfp4=http://127.0.0.1:$_splash_inkling_port local/qwen36-vision=http://127.0.0.1:$_splash_qwen36_port"
+MODEL_ALIASES="local/inkling2-mini-nvfp4 local/qwen36-vision splash/qwen3.8-27b splash-huihui/qwen3.8-27b"
+MODEL_ID_ALIASES="inkling=local/inkling2-mini-nvfp4 inkling-2-mini=local/inkling2-mini-nvfp4 qwen3.6=local/qwen36-vision qwen3.6-hauhau=local/qwen36-vision qwen3.8=splash/qwen3.8-27b qwen3.8-original=splash/qwen3.8-27b qwen3.8-huihui=splash-huihui/qwen3.8-27b qwen3.8-abliterated=splash-huihui/qwen3.8-27b local/qwen38-eigenlabs-4bit=splash/qwen3.8-27b local/Qwen3.8-27B-Huihui-4bit=splash-huihui/qwen3.8-27b"
+MODEL_ENDPOINT_OVERRIDES="local/inkling2-mini-nvfp4=http://127.0.0.1:$_splash_inkling_port local/qwen36-vision=http://127.0.0.1:$_splash_qwen36_port splash/qwen3.8-27b=http://127.0.0.1:$_splash_qwen38_port splash-huihui/qwen3.8-27b=http://127.0.0.1:$_splash_qwen38_huihui_port"
 MODELS_DISCOVERY="static"
 AUTH_MODE="none"
 EXTRA_ENV="ANTHROPIC_AUTH_TOKEN=splash

@@ -4,6 +4,26 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.27] - 2026-11-29
+
+### Added
+
+- Add separate Splash routes for the existing Qwen3.8 27B EigenLabs
+  original-weight and Huihui Abliterated 4bit MLX checkpoints, selected with
+  `qwen3.8` and `qwen3.8-huihui`. Keep model-specific ports, source identity,
+  lease ownership and Splash's automatic inference settings.
+- Preserve the `qwen3.8-27b` model basename in distinct `splash/` and
+  `splash-huihui/` IDs so usage records retain both model and variant identity.
+  On 2026-11-29, live Claude Code transcripts for both variants were parsed
+  and accepted by Vibe Usage; authenticated readback confirmed nonzero
+  reference-cost estimates for both distinct model IDs.
+
+### Fixed
+
+- Retry APFS `EINVAL` during stale Splash lock recovery only after the lock
+  generation's device/inode has changed or disappeared. Preserve errors for
+  the same generation rather than masking an unrelated filesystem failure.
+
 ## [0.7.26] - 2026-11-29
 
 ### Added
