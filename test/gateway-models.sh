@@ -44,7 +44,13 @@ CR_PREFIX=demo CR_MODELS="big-model small-model" \
 CR_PREFIX=local CR_MODELS="unknown-model" \
   CR_API_URL=http://127.0.0.1:1 CR_AUTH_MODE=none CR_NONE_TOKEN= \
   "$NODE_BIN" "$ROOT_DIR/lib/route-build.js" candidates > "$TEST_DIR/local.route"
-cat "$TEST_DIR/demo.route" "$TEST_DIR/local.route" > "$TEST_DIR/build.txt"
+# Splitting one provider across adapters must not create a second primary model.
+CR_PREFIX=split CR_MODELS="secondary" CR_PRIMARY_MODEL=primary CR_EXACT_MODELS=1 \
+  CR_API_URL=http://127.0.0.1:1 CR_AUTH_MODE=none \
+  CR_CONTEXT_TOKENS=1000000 CR_MAX_OUTPUT_TOKENS=131072 \
+  CR_MODEL_CONTEXT_OVERRIDES="secondary=262144" \
+  "$NODE_BIN" "$ROOT_DIR/lib/route-build.js" candidates > "$TEST_DIR/split.route" || exit 1
+cat "$TEST_DIR/demo.route" "$TEST_DIR/local.route" "$TEST_DIR/split.route" > "$TEST_DIR/build.txt"
 "$NODE_BIN" "$ROOT_DIR/lib/route-build.js" combine "$TEST_DIR/build.txt" "$TEST_DIR/routes.json"
 
 # The route compiler must attach per-model metadata, not just ids.
@@ -54,7 +60,10 @@ const fs = require('fs');
 const routes = JSON.parse(fs.readFileSync(process.env.TEST_DIR + '/routes.json', 'utf8'));
 const demo = routes.find((r) => r.prefix === 'demo');
 const local = routes.find((r) => r.prefix === 'local');
+const split = routes.find((r) => r.prefix === 'split');
 assert.ok(demo && local);
+assert.equal(split.exact_models, true);
+assert.deepEqual(split.modelMetadata.secondary, {context_length: 262144});
 assert.equal(demo.modelMetadata['big-model'].context_length, 1000000);
 assert.equal(demo.modelMetadata['big-model'].max_output_tokens, 131072);
 assert.equal(demo.modelMetadata['small-model'].context_length, 262144);
@@ -97,6 +106,8 @@ const by = Object.fromEntries(body.data.map((m) => [m.id, m]));
 assert.ok(by['demo/big-model'], 'demo/big-model advertised');
 assert.ok(by['demo/small-model'], 'demo/small-model advertised');
 assert.ok(by['local/unknown-model'], 'local/unknown-model advertised');
+assert.equal(by['split/secondary'].max_input_tokens, 262144);
+assert.equal(Object.hasOwn(by['split/secondary'], 'max_output_tokens'), false);
 assert.equal(by['demo/big-model'].type, 'model');
 assert.equal(by['demo/big-model'].object, 'model');
 assert.equal(by['demo/big-model'].context_length, 1000000);

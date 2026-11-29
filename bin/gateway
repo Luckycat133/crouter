@@ -35,8 +35,10 @@
 
 'use strict';
 const http = require('http');
+const net = require('node:net');
 const https = require('https');
 const fs = require('fs');
+const { execFile } = require('node:child_process');
 const { URL } = require('url');
 const { setTimeout: delay } = require('timers/promises');
 const {
@@ -81,6 +83,35 @@ function rejectUnauthorized(res) {
   res.end(JSON.stringify({error: {type: 'authentication_error', message: 'invalid local gateway token'}}));
 }
 
+// Attribute the server-side established socket, not a health response or a
+// racy check of whichever process happens to listen on the port now. Upstream
+// request headers and body stay queued locally until the peer UID matches ours.
+async function ownsLocalPeer(socket, port, signal) {
+  if (typeof process.getuid !== 'function' || socket.localAddress !== '127.0.0.1' ||
+      socket.remoteAddress !== '127.0.0.1' || !socket.localPort) return false;
+  const name = 'n127.0.0.1:' + port + '->127.0.0.1:' + socket.localPort;
+  for (let attempt = 0; attempt < 2 && !signal.aborted; attempt++) {
+    const rows = await new Promise(resolve => execFile('lsof',
+      ['-nP', '-i4TCP@127.0.0.1:' + port, '-sTCP:ESTABLISHED', '-Fpun'],
+      { encoding: 'utf8', timeout: 1000, maxBuffer: 128 * 1024, signal },
+      (error, stdout) => resolve(error ? '' : stdout)));
+    let owner;
+    let matches = 0;
+    let foreign = false;
+    for (const line of rows.split('\n')) {
+      if (line.startsWith('p')) owner = undefined;
+      else if (/^u[0-9]+$/.test(line)) owner = Number(line.slice(1));
+      else if (line === name) {
+        matches++;
+        foreign ||= owner !== process.getuid();
+      }
+    }
+    if (matches) return matches === 1 && !foreign;
+    if (attempt === 0 && !signal.aborted) await new Promise(resolve => setTimeout(resolve, 40));
+  }
+  return false;
+}
+
 // Pre-parse each candidate's target.
 for (const r of ROUTES) {
   if (r.blockedModels !== undefined &&
@@ -88,6 +119,7 @@ for (const r of ROUTES) {
     fail('route ' + r.prefix + ' has invalid blockedModels');
   }
   r._blockedModels = new Set(r.blockedModels || []);
+  if (r.exact_models === true && !Array.isArray(r.models)) fail('invalid model-scoped route for ' + r.prefix);
   if (!Array.isArray(r.candidates) || r.candidates.length === 0) {
     fail('route ' + r.prefix + ' has no candidates');
   }
@@ -99,6 +131,9 @@ for (const r of ROUTES) {
       fail('bad candidate url for ' + r.prefix + ': ' + c.url);
     }
     if (u.protocol !== 'http:' && u.protocol !== 'https:') fail('only http/https: ' + c.url);
+    if (c.local_owner === true && (r.prefix !== 'bonsai' || u.href !== 'http://127.0.0.1:11439/')) {
+      fail('invalid local ownership guard for ' + r.prefix);
+    }
     c._proto = u.protocol;
     c._host = u.hostname;
     c._port = u.port || (u.protocol === 'https:' ? 443 : 80);
@@ -115,8 +150,9 @@ for (const r of ROUTES) {
   }
 }
 
-function routeByPrefix(prefix) {
-  return ROUTES.find((r) => r.prefix === prefix);
+function routeByModel(prefix, model) {
+  return ROUTES.find((r) => r.prefix === prefix && r.exact_models === true && r.models.includes(model)) ||
+    ROUTES.find((r) => r.prefix === prefix && r.exact_models !== true);
 }
 
 function log(msg) {
@@ -240,7 +276,7 @@ function handleMessage(clientReq, clientRes) {
     }
     const prefix = model.slice(0, slash);
     const realModel = model.slice(slash + 1);
-    const route = routeByPrefix(prefix);
+    const route = routeByModel(prefix, realModel);
     if (!route) {
       clientRes.writeHead(400, { 'content-type': 'application/json' });
       clientRes.end(
@@ -297,39 +333,7 @@ function handleMessage(clientReq, clientRes) {
           signal: signal,
         };
         const transport = cand._proto === 'https:' ? https : http;
-        const up = transport.request(options, (upRes) => {
-          upstreamResponses.add(upRes);
-          upRes.once('close', () => upstreamResponses.delete(upRes));
-          // Discarded error responses may fail while another candidate is active.
-          upRes.on('error', () => {});
-          if (stopped()) {
-            upRes.destroy();
-            settle({ kind: 'cancelled' });
-            return;
-          }
-          const status = upRes.statusCode;
-          const authFailure = isRetryableStatus(status);
-          const serverError = status >= 500 && status < 600;
-          if (authFailure || serverError) route._candidateCooldown.fail(candidateIndex, upRes.headers);
-          else route._candidateCooldown.clear(candidateIndex);
-          if (authFailure && hasNextCandidate) {
-            // Fail over immediately when another candidate is available.
-            // The final auth/quota response must reach the client unchanged,
-            // including its status, body and Retry-After; it is not a local 502.
-            upRes.resume();
-            settle({ kind: 'failover' });
-            return;
-          }
-          if (serverError && attempt < MAX_CANDIDATE_RETRIES) {
-            upRes.resume(); // drain, do not pipe
-            settle({ kind: 'retry', delayMs: RETRY_BACKOFF_MS * (attempt + 1) });
-            return;
-          }
-          settle({ kind: 'response', res: upRes });
-        });
-        upstreamRequests.add(up);
-        up.once('close', () => upstreamRequests.delete(up));
-        up.on('error', (e) => {
+        function onUpstreamError(e) {
           if (stopped()) {
             settle({ kind: 'cancelled' });
             return;
@@ -339,9 +343,80 @@ function handleMessage(clientReq, clientRes) {
           log('upstream error (' + prefix + ' cand ' + candidateIndex + ' attempt ' + (attempt + 1) + '): ' + e.message);
           route._candidateCooldown.fail(candidateIndex);
           settle(attempt < MAX_CANDIDATE_RETRIES ? { kind: 'retry' } : { kind: 'failover' });
+        }
+        function openUpstream(peer) {
+          if (peer) options.createConnection = () => peer;
+          const up = transport.request(options, (upRes) => {
+            upstreamResponses.add(upRes);
+            upRes.once('close', () => upstreamResponses.delete(upRes));
+            // Discarded error responses may fail while another candidate is active.
+            upRes.on('error', () => {});
+            if (stopped()) {
+              upRes.destroy();
+              settle({ kind: 'cancelled' });
+              return;
+            }
+            const status = upRes.statusCode;
+            const authFailure = isRetryableStatus(status);
+            const serverError = status >= 500 && status < 600;
+            if (authFailure || serverError) route._candidateCooldown.fail(candidateIndex, upRes.headers);
+            else route._candidateCooldown.clear(candidateIndex);
+            if (authFailure && hasNextCandidate) {
+              // Preserve the final candidate's status, headers and error body.
+              upRes.resume();
+              settle({ kind: 'failover' });
+              return;
+            }
+            if (serverError && attempt < MAX_CANDIDATE_RETRIES) {
+              upRes.resume(); // drain, do not pipe
+              settle({ kind: 'retry', delayMs: RETRY_BACKOFF_MS * (attempt + 1) });
+              return;
+            }
+            settle({ kind: 'response', res: upRes });
+          });
+          upstreamRequests.add(up);
+          up.once('close', () => upstreamRequests.delete(up));
+          up.on('error', onUpstreamError);
+          if (newBody.length) up.write(newBody);
+          up.end();
+        }
+        if (cand.local_owner !== true) {
+          openUpstream();
+          return;
+        }
+
+        // Open a raw socket first. No HTTP parser or writer is allowed to attach
+        // until ownership is proven; neither early headers nor a response sent
+        // by the peer can bypass the gate. Use exactly this socket afterwards.
+        const peer = net.createConnection({host: cand._host, port: cand._port, signal});
+        peer.once('error', onUpstreamError);
+        const prematureClose = () => {
+          if (!settled) settle({kind: stopped() ? 'cancelled' : 'failover'});
+        };
+        peer.once('close', prematureClose);
+        peer.once('connect', async () => {
+          let verified = false;
+          try { verified = await ownsLocalPeer(peer, cand._port, signal); } catch {}
+          if (stopped() || settled || peer.destroyed) {
+            peer.destroy();
+            return;
+          }
+          if (!verified) {
+            log('local upstream ownership unverified (' + prefix + ')');
+            settle({kind: 'failover'});
+            peer.destroy();
+            return;
+          }
+          peer.removeListener('close', prematureClose);
+          // Keep the raw error handler until HTTP is attached.
+          try {
+            openUpstream(peer);
+            peer.removeListener('error', onUpstreamError);
+          } catch (error) {
+            onUpstreamError(error);
+            peer.destroy();
+          }
         });
-        if (newBody && newBody.length) up.write(newBody);
-        up.end();
       });
     }
     async function tryCand(position) {
