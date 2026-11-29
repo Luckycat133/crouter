@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.7.30-blue)
+![Version](https://img.shields.io/badge/version-0.7.31-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.7.30. Release history and in-progress changes are recorded in
+`VERSION` is 0.7.31. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -693,7 +693,7 @@ limit still wins. This is separate from native model output capability; see
 [the local client contract](docs/local-client-output.md). The reasoning effort remains `xhigh`. Configure the
 Ollama model with `num_ctx=262144` to match the advertised native window.
 
-The **`splash` provider** connects Claude Code directly to Splash's native
+The **`splash` provider** connects Claude Code to Splash's native
 Anthropic Messages API. It provides the official Inkling 2 Mini checkpoint,
 Inkling 2 Mini Unbound v3 Q4_K_M GGUF and the selected HauhauCS Qwen3.6
 vision MLX checkpoint, plus Qwen3.8 27B
@@ -720,10 +720,18 @@ remains zero; Qwen3.8 pricing identities are unchanged.
 
 Install [Splash](https://github.com/incoai/splash) and configure the existing
 local model sources and matching DFlash2 draft directories in ignored `config.sh`.
-A direct launch starts only the selected backend. Sampling, reasoning, memory,
-context allocation, cache, concurrency and drafting settings remain Splash's
-defaults; the Claude client's context is bounded by the running server's
-reported automatic window. `crouter all` records distinct native endpoints
+An interactive direct launch opens Claude Code while the selected backend
+loads in the background. A session-owned loopback gate holds requests until the existing
+native identity and readiness checks pass, then forwards native bodies and
+streams unchanged without replay. A ready backend gets a 250 ms grace period
+to supply its actual context; a cold client uses the declared ceiling
+provisionally. If the eventual capacity is smaller, the gate returns a clear
+503 with a recovery command using `SPLASH_WAIT_FOR_READY=1` to wait for the
+actual context on the next launch; it never truncates input. Sampling,
+reasoning, memory, context allocation, cache, concurrency and drafting
+settings remain Splash's defaults. `-p` / `--print` scripts keep synchronous
+readiness, actual context and the direct native URL. Help, version, `--plan`
+and `--apply-only` do not start a backend. `crouter all` records distinct native endpoints
 for all five models, but does not cold-start their backends. See
 [the Splash provider guide](docs/splash-provider.md) for paths, ports,
 shared-session ownership and this unified-route limitation.

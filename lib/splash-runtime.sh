@@ -45,7 +45,7 @@ ANTHROPIC_SMALL_FAST_MODEL=$1"
   BASE_URL=http://127.0.0.1:$_splash_port
   HEALTH_CHECK_URL=$BASE_URL/ready
 }
-splash_start() {
+splash_start_sync() {
   _SPLASH_LEASE=
   set -- "$_splash_kind" "$_splash_state" "$_splash_model" "$_splash_target" "$_splash_draft" "$_splash_port" "$CONTEXT_TOKENS" "$$" "$_splash_binary" "$_splash_wait"
   if [ -n "$_splash_mmproj" ]; then set -- "$@" "$_splash_mmproj"; fi
@@ -54,7 +54,57 @@ splash_start() {
   RUNTIME_CONTEXT_TOKENS=$(printf '%s' "$_splash_result" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>process.stdout.write(String(JSON.parse(s).context)))') || die 'Invalid Splash context result'
   _local_adapter_url=$BASE_URL
 }
+splash_start() {
+  _SPLASH_SESSION_DIR=
+  _SPLASH_SESSION_PID=
+  _SPLASH_LEASE=
+  if [ "${_SPLASH_DEFER_START:-0}" != 1 ]; then splash_start_sync; return; fi
+  _SPLASH_SESSION_DIR=$(mktemp -d "${TMPDIR:-/tmp}/crouter-splash-session.XXXXXX") || die 'Could not create Splash session'
+  chmod 700 "$_SPLASH_SESSION_DIR"
+  set -- "$_splash_kind" "$_splash_state" "$_splash_model" "$_splash_target" "$_splash_draft" "$_splash_port" "$CONTEXT_TOKENS" "$$" "$_splash_binary" "$_splash_wait"
+  if [ -n "$_splash_mmproj" ]; then set -- "$@" "$_splash_mmproj"; fi
+  "$NODE_BIN" "$LIB_DIR/splash-session.js" serve "$_SPLASH_SESSION_DIR" "$@" \
+    </dev/null >"$_SPLASH_SESSION_DIR/server.log" 2>&1 &
+  _SPLASH_SESSION_PID=$!
+  _splash_checks=0
+  while [ ! -s "$_SPLASH_SESSION_DIR/frontend.json" ]; do
+    if ! kill -0 "$_SPLASH_SESSION_PID" 2>/dev/null; then
+      info "Splash session failed; details: $_SPLASH_SESSION_DIR/server.log"
+      die 'Splash waiting endpoint could not start'
+    fi
+    _splash_checks=$((_splash_checks + 1))
+    [ "$_splash_checks" -lt 200 ] || die 'Splash waiting endpoint startup timed out'
+    sleep 0.05
+  done
+  _local_adapter_url=$("$NODE_BIN" -e '
+    const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
+    if(!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(r.url))process.exit(1);
+    process.stdout.write(r.url);
+  ' "$_SPLASH_SESSION_DIR/frontend.json") || die 'Invalid Splash session endpoint'
+  RUNTIME_CONTEXT_TOKENS=$("$NODE_BIN" -e '
+    const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
+    if(!Number.isSafeInteger(r.context)||r.context<1)process.exit(1);
+    process.stdout.write(String(r.context));
+  ' "$_SPLASH_SESSION_DIR/frontend.json") || die 'Invalid Splash session context'
+  info 'Splash: opening Claude; requests wait here until the local model is ready.'
+}
 splash_stop() {
+  if [ -n "${_SPLASH_SESSION_DIR:-}" ]; then
+    # Stop verifies this session process. Keep diagnostics if ownership or
+    # shutdown cannot be proved; never delete a live session directory.
+    if [ ! -s "$_SPLASH_SESSION_DIR/owner.json" ]; then
+      # An interrupt can arrive before Node imports its module. Do not wait
+      # for an unregistered child or delete its directory; its parent watch
+      # will clean up once this crouter process exits.
+      return 0
+    fi
+    if "$NODE_BIN" "$LIB_DIR/splash-session.js" stop "$_SPLASH_SESSION_DIR"; then
+      if [ -n "${_SPLASH_SESSION_PID:-}" ]; then wait "$_SPLASH_SESSION_PID" 2>/dev/null || true; fi
+      rm -rf "$_SPLASH_SESSION_DIR"
+      _SPLASH_SESSION_DIR=
+      _SPLASH_SESSION_PID=
+    fi
+  fi
   if [ -n "${_SPLASH_LEASE:-}" ]; then
     "$NODE_BIN" "$LIB_DIR/splash-runtime.js" release "$_splash_kind" "$_splash_state" "$_SPLASH_LEASE" || true
     _SPLASH_LEASE=

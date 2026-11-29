@@ -208,6 +208,15 @@ cmd_run() {
     trap '_crouter_prelaunch_cleanup; exit 143' TERM
     _main_model=$LAUNCH_MODEL
     _local_adapter_url=
+    # Interactive Splash sessions can enter Claude while weights load. Print
+    # clients keep the synchronous path and its exact runtime context.
+    _SPLASH_DEFER_START=0
+    if [ "$PROVIDER_NAME" = splash ] && [ "${SPLASH_WAIT_FOR_READY:-0}" != 1 ]; then
+      _SPLASH_DEFER_START=1
+      for _splash_arg in "$@"; do
+        case $_splash_arg in -p|--print|--print=*) _SPLASH_DEFER_START=0 ;; esac
+      done
+    fi
     run_pre_start
     # A session-owned loopback adapter may bind its port at startup.
     BASE_URL=${_local_adapter_url:-$LAUNCH_SOURCE_URL}

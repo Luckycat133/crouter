@@ -34,6 +34,12 @@ the client environment. The actual window also supplies the default
 is preserved, while one exceeding the runtime window rejects launch and
 runs session cleanup. It does not change the saved plan or set the backend
 context; provider loading resets the runtime field between sessions.
+Interactive Splash launches are the explicit exception to the ready-before-
+client ordering: `RUNTIME_CONTEXT_TOKENS` can carry the sealed provisional
+ceiling while the per-session gate's `frontend.json` records
+`context_pending: true`. It becomes a usable backend capacity only after
+native verification and the gate's capacity check. `-p` / `--print` retains
+the synchronous actual-context path described above.
 
 ## Directory scope
 
@@ -283,8 +289,13 @@ retain their contracts. Unsupported Unbound reference pricing remains zero;
 its readable ID does not itself prove live usage ingestion.
 
 `lib/splash-runtime.sh` invokes `lib/splash-runtime.js` during `PRE_START`.
-The Node helper is a process and lease registry, not an inference HTTP proxy:
-Claude Code sends native Messages requests directly to Splash. The helper
+The Node helper remains the process and lease registry. Interactive direct
+launch starts its acquisition in the background and gives Claude Code a
+per-session HTTP loopback wait gate on an ephemeral frontend port, leaving
+the native backend port unchanged. The gate holds requests until the registry has fully
+verified native readiness, then forwards native Messages request bodies and
+response streams unchanged. It performs no message translation or request
+replay. The helper
 starts `splash serve` with the engine model ID, local target, draft directory,
 required Unbound projector file and listener port. `--mmproj` is added only
 for the Unbound GGUF kind. The two bare public Inkling IDs use internal
@@ -303,18 +314,31 @@ path and `/v1/models` public and engine IDs before leasing a managed server. An 
 port, another source configuration or changed server identity is rejected;
 matching a port or an API-reported PID alone is not ownership. Sessions for
 the same configuration share leases. `POST_STOP` releases that session's
-lease; when cleanup releases the last live lease, it stops only the verified
-managed process. Runtime
+lease and stops only its own wait gate; when cleanup releases the last live
+lease, the existing registry stops only the verified managed process. Other
+sessions' gates and already running Claude clients are unchanged. Runtime
 records and logs are private to the state directory. Interrupted or
 unverifiable lock recovery reports the marker path and fails closed; inspect
 the state directory and process ownership before manual recovery. The helper
 does not delete ambiguous recovery markers or kill another service.
 
-After readiness, the native `maximum_context_tokens` bounds the direct
+A 250 ms startup grace period obtains the actual `maximum_context_tokens`
+when acquisition is already ready. That native value bounds the direct
 Claude client's runtime window, up to the declared planning ceilings of
 1,010,000 for official Inkling and Unbound, and 262,144 for Qwen3.6 and both
-Qwen3.8 variants.
-Those declarations do not add `--max-context` or `--max-memory` to Splash. Catalog reads, `--plan` and
+Qwen3.8 variants. A cold client starts provisionally with the declared ceiling
+while the gate waits. If the eventual verified native capacity is smaller,
+the gate returns an explicit HTTP 503 with a selected-model command using
+`SPLASH_WAIT_FOR_READY=1` instead of forwarding an incompatible request.
+That override makes the next interactive launch wait synchronously for actual
+context; an ordinary cold re-entry could otherwise repeat the mismatch after
+last-lease shutdown. It introduces no context cache or backend keepalive. It never truncates input or
+changes the client context of an existing session. This grace period is a
+startup rule, not a measured model-loading speedup.
+`-p` / `--print` bypasses the early gate: the existing synchronous acquisition
+finishes before client launch, supplies the actual bounded context, and keeps
+the native backend URL. Those declarations do not add `--max-context` or
+`--max-memory` to Splash. Help, version, catalog reads, `--plan` and
 `--apply-only` execute no native startup or model loading.
 
 Unified routes use the exact model endpoint map so Qwen3.6 and Qwen3.8

@@ -4,6 +4,28 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.31] - 2026-11-29
+
+### Changed
+
+- Open a new interactive direct Splash Claude Code session while backend acquisition
+  continues in the background. A per-session loopback wait gate forwards
+  requests only after the existing process, source, model and native API
+  readiness checks pass; native request bodies and response streams retain
+  their format, with no request replay.
+- Allow a 250 ms grace period for a ready backend to provide its actual
+  context. Cold launches provisionally declare the existing model ceiling;
+  a smaller eventual native capacity returns an explicit 503 with a
+  `SPLASH_WAIT_FOR_READY=1` recovery command to synchronously obtain actual
+  context instead of silently truncating requests. Keep official Splash
+  inference defaults and the existing acquire/release ownership contract.
+- Stop only the exiting session's gate and release its lease. The existing
+  last-lease cleanup still controls native backend shutdown; already running
+  Claude sessions are unchanged.
+- Preserve synchronous readiness, actual context and the direct native URL
+  for `-p` / `--print` scripts. Help, version, plan and apply-only operations
+  retain their no-backend-start behavior.
+
 ## [0.7.30] - 2026-11-29
 
 ### Added

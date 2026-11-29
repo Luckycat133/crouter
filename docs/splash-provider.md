@@ -46,9 +46,12 @@ crouter splash --model qwen3.6 --plan
 crouter splash --model inkling --apply-only
 ```
 
-A normal direct launch performs startup and readiness checks before launching
-Claude Code. Catalog visibility and a saved plan are not evidence that a
-backend is running or that inference has succeeded.
+An interactive direct launch can open Claude Code before loading finishes;
+its session gate checks full native readiness before forwarding any request.
+`-p` / `--print` launches wait synchronously for readiness before starting
+Claude Code. Help, version, `--plan` and `--apply-only` do not start a backend.
+Catalog visibility and a saved plan are not evidence that a backend is
+running or that inference has succeeded.
 
 ## Local installation and model sources
 
@@ -137,22 +140,55 @@ reasoning effort, precision, cache quotas or concurrency. Splash retains its
 own automatic planning and native defaults. Supplying an explicit local
 matching draft is a source binding, not a change to drafting policy.
 
-After Splash reports ready, crouter reads `maximum_context_tokens` from
-`/status` and uses the smaller of that automatic capacity and the declared
-native ceiling for the direct Claude client:
+Interactive direct launches open Claude Code while backend acquisition runs
+in the background. Each interactive session uses its own HTTP loopback wait
+gate on an ephemeral port; the model's fixed native backend port is unchanged. The gate holds
+requests until the lifecycle helper has verified the managed process,
+source, instance, engine/public model IDs and native readiness. Once ready,
+it forwards the native request body and response stream unchanged; it does
+not translate messages, change inference settings or replay requests.
+
+A 250 ms startup grace period lets an already ready backend return its
+`maximum_context_tokens`. The direct client then uses the smaller of that
+automatic capacity and the declared native ceiling:
 
 - Official Inkling and Inkling Unbound: up to **1,010,000 tokens** in Splash.
 - Qwen3.6 and both Qwen3.8 variants: up to **262,144 tokens**.
 
-These ceilings are planning metadata, not forced server allocations. The
-value may be lower if Splash's automatic plan reports less. The runtime
-client limit is a validated positive integer and cannot expand the sealed
-plan. It does not change saved model state or add an inference context flag.
-The same actual runtime window also sets the default
+If acquisition is still pending after that grace period, Claude starts with
+the declared ceiling provisionally. The private gate `frontend.json` marks
+this launch declaration with `context_pending: true`; it is not evidence
+that Splash has allocated that capacity. These ceilings are client planning
+metadata, not forced server allocations. If the verified native capacity is
+smaller than the client window already declared, the gate returns a clear
+HTTP 503 with the selected model's recovery command. Exit the session and
+use `SPLASH_WAIT_FOR_READY=1` on the next launch to wait synchronously for
+actual context, for example:
+
+```sh
+SPLASH_WAIT_FOR_READY=1 crouter splash --model inkling
+```
+
+Use the model ID from the error's command. Re-entering without that override
+could repeat the provisional-capacity mismatch after last-lease cleanup
+stops a cold backend. The override does not cache context, keep a backend
+alive, or change model inference parameters. The gate does not silently
+truncate input or enlarge Splash's automatic capacity. Existing
+Claude processes cannot have their launch-time window changed in place.
+
+A runtime window obtained before client launch is a validated positive
+integer and cannot expand the sealed plan. It also sets the default
 `CLAUDE_CODE_AUTO_COMPACT_WINDOW`. An explicitly configured smaller
-`AUTO_COMPACT_TOKENS` remains in force. If an explicit compaction window
-exceeds the running server's automatic window, launch is rejected and the
-session's lease is cleaned up rather than starting an incompatible client.
+`AUTO_COMPACT_TOKENS` remains in force; a value exceeding the known native
+window rejects launch and cleans up the session's lease. A cold launch's
+provisional context and compaction settings remain subject to the gate's
+capacity check before requests are forwarded. None of these client limits
+changes saved model state or adds an inference context flag.
+`-p` / `--print` scripts retain the synchronous path: wait for verified
+readiness, declare the actual bounded context, and use the native backend URL
+directly. They do not use the early interactive gate or provisional context.
+`SPLASH_WAIT_FOR_READY=1` selects this same synchronous path for an
+interactive launch.
 Claude's own output settings remain separate from a model output capability;
 this provider declares no additional output cap.
 
@@ -166,14 +202,19 @@ user's permission mode or global Claude configuration.
 
 Each model variant uses its own native listener. The Node helper
 [`lib/splash-runtime.js`](../lib/splash-runtime.js) manages processes and
-session leases only; it is not an inference proxy.
+session leases. A separate per-session loopback gate waits for acquisition
+and forwards the native HTTP transport. The existing acquire/release helper
+and its backend ownership checks remain the authority for readiness and
+cleanup.
 
 For a managed server, startup checks the recorded process identity, native
 `/status` engine model/instance/real target path, and `/v1/models` served and
 engine IDs. Sessions using
 the same source configuration share that server through separate leases.
-Normal session cleanup releases its own lease; when cleanup releases the
-last live lease, it stops only the verified managed process.
+Normal session cleanup stops its own wait gate and releases its own lease;
+when cleanup releases the last live lease, the existing helper stops only
+the verified managed process. It does not stop another session's gate or
+modify an already running Claude session.
 
 An unmanaged occupied port is rejected, even if it appears to serve the same
 model. A listener with a changed model, source or process identity is not
@@ -277,6 +318,9 @@ upgrading the usage service's parser or pricing catalog.
 The provider contract and lifecycle checks are separate from real model
 inference and Claude Code acceptance. Offline fixtures use fake Splash
 processes and temporary state; they do not establish model quality, live
-tool use or performance. Consult the actual test run and live acceptance
+tool use or performance. The early-launch gate is a startup ordering and
+transport contract; its documented grace period is not a measured model-load
+or interactive UI speedup. Mock checks and real model/UI timing must be
+reported separately. Consult the actual test run and live acceptance
 record for the installed revision rather than treating this configuration
 guide as a test result.
