@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.8.3-blue)
+![Version](https://img.shields.io/badge/version-0.8.4-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.8.2. Release history and in-progress changes are recorded in
+`VERSION` is 0.8.4. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -70,6 +70,18 @@ Requirements:
 
 `config.sh` is optional and gitignored. Copy `config.example.sh` when local
 overrides are needed.
+
+To disable a provider locally, add its exact name to the space-separated list in
+`config.sh`:
+
+```sh
+CROUTER_DISABLED_PROVIDERS='ollama'
+```
+
+Disabled providers are hidden from lists and catalogs and cannot start new
+sessions. `models --local-json` skips their network discovery and reports an
+authoritative empty catalog for them. Model files, tuned parameters and existing
+sessions are preserved. Remove a name from the list to enable it again.
 
 ## Move to another computer
 

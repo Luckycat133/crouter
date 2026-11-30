@@ -8,6 +8,11 @@
 # This file is sourced by bin/crouter after ROOT_DIR is set, so you
 # may reference $ROOT_DIR and $HOME.
 
+# Disable providers locally by exact name, separated by spaces. Default: empty.
+# Hides list/catalog entries and rejects new sessions; preserves model files,
+# tuned parameters and existing sessions. Remove a name to enable it again.
+#CROUTER_DISABLED_PROVIDERS='ollama'
+
 # Path to the Claude Code binary. Default: `command -v claude`.
 #CLAUDE_BIN="$HOME/.local/bin/claude"
 

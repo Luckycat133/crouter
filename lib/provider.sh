@@ -36,10 +36,17 @@ _load_provider_registry() {
     esac
   done < "$_lpr_file"
 }
+provider_disabled() {
+  case " ${CROUTER_DISABLED_PROVIDERS:-} " in
+    *" $1 "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 provider_names() {
   for f in "$PROVIDERS_DIR"/*.sh; do
     [ -f "$f" ] || continue
-    f=${f##*/}; printf '%s\n' "${f%.sh}"
+    f=${f##*/}; provider_disabled "${f%.sh}" && continue
+    printf '%s\n' "${f%.sh}"
   done
 }
 load_provider() {
@@ -47,6 +54,7 @@ load_provider() {
   case $_name in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) die "invalid provider name" ;; esac
   _file=$(provider_file "$_name")
   [ -f "$_file" ] || die "unknown provider '$_name' (try: crouter list)"
+  provider_disabled "$_name" && die "provider '$_name' is disabled in CROUTER_DISABLED_PROVIDERS"
   PROVIDER_NAME= PROVIDER_DESC= BASE_URL= MODEL=
   MODEL_OPUS= MODEL_SONNET= MODEL_HAIKU= MODEL_SUBAGENT= MODEL_ALIASES=
   CONTEXT_TOKENS= MAX_OUTPUT_TOKENS= CLIENT_OUTPUT_TOKENS= AUTO_COMPACT_TOKENS= MODEL_CONTEXT_OVERRIDES= MODEL_SELF_ROUTE_MODELS= MODEL_ENDPOINT_OVERRIDES= RUNTIME_CONTEXT_TOKENS=

@@ -4,6 +4,18 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-11-30
+
+### Added
+
+- Add `CROUTER_DISABLED_PROVIDERS`, a space-separated list matched against exact
+  provider names, to hide disabled providers from lists and catalogs and reject
+  new provider sessions while preserving existing sessions, model files and
+  tuned parameters.
+- Skip disabled providers' network discovery in `models --local-json` and
+  report their catalogs as authoritatively empty so consumers can remove stale
+  model entries.
+
 ## [0.8.3] - 2026-11-29
 
 ### Fixed

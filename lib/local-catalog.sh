@@ -4,6 +4,10 @@ local_catalog_export() (
   [ -n "$NODE_BIN" ] || die 'Local model catalog requires Node.js'
   set -f
   for _lc_provider in splash llama-cpp mlx-vlm bonsai ollama songe; do
+    if provider_disabled "$_lc_provider"; then
+      LC_PROVIDER=$_lc_provider LC_DISABLED=1 "$NODE_BIN" "$LIB_DIR/local-catalog.js" declaration || exit 1
+      continue
+    fi
     (
       load_provider "$_lc_provider"
       LC_PROVIDER=$PROVIDER_NAME LC_DEFAULT=$MODEL \
