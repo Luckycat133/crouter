@@ -4,6 +4,17 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.14] - 2026-12-02
+
+### Fixed
+
+- Direct keypool requests now stop upstream work when the client disconnects.
+  Interrupted forwarded responses close without replaying; concurrent requests
+  remain independent. Both proxies use the same lifecycle and stream handling.
+- Keypool auth/quota errors no longer accumulate response bodies in memory.
+  Intermediate errors drain before rotation; the final status, headers and body
+  stream directly to the client. Interrupted discarded errors rotate once.
+
 ## [0.7.13] - 2026-11-29
 
 ### Fixed

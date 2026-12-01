@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.7.13-blue)
+![Version](https://img.shields.io/badge/version-0.7.14-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.7.13; release history and in-progress changes are recorded in
+`VERSION` is 0.7.14; release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
@@ -555,8 +555,9 @@ Its `/v1/messages` route requires a random
 per-session local token. Native Bedrock/Vertex/Foundry routes are excluded because their
 SDK signers live inside Claude Code.
 
-Disconnecting or cancelling a request closes the gateway's upstream request
-and response, and cancels any pending retry wait. After forwarding response
+Disconnecting or cancelling a request closes either proxy's upstream request
+and response, and cancels any pending gateway retry wait. The direct keypool
+proxy streams the final auth/quota error without buffering its body. After forwarding response
 headers, an upstream interruption closes the client response without replaying
 the request on another candidate. This also forwards cancellation to local
 proxies such as Antigravity when they support cancelling their own upstream.

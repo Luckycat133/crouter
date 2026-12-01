@@ -47,7 +47,7 @@ layer without an HTTP response, a local 502 remains appropriate; earlier
 discarded errors are not replayed. Existing gateway processes must be recreated
 to load updated code.
 
-The unified gateway forwards client cancellation to its upstream HTTP request and response and stops pending retry waits. A normal completed request body is not a cancellation. Once response headers are forwarded, an upstream body error or premature close terminates the client response without changing candidates or replaying the request. Cancellation is scoped to one request and preserves other concurrent requests.
+Both proxies share request lifetime and final-response handling in `lib/proxy-common.js`. Each forwards client cancellation to its upstream HTTP request and response and the gateway stops pending retry waits. The direct keypool proxy drains intermediate auth/quota errors without buffering, rotates after completion or interruption, and streams the final error unchanged. A normal completed request body is not a cancellation. Once response headers are forwarded, an upstream body error or premature close terminates the client response without changing candidates or replaying the request. Cancellation is scoped to one request and preserves other concurrent requests.
 
 ## Model context metadata
 
