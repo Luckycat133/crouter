@@ -4,6 +4,10 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.15] - 2026-12-02
+
+- Validate authenticated gateway request shapes before model routing. Null, arrays, scalars and non-string models return HTTP 400 without crashing the shared process.
+
 ## [0.7.14] - 2026-12-02
 
 ### Fixed

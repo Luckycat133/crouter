@@ -230,6 +230,12 @@ function handleMessage(clientReq, clientRes) {
       clientRes.end(JSON.stringify({ error: { type: 'invalid_request', message: 'body is not JSON' } }));
       return;
     }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+        (parsed.model !== undefined && typeof parsed.model !== 'string')) {
+      clientRes.writeHead(400, { 'content-type': 'application/json' });
+      clientRes.end(JSON.stringify({ error: { type: 'invalid_request', message: 'body must be an object with a string model' } }));
+      return;
+    }
     const model = parsed.model || '';
     const slash = model.indexOf('/');
     if (slash < 0) {
