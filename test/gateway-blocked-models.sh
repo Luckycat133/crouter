@@ -33,6 +33,7 @@ try {
     . "$ROOT_DIR/lib/provider.sh"
     . "$ROOT_DIR/lib/catalog.sh"
     load_provider ollama
+    MODEL_BLOCKED_IDS='qwen3.6-hauhau:35b-a3b-mlx qwen3.6-hauhau:35b-a3b-mlx:latest'
     CR_PREFIX=ollama CR_AUTH_MODE=none CR_API_URL=$2 CR_MODELS="qwen $MODEL_BLOCKED_IDS" \
       catalog_exec "$3" "$ROOT_DIR/lib/route-build.js" candidates
   `, 'fixture', process.env.ROOT_DIR, candidates[0].url, process.execPath], {

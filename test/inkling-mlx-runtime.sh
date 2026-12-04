@@ -149,7 +149,12 @@ for old_flag in 0 1; do
     node - "$TMP_DIR/legacy-output" "$fixture_model" <<'NODE'
 const assert=require('node:assert/strict');const p=JSON.parse(require('node:fs').readFileSync(process.argv[2],'utf8'));
 assert.equal(p.model,process.argv[3]);assert.equal(p.source.provider,'ollama');
-assert.equal(p.source.origin,'http://127.0.0.1:11435');assert.equal(p.effort,null);assert.equal(p.contextTokens,null);
+assert.equal(p.source.origin,'http://127.0.0.1:11435');
+if (process.argv[3] === 'inkling-2-mini') {
+  assert.equal(p.effort,null);assert.equal(p.contextTokens,null);
+} else {
+  assert.equal(p.effort,'max');assert.equal(p.contextTokens,1048576);
+}
 NODE
   done
   invoke ollama --model inkling-2-mini:latest --apply-only > "$TMP_DIR/legacy-output"
@@ -160,10 +165,10 @@ if run --model another-model --plan > "$TMP_DIR/unknown-output" 2> "$TMP_DIR/unk
   ROOT_DIR=$REPO PROVIDERS_DIR=$REPO/providers STATE_DIR=$TMP_DIR/empty-state
   die() { printf '%s\n' "$*" >&2; exit 1; }
   . "$REPO/lib/provider.sh"
-  load_provider ollama
-  [ -n "$MODEL_BLOCKED_MESSAGE" ] || exit 1
-  load_provider mlx-vlm
-  [ -z "$MODEL_BLOCKED_MESSAGE$MODEL_BLOCKED_IDS" ] || exit 1
+  for clean_provider in ollama mlx-vlm; do
+    load_provider "$clean_provider"
+    [ -z "$MODEL_BLOCKED_MESSAGE$MODEL_BLOCKED_IDS" ] || exit 1
+  done
 ) || fail 'blocked-model policy leaked between providers'
 [ ! -e "$TMP_DIR/network" ] || fail 'preview/save contacted a service'
 [ ! -e "$TMP_DIR/adapter-pid" ] || fail 'preview/save started an adapter'

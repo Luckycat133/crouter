@@ -26,8 +26,7 @@ fs.writeFileSync(profiles,JSON.stringify({schema:1,models:[
   {provider:'splash',id:'my-org/new-model',source:'${UNMOUNTED_TEST_DISK}/private/model',contextTokens:123456,maxOutputTokens:8192,effort:'high'},
   {provider:'splash',id:'inkling',source:'/absent/overrides-alias'},
   {provider:'splash',id:'inkling-2-mini',source:'/absent/overrides-preset'},
-  {provider:'mlx-vlm',id:'new-unknown',source:'/absent/unknown'},
-  {provider:'bonsai',id:'ternary-bonsai-2-27b',backend:'mlx-vlm',source:'/absent/replaces-blocked-preset'}
+  {provider:'mlx-vlm',id:'new-unknown',source:'/absent/unknown'}
 ]}));
 const env={HOME:home,XDG_CONFIG_HOME:path.join(home,'.config'),XDG_STATE_HOME:path.join(home,'.local/state'),
   PATH:fakebin+path.delimiter+process.env.PATH,NODE_BIN:process.execPath,TEST_FORBIDDEN:marker,CROUTER_LOCAL_MODELS_FILE:profiles};
@@ -59,7 +58,7 @@ let server,songeServer;const sockets=new Set();
       res.setHeader('Content-Type','application/json');
       if(req.url==='/api/tags'&&req.method==='GET') res.end(JSON.stringify({models:[
         {name:'custom/local:small'}, {name:'custom/unknown:latest'},
-        {name:'inkling-2-mini-unbound-v3:latest'}, {name:'qwen3.6-hauhau:35b-a3b-mlx'}]}));
+        {name:'inkling-2-mini-unbound-v3:latest'}, {name:'qwen4-uncensored:35b-a3b-mlx:latest'}]}));
       else if(req.url==='/api/show'&&req.method==='POST') {
         const model=JSON.parse(body).model;
         res.end(JSON.stringify(model==='custom/local:small'?{parameters:'num_ctx 32768\n',capabilities:['completion','vision'],model_info:{'x.context_length':999999}}:
@@ -83,7 +82,6 @@ let server,songeServer;const sockets=new Set();
   assert.equal(rows.get('songe/another/model').context_length,undefined);
   for(const call of songeCalls)assert.deepEqual(call,{url:'/v1/models',method:'GET',authorization:undefined});
   for(const id of ['inkling-2-mini','hauhau/qwen3.6-35b-a3b','splash/qwen3.8-27b','splash-huihui/qwen3.8-27b','inkling-2-mini-unbound-v3']) assert.ok(rows.has('splash/'+id),id);
-  assert.ok(rows.has('bonsai/ternary-bonsai-2-27b'),'explicit registry IDs precede legacy blocked IDs');
   assert.equal(rows.get('splash/my-org/new-model').context_length,123456);
   assert.equal(rows.get('splash/my-org/new-model').max_output_tokens,8192);
   assert.equal(rows.get('splash/my-org/new-model').effort,'high');
@@ -93,10 +91,10 @@ let server,songeServer;const sockets=new Set();
   assert.equal(rows.get('ollama/custom/local:small').context_length,32768);
   assert.deepEqual(rows.get('ollama/custom/local:small').input_modalities,['text','image']);
   assert.ok(rows.has('ollama/inkling-2-mini-unbound-v3'));assert.ok(!rows.has('ollama/inkling-2-mini-unbound-v3:latest'));
-  assert.ok(!rows.has('ollama/qwen3.6-hauhau:35b-a3b-mlx'));
+  assert.ok(rows.has('ollama/qwen4-uncensored:35b-a3b-mlx'));assert.ok(!rows.has('ollama/qwen4-uncensored:35b-a3b-mlx:latest'));
   assert.equal(rows.get('splash/splash/qwen3.8-27b').context_length,262144);
   assert.equal(rows.get('llama-cpp/inkling-2-mini-unbound-v3').context_length,524288);
-  assert.equal(rows.get('ollama/qwen3.8:27b-dflash').max_output_tokens,undefined,'client fallback is not a model capability');
+  assert.equal(rows.get('ollama/qwen4-uncensored:35b-a3b-mlx').max_output_tokens,undefined,'client fallback is not a model capability');
   for(const call of calls) {assert.ok(['/api/tags','/api/show'].includes(call.url));assert.equal(call.authorization,undefined);}
   for(const secret of ['/absent','private/model','UNMOUNTED_TEST_DISK','AUTH_REFERENCE','credential']) assert.ok(!result.stdout.includes(secret));
   const beforeDisabled=calls.length;

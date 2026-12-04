@@ -163,20 +163,20 @@ let checks=0;const ok=label=>{checks++;console.log('ok splash '+label);};
 
  const beforePlans=fs.readFileSync(nativeLog,'utf8');
  for(const [aliases,id,expectedPort,expectedCap] of [
-  [['inkling','inkling-2-mini','local/inkling2-mini-nvfp4'],'inkling-2-mini',p1,1010000],
-  [['inkling-unbound','inkling-unbound-v3','local/inkling-unbound-gguf','inkling-2-mini-unbound-v3'],'inkling-2-mini-unbound-v3',p5,1010000],
-  [['qwen3.6','qwen3.6-hauhau','local/qwen36-vision','hauhau/qwen3.6-35b-a3b'],'hauhau/qwen3.6-35b-a3b',p2,262144],
-  [['qwen3.8','qwen3.8-original','local/qwen38-eigenlabs-4bit'],'splash/qwen3.8-27b',p3,262144],
-  [['qwen3.8-huihui','qwen3.8-abliterated','local/Qwen3.8-27B-Huihui-4bit'],'splash-huihui/qwen3.8-27b',p4,262144],
+  [['inkling','inkling-2-mini'],'inkling-2-mini',p1,1010000],
+  [['inkling-unbound','inkling-unbound-v3','inkling-2-mini-unbound-v3'],'inkling-2-mini-unbound-v3',p5,1010000],
+  [['qwen3.6','qwen3.6-hauhau','hauhau/qwen3.6-35b-a3b'],'hauhau/qwen3.6-35b-a3b',p2,262144],
+  [['qwen3.8','qwen3.8-original'],'splash/qwen3.8-27b',p3,262144],
+  [['qwen3.8-huihui','qwen3.8-abliterated'],'splash-huihui/qwen3.8-27b',p4,262144],
  ])for(const alias of aliases){
   const r=await run(shell,[path.join(fixture,'bin/crouter'),'splash','--plan','--model',alias],env);assert.equal(r.code,0,r.err);const plan=JSON.parse(r.out);assert.equal(plan.model,id);assert.equal(plan.contextTokens,expectedCap);assert.equal(plan.source.origin,'http://127.0.0.1:'+expectedPort);assert.equal(plan.maxOutputTokens,null);assert.equal(plan.effort,null);for(const tier of ['opus','sonnet','haiku','subagent'])assert.equal(plan.tiers[tier],id);
  }
- assert.equal(fs.readFileSync(nativeLog,'utf8'),beforePlans);ok('readable model names and legacy aliases keep exact identities and side-effect-free plans');
- for(const [legacyId,canonicalId,cap,expectedPort] of [['local/inkling2-mini-nvfp4','inkling-2-mini',1010000,p1],['local/qwen36-vision','hauhau/qwen3.6-35b-a3b',262144,p2]]){
-  const saved=await run(process.execPath,[path.join(fixture,'lib/model-state.js'),'write','splash',legacyId,String(cap),''],env);assert.equal(saved.code,0,saved.err);
+ assert.equal(fs.readFileSync(nativeLog,'utf8'),beforePlans);ok('readable model names and aliases keep exact identities and side-effect-free plans');
+ for(const [aliasId,canonicalId,cap,expectedPort] of [['inkling','inkling-2-mini',1010000,p1],['qwen3.6','hauhau/qwen3.6-35b-a3b',262144,p2]]){
+  const saved=await run(process.execPath,[path.join(fixture,'lib/model-state.js'),'write','splash',aliasId,String(cap),''],env);assert.equal(saved.code,0,saved.err);
   const planned=await run(shell,[path.join(fixture,'bin/crouter'),'splash','--plan'],env);assert.equal(planned.code,0,planned.err);const plan=JSON.parse(planned.out);assert.equal(plan.model,canonicalId);assert.equal(plan.contextTokens,cap);assert.equal(plan.source.origin,'http://127.0.0.1:'+expectedPort);for(const tier of ['opus','sonnet','haiku','subagent'])assert.equal(plan.tiers[tier],canonicalId);
  }
- assert.equal(fs.readFileSync(nativeLog,'utf8'),beforePlans);ok('remembered legacy IDs migrate to readable names without loading models or losing context');
+ assert.equal(fs.readFileSync(nativeLog,'utf8'),beforePlans);ok('remembered aliases resolve to canonical names without loading models or losing context');
 
  for(const override of [{SPLASH_QWEN38_PORT:String(p1)},{SPLASH_QWEN38_HUIHUI_PORT:String(p3)},{SPLASH_QWEN38_PORT:'0'+p1},{SPLASH_QWEN38_PORT:'65536'},{SPLASH_QWEN38_HUIHUI_PORT:'not-a-port'},{SPLASH_INKLING_UNBOUND_PORT:String(p1)},{SPLASH_INKLING_UNBOUND_PORT:'0'+p5},{SPLASH_INKLING_UNBOUND_PORT:'65536'},{SPLASH_QWEN38_PORT:String(p5)}]){
   const r=await run(shell,[path.join(fixture,'bin/crouter'),'splash','--plan','--model','qwen3.8'],{...env,...override});assert.notEqual(r.code,0,JSON.stringify(override));assert.match(r.err,/Splash .*ports/);

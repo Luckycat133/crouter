@@ -171,167 +171,66 @@ cp "$ROOT_DIR/providers/ollama.sh" "$REPO/providers/"
 mkdir "$TMP_DIR/bin"
 cat > "$TMP_DIR/bin/curl" <<'CURL'
 #!/bin/sh
-for url do :; done
+url=
+for _arg do
+  case $_arg in http://*) url=$_arg ;; esac
+done
 printf 'curl:%s\n' "$url" >> "$SPY"
 case $url in
-  http://mlx.fixture.invalid:8080/v1/models) printf '{}\n' ;;
-  http://127.0.0.1:11436/health) printf '{"service":"crouter-mlx-anthropic-adapter","upstream":"mlx.fixture.invalid:8080"}\n' ;;
   http://127.0.0.1:11434) printf 'Ollama running\n' ;;
-  http://127.0.0.1:11435/health) printf '{"service":"crouter-ollama-heartbeat","effort_cap":"%s","dflash_effort_rewrite":"qwen38-dflash-named-effort-v2"}\n' "${CROUTER_TEST_EFFORT_CAP:-xhigh}" ;;
+  http://127.0.0.1:11434/api/show) printf '{"template":"{{ .Prompt }}","renderer":"qwen4"}' ;;
+  http://127.0.0.1:11435/health) printf '{"service":"crouter-ollama-heartbeat","effort_cap":"","system_order_models":"qwen4-uncensored:35b-a3b-mlx"}' ;;
   *) exit 99 ;;
 esac
 CURL
 chmod +x "$TMP_DIR/bin/curl"
-export PATH="$TMP_DIR/bin:$PATH" MLX_UPSTREAM_HOST=mlx.fixture.invalid MLX_UPSTREAM_PORT=08080
-run ollama --model qwen3.8-27b --plan > "$TMP_DIR/mlx.json"
-run ollama --model qwen3.8-27b --apply-only > "$TMP_DIR/saved"
-run ollama --plan > "$TMP_DIR/remembered-mlx.json"
-cmp "$TMP_DIR/mlx.json" "$TMP_DIR/remembered-mlx.json"
+export PATH="$TMP_DIR/bin:$PATH"
+run ollama --model qwen4-uncensored --plan > "$TMP_DIR/q4.json"
+run ollama --model qwen4-uncensored --apply-only > "$TMP_DIR/saved"
+run ollama --plan > "$TMP_DIR/remembered-q4.json"
+cmp "$TMP_DIR/q4.json" "$TMP_DIR/remembered-q4.json"
 [ ! -e "$SPY" ] || fail 'local preview or save started a resource'
-"$NODE_BIN" - "$TMP_DIR/mlx.json" <<'NODE'
+"$NODE_BIN" - "$TMP_DIR/q4.json" <<'NODE'
 const assert = require('node:assert/strict');
 const plan = require(process.argv[2]);
 assert.equal(plan.schemaVersion, 1);
-assert.equal(plan.model, 'qwen3.8-27b');
-assert.equal(plan.source.origin, 'http://127.0.0.1:11436');
-assert.equal(plan.contextTokens, 262144);
-assert.equal(plan.maxOutputTokens, null);
-assert.equal(plan.effort, 'max');
-assert.deepEqual(plan.services, ['mlx-anthropic-adapter']);
-assert.deepEqual(plan.assets.plugins, ['qwen-local-multimodal']);
-assert.deepEqual(Object.values(plan.tiers), Array(4).fill('qwen3.8-27b'));
-NODE
-run ollama > "$TMP_DIR/mlx.out"
-grep -Fxq 'base=http://127.0.0.1:11436' "$TMP_DIR/mlx.out" || fail 'planned endpoint did not reach Claude'
-grep -Fxq 'context=262144' "$TMP_DIR/mlx.out" || fail 'planned context did not reach Claude'
-grep -A 1 -Fx 'arg=--effort' "$TMP_DIR/mlx.out" | grep -Fxq 'arg=max' || fail 'planned effort did not reach Claude'
-grep -Fxq 'curl:http://mlx.fixture.invalid:8080/v1/models' "$SPY" || fail 'MLX hook did not use planned upstream'
-! grep -Fq ':11435' "$SPY" || fail 'MLX launch used the old relay'
-rm "$SPY"
-run ollama --model qwen3.8:27b-dflash > "$TMP_DIR/ollama.out"
-grep -Fxq 'model=qwen3.8:27b-dflash' "$TMP_DIR/ollama.out" || fail 'DFlash ID changed without local opt-in'
-grep -Fxq 'base=http://127.0.0.1:11435' "$TMP_DIR/ollama.out" || fail 'DFlash endpoint did not reach Claude'
-grep -A 1 -Fx 'arg=--effort' "$TMP_DIR/ollama.out" | grep -Fxq 'arg=xhigh' || fail 'DFlash effort did not reach Claude'
-! grep -Fq ':11436' "$SPY" || fail 'DFlash launch used the old adapter'
-rm "$SPY"
-if (MLX_UPSTREAM_PORT=invalid run ollama --model qwen3.8-27b --apply-only) >"$TMP_DIR/bad.out" 2>&1; then
-  fail 'invalid local adapter configuration was saved'
-fi
-[ ! -e "$SPY" ] || fail 'invalid local plan reached an external boundary'
-[ "$(cat "$selection_dir/last-model-ollama")" = qwen3.8:27b-dflash ] || fail 'failed apply-only changed the saved local plan'
-
-run ollama --model qwen3.8-abliterated:27b-dflash --plan > "$TMP_DIR/abliterated-default.json"
-"$NODE_BIN" - "$TMP_DIR/abliterated-default.json" <<'NODE'
-const assert = require('node:assert/strict');
-const plan = require(process.argv[2]);
-assert.equal(plan.model, 'qwen3.8-abliterated:27b-dflash');
-assert.equal(plan.contextTokens, 262144);
-assert.equal(plan.effort, 'medium');
+assert.equal(plan.model, 'qwen4-uncensored:35b-a3b-mlx');
 assert.equal(plan.source.origin, 'http://127.0.0.1:11435');
+assert.equal(plan.contextTokens, 1048576);
+assert.equal(plan.maxOutputTokens, null);
+assert.equal(plan.effort, 'xhigh');
+assert.deepEqual(plan.services, ['ollama-heartbeat']);
+assert.deepEqual(plan.assets.plugins, []);
+assert.deepEqual(Object.values(plan.tiers), Array(4).fill('qwen4-uncensored:35b-a3b-mlx'));
 NODE
-[ ! -e "$SPY" ] || fail 'default abliterated preview started a resource'
-# Local installation opts in after its native copies exist. Other installs
-# retain the original IDs, including old saved selections.
-printf 'OLLAMA_QWEN38_PRICING_ALIASES=1\n' > "$REPO/config.sh"
+run ollama > "$TMP_DIR/q4.out"
+grep -Fxq 'model=qwen4-uncensored:35b-a3b-mlx' "$TMP_DIR/q4.out" || fail 'planned model did not reach Claude'
+grep -Fxq 'base=http://127.0.0.1:11435' "$TMP_DIR/q4.out" || fail 'planned endpoint did not reach Claude'
+grep -Fxq 'context=1048576' "$TMP_DIR/q4.out" || fail 'planned context did not reach Claude'
+grep -A 1 -Fx 'arg=--effort' "$TMP_DIR/q4.out" | grep -Fxq 'arg=xhigh' || fail 'planned effort did not reach Claude'
+rm "$SPY"
 
-run ollama --plan > "$TMP_DIR/dflash-saved.json"
-run ollama --model dflash/qwen3.8-27b --plan > "$TMP_DIR/dflash-canonical.json"
-"$NODE_BIN" - "$TMP_DIR/dflash-saved.json" "$TMP_DIR/dflash-canonical.json" <<'NODE'
+for alias_pair in qwen4=qwen4:35b-a3b-mlx inkling-unbound=inkling-2-mini-unbound-v3; do
+  req_id=${alias_pair%=*}
+  canon_id=${alias_pair#*=}
+  run ollama --model "$canon_id:latest" --plan > "$TMP_DIR/tagged.json"
+  run ollama --model "$req_id" --apply-only > "$TMP_DIR/applied"
+  run ollama --plan > "$TMP_DIR/saved.json"
+  "$NODE_BIN" - "$TMP_DIR/tagged.json" "$TMP_DIR/saved.json" "$canon_id" <<'NODE'
 const assert = require('node:assert/strict');
-for (const file of process.argv.slice(2)) {
-  const plan = require(file);
-  assert.equal(plan.model, 'dflash/qwen3.8-27b');
-  assert.equal(plan.contextTokens, 262144);
-  assert.equal(plan.effort, 'xhigh');
-  assert.equal(plan.source.origin, 'http://127.0.0.1:11435');
-  assert.deepEqual(plan.services, ['ollama-heartbeat']);
-  assert.deepEqual(Object.values(plan.tiers), Array(4).fill(plan.model));
-}
-NODE
-[ ! -e "$SPY" ] || fail 'DFlash preview started a resource'
-
-# The full Hauhau window must be visible through the real CLI without
-# contacting Ollama, starting the relay, or invoking Claude.
-run ollama --model qwen3.6-hauhau:35b-a3b-q4_k_p --plan > "$TMP_DIR/hauhau.json"
-run ollama --model qwen3.6-hauhau:35b-a3b-q4_k_p --apply-only > "$TMP_DIR/saved"
-run ollama --plan > "$TMP_DIR/remembered-hauhau.json"
-"$NODE_BIN" - "$TMP_DIR/hauhau.json" "$TMP_DIR/remembered-hauhau.json" <<'NODE'
-const assert = require('node:assert/strict');
-for (const file of process.argv.slice(2)) {
-  const plan = require(file);
-  assert.equal(plan.model, 'qwen3.6-hauhau:35b-a3b-q4_k_p');
-  assert.equal(plan.contextTokens, 262144);
-  assert.equal(plan.source.origin, 'http://127.0.0.1:11435');
-  assert.deepEqual(plan.services, ['ollama-heartbeat']);
-  assert.deepEqual(Object.values(plan.tiers), Array(4).fill(plan.model));
-}
-NODE
-[ ! -e "$SPY" ] || fail 'Hauhau preview or save started a resource'
-
-# The installed namespaced copy preserves the abliterated variant while its
-# standard basename is recognizable by usage pricing. Old CLI/saved IDs must
-# resolve to the copy, never the unrelated exact-name MLX route.
-abliterated_legacy=qwen3.8-abliterated:27b-dflash
-abliterated_canonical=abliterated-dflash/qwen3.8-27b
-"$NODE_BIN" "$REPO/lib/model-state.js" write ollama "$abliterated_legacy" 262144 ''
-run ollama --plan > "$TMP_DIR/abliterated-saved.json"
-run ollama --model "$abliterated_legacy" --plan > "$TMP_DIR/abliterated-old.json"
-run ollama --model "$abliterated_canonical" --plan > "$TMP_DIR/abliterated-new.json"
-"$NODE_BIN" - "$TMP_DIR/abliterated-saved.json" "$TMP_DIR/abliterated-old.json" "$TMP_DIR/abliterated-new.json" <<'NODE'
-const assert = require('node:assert/strict');
-const expected = 'abliterated-dflash/qwen3.8-27b';
-for (const file of process.argv.slice(2)) {
+const [taggedFile, savedFile, expected] = process.argv.slice(2);
+for (const file of [taggedFile, savedFile]) {
   const plan = require(file);
   assert.equal(plan.model, expected);
-  assert.equal(plan.contextTokens, 262144);
-  assert.equal(plan.maxOutputTokens, null);
-  assert.equal(plan.effort, 'medium');
+  assert.equal(plan.contextTokens, 1048576);
   assert.equal(plan.source.origin, 'http://127.0.0.1:11435');
   assert.deepEqual(plan.services, ['ollama-heartbeat']);
-  assert.deepEqual(plan.assets.plugins, []);
   assert.deepEqual(Object.values(plan.tiers), Array(4).fill(expected));
 }
 NODE
-run ollama --model "$abliterated_legacy" --apply-only > "$TMP_DIR/abliterated-applied"
-[ "$(cat "$selection_dir/last-model-ollama")" = "$abliterated_canonical" ] || fail 'legacy abliterated ID was not saved canonically'
-[ ! -e "$SPY" ] || fail 'abliterated preview or save started a resource'
-(export CROUTER_TEST_EFFORT_CAP=medium; run ollama --model "$abliterated_legacy") > "$TMP_DIR/abliterated.out"
-grep -Fxq "model=$abliterated_canonical" "$TMP_DIR/abliterated.out" || fail 'abliterated alias was not sent to Claude'
-grep -Fxq 'base=http://127.0.0.1:11435' "$TMP_DIR/abliterated.out" || fail 'abliterated copy used the wrong endpoint'
-grep -Fxq 'context=262144' "$TMP_DIR/abliterated.out" || fail 'abliterated copy lost its context'
-grep -Fxq "tiers=$abliterated_canonical,$abliterated_canonical,$abliterated_canonical,$abliterated_canonical" "$TMP_DIR/abliterated.out" || fail 'abliterated copy lost its selected tiers'
-grep -A 1 -Fx 'arg=--effort' "$TMP_DIR/abliterated.out" | grep -Fxq 'arg=medium' || fail 'abliterated copy lost its effort cap'
-! grep -Eq ':11436|/api/show' "$SPY" || fail 'abliterated copy used MLX or another template profile'
-rm "$SPY"
-
-# Ollama's directory adds :latest to these installed copies. Normalize only
-# those exact catalog IDs, with or without the legacy-name opt-in, before
-# planning, saving or relaunching the selected model.
-for pricing_flag in 0 1; do
-  printf 'OLLAMA_QWEN38_PRICING_ALIASES=%s\n' "$pricing_flag" > "$REPO/config.sh"
-  for pricing_pair in abliterated-dflash/qwen3.8-27b=medium dflash/qwen3.8-27b=xhigh; do
-    pricing_model=${pricing_pair%=*}
-    pricing_effort=${pricing_pair#*=}
-    run ollama --model "$pricing_model:latest" --plan > "$TMP_DIR/tagged.json"
-    run ollama --model "$pricing_model:latest" --apply-only > "$TMP_DIR/tagged-applied"
-    run ollama --plan > "$TMP_DIR/tagged-saved.json"
-    "$NODE_BIN" - "$TMP_DIR/tagged.json" "$TMP_DIR/tagged-saved.json" "$pricing_model" "$pricing_effort" <<'NODE'
-const assert = require('node:assert/strict');
-const [freshFile, savedFile, expectedModel, expectedEffort] = process.argv.slice(2);
-for (const file of [freshFile, savedFile]) {
-  const plan = require(file);
-  assert.equal(plan.model, expectedModel);
-  assert.equal(plan.contextTokens, 262144);
-  assert.equal(plan.effort, expectedEffort);
-  assert.equal(plan.source.origin, 'http://127.0.0.1:11435');
-  assert.deepEqual(plan.services, ['ollama-heartbeat']);
-  assert.deepEqual(Object.values(plan.tiers), Array(4).fill(expectedModel));
-}
-NODE
-    [ "$(cat "$selection_dir/last-model-ollama")" = "$pricing_model" ] || fail 'catalog latest tag was saved instead of canonical ID'
-  done
+  [ "$(cat "$selection_dir/last-model-ollama")" = "$canon_id" ] || fail 'canonical ID was not persisted'
 done
-[ ! -e "$SPY" ] || fail 'tagged copy preview or save started a resource'
+[ ! -e "$SPY" ] || fail 'alias preview or save started a resource'
 
 run demo large > "$TMP_DIR/large.out"
 grep -Fxq 'output=8192' "$TMP_DIR/large.out" || fail 'configured output cap not sent to Claude'

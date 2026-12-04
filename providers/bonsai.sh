@@ -13,8 +13,6 @@ MODEL_SONNET="$MODEL"
 MODEL_HAIKU="$MODEL"
 MODEL_SUBAGENT="$MODEL"
 MODEL_ID_ALIASES="bonsai=$MODEL"
-MODEL_BLOCKED_IDS="ternary-bonsai-2-27b ternary-bonsai-2-27b:latest"
-MODEL_BLOCKED_MESSAGE="Bonsai 2 27B has been removed. Use crouter bonsai for Bonsai 2.5 27B."
 EFFORT="max"
 
 AUTH_MODE="none"

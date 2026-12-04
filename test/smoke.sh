@@ -82,20 +82,20 @@ fi
 
 # Exact Ollama profiles may override the provider-wide context without changing
 # arbitrary user-selected models.
-_deepseek_launch=$("$GATEWAY" ollama deepseek-v4-flash:q8 --version 2>&1)
-if printf '%s\n' "$_deepseek_launch" | grep -q '^ANTHROPIC_MODEL=deepseek-v4-flash:q8$' && \
-   printf '%s\n' "$_deepseek_launch" | grep -q '^CLAUDE_CODE_MAX_CONTEXT_TOKENS=373760$'; then
+_deepseek_launch=$("$GATEWAY" ollama inkling-2-mini-unbound-v3 --version 2>&1)
+if printf '%s\n' "$_deepseek_launch" | grep -q '^ANTHROPIC_MODEL=inkling-2-mini-unbound-v3$' && \
+   printf '%s\n' "$_deepseek_launch" | grep -q '^CLAUDE_CODE_MAX_CONTEXT_TOKENS=1048576$'; then
   ok "Ollama exact model context override is applied"
 else
   bad "Ollama exact model context override failed"
 fi
 
 _ollama_default_launch=$("$GATEWAY" ollama --version 2>&1)
-if printf '%s\n' "$_ollama_default_launch" | grep -q '^ANTHROPIC_MODEL=qwen3.8:27b-dflash$' && \
-   printf '%s\n' "$_ollama_default_launch" | grep -q '^CLAUDE_CODE_MAX_CONTEXT_TOKENS=262144$'; then
-  ok "Ollama help preserves the default DFlash profile"
+if printf '%s\n' "$_ollama_default_launch" | grep -q '^ANTHROPIC_MODEL=qwen4-uncensored:35b-a3b-mlx$' && \
+   printf '%s\n' "$_ollama_default_launch" | grep -q '^CLAUDE_CODE_MAX_CONTEXT_TOKENS=1048576$'; then
+  ok "Ollama help preserves the default Qwen4 MLX profile"
 else
-  bad "Ollama default DFlash profile is not applied"
+  bad "Ollama default Qwen4 MLX profile is not applied"
 fi
 
 # an unknown subcommand is rejected (non-zero exit)
@@ -375,8 +375,8 @@ fi
 _ollama_show=$("$GATEWAY" provider show ollama 2>&1)
 _ollama_show_rc=$?
 if [ "$_ollama_show_rc" -eq 0 ] &&
-   printf '%s\n' "$_ollama_show" | grep -q '^default:     qwen3.8:27b-dflash$' &&
-   printf '%s\n' "$_ollama_show" | grep -q '^context:     262144 tokens$' &&
+   printf '%s\n' "$_ollama_show" | grep -q '^default:     qwen4-uncensored:35b-a3b-mlx$' &&
+   printf '%s\n' "$_ollama_show" | grep -q '^context:     1048576 tokens$' &&
    printf '%s\n' "$_ollama_show" | grep -q '^effort:      xhigh$'; then
   ok "ollama provider display applies the default model context override"
 else
@@ -397,13 +397,13 @@ fi
 _antigravity_show=$("$GATEWAY" provider show antigravity 2>&1)
 _antigravity_show_rc=$?
 if [ "$_antigravity_show_rc" -eq 0 ] &&
-   printf '%s\n' "$_antigravity_show" | grep -q '^default:     gemini-3\.8-flash$' &&
+   printf '%s\n' "$_antigravity_show" | grep -q '^default:     gemini-4-hydrogen$' &&
    printf '%s\n' "$_antigravity_show" | grep -q '^context:     1048576 tokens$' &&
-   printf '%s\n' "$_antigravity_show" | grep -q '^  opus:      gemini-3\.8-flash$' &&
-   printf '%s\n' "$_antigravity_show" | grep -q '^  sonnet:    gemini-3\.8-flash$' &&
-   printf '%s\n' "$_antigravity_show" | grep -q '^  haiku:     gemini-3\.8-flash$' &&
-   printf '%s\n' "$_antigravity_show" | grep -q '^  subagent:  gemini-3\.8-flash$' &&
-   printf '%s\n' "$_antigravity_show" | grep -q '^  extras:    gemini-4-neon-low gemini-4-neon-medium gemini-4-neon-high gemini-4-neon-xhigh gemini-4-carbon-low gemini-4-carbon-medium gemini-4-carbon-high gemini-4-argon-low gemini-4-argon-medium gemini-4-argon-high gemini-4-hydrogen-low gemini-4-hydrogen-medium gemini-4-hydrogen-high gemini-4-hydrogen-xhigh gemini-3\.8-flash-low gemini-3\.8-flash-medium gemini-3\.8-flash-high gemini-3\.8-flash-tiered gemini-3\.7-flash gemini-3\.7-flash-tiered gemini-3\.5-flash-medium gemini-3\.1-pro-low$'; then
+   printf '%s\n' "$_antigravity_show" | grep -q '^  opus:      gemini-4-carbon$' &&
+   printf '%s\n' "$_antigravity_show" | grep -q '^  sonnet:    gemini-4-neon$' &&
+   printf '%s\n' "$_antigravity_show" | grep -q '^  haiku:     gemini-4-hydrogen$' &&
+   printf '%s\n' "$_antigravity_show" | grep -q '^  subagent:  gemini-4-hydrogen$' &&
+   printf '%s\n' "$_antigravity_show" | grep -q '^  extras:    gemini-4-hydrogen gemini-4-neon gemini-4-carbon$'; then
   ok "antigravity exposes the supported Gemini catalog and context"
 else
   bad "antigravity exposes an unsupported Gemini catalog or context"
@@ -416,11 +416,11 @@ _antigravity_claude_show_rc=$?
 if [ "$_antigravity_claude_show_rc" -eq 0 ] &&
    printf '%s\n' "$_antigravity_claude_show" | grep -q '^default:     claude-opus-5-5$' &&
    printf '%s\n' "$_antigravity_claude_show" | grep -q '^context:     1000000 tokens$' &&
-   printf '%s\n' "$_antigravity_claude_show" | grep -q '^  opus:      claude-opus-5-5-medium$' &&
-   printf '%s\n' "$_antigravity_claude_show" | grep -q '^  sonnet:    claude-sonnet-5-5-medium$' &&
-   printf '%s\n' "$_antigravity_claude_show" | grep -q '^  haiku:     claude-sonnet-5-5-medium$' &&
-   printf '%s\n' "$_antigravity_claude_show" | grep -q '^  subagent:  claude-sonnet-5-5-medium$' &&
-   printf '%s\n' "$_antigravity_claude_show" | grep -q '^  extras:    claude-opus-5-5-low claude-opus-5-5-high claude-opus-5-5-max claude-sonnet-5-5-low claude-sonnet-5-5-high claude-sonnet-5-5-max claude-opus-4-6-thinking claude-sonnet-4-6$'; then
+   printf '%s\n' "$_antigravity_claude_show" | grep -q '^  opus:      claude-opus-5-5$' &&
+   printf '%s\n' "$_antigravity_claude_show" | grep -q '^  sonnet:    claude-sonnet-5-5$' &&
+   printf '%s\n' "$_antigravity_claude_show" | grep -q '^  haiku:     claude-sonnet-5-5$' &&
+   printf '%s\n' "$_antigravity_claude_show" | grep -q '^  subagent:  claude-sonnet-5-5$' &&
+   printf '%s\n' "$_antigravity_claude_show" | grep -q '^  extras:    claude-sonnet-5-5$'; then
   ok "antigravity-claude exposes configured Claude defaults, compatibility IDs and context"
 else
   bad "antigravity-claude exposes incorrect Claude defaults, compatibility IDs or context"

@@ -130,10 +130,6 @@ plan_run --plan > "$TMP_DIR/default-plan.json"
 plan_run --model bonsai --plan > "$TMP_DIR/alias-plan.json"
 plan_run --model ternary-bonsai-2.5-27b --apply-only > "$TMP_DIR/saved"
 plan_run --plan > "$TMP_DIR/saved-plan.json"
-for retired in ternary-bonsai-2-27b ternary-bonsai-2-27b:latest; do
-  if plan_run --model "$retired" --plan > "$TMP_DIR/retired" 2>&1; then exit 1; fi
-  grep -Fq 'Bonsai 2 27B has been removed' "$TMP_DIR/retired"
-done
 node - "$TMP_DIR/default-plan.json" "$TMP_DIR/alias-plan.json" "$TMP_DIR/saved-plan.json" <<'NODE'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
