@@ -4,6 +4,17 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-04
+
+### Added
+
+- Add `qwen4-uncensored:35b-a3b-mlx` and `qwen4:35b-a3b-mlx` Ollama profiles with 1M (`1048576`) context, `qwen4` renderer KV system-order prompt-cache preservation, and `xhigh` effort defaults.
+- Add `gemini-web` provider (`providers/gemini-web.sh` and `lib/gemini-web-common.sh`) for local Gemini Web API gateway routing.
+
+### Changed
+
+- Collapse redundant Antigravity Gemini/Claude effort-suffix variants into bare family model IDs (`lib/account-live-catalog.js`, `providers/antigravity.sh`, `providers/antigravity-claude.sh`) and simplify `ollama`, `bonsai`, and `splash` declarations by removing retired legacy aliases and redundant local model blocks.
+
 ## [0.8.4] - 2026-11-30
 
 ### Added
