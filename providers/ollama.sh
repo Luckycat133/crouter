@@ -92,11 +92,18 @@ if [ "$MODEL_SERVICE" = mlx-anthropic-adapter ]; then
     for _mlx_proxy_try in 1 2 3 4 5 6 7 8 9 10; do
       _mlx_health=$(curl -fsS --max-time 1 "$HEALTH_CHECK_URL" 2>/dev/null || true)
       printf "%s\n" "$_mlx_health" | grep -Fq "$_mlx_expected_upstream" && break
+      kill -0 "$_MLX_PROXY_PID" 2>/dev/null || break
       sleep 0.2
     done
   fi
-  printf "%s\n" "$_mlx_health" | grep -Fq "\"service\":\"crouter-mlx-anthropic-adapter\"" || die "MLX adapter failed to start at $BASE_URL"
-  printf "%s\n" "$_mlx_health" | grep -Fq "$_mlx_expected_upstream" || die "MLX adapter at $BASE_URL uses another upstream"
+  if ! printf "%s\n" "$_mlx_health" | grep -Fq "\"service\":\"crouter-mlx-anthropic-adapter\""; then
+    eval "$POST_STOP"
+    die "MLX adapter failed to start at $BASE_URL"
+  fi
+  if ! printf "%s\n" "$_mlx_health" | grep -Fq "$_mlx_expected_upstream"; then
+    eval "$POST_STOP"
+    die "MLX adapter at $BASE_URL uses another upstream"
+  fi
 else
   curl -fsS --max-time 3 http://127.0.0.1:11434 >/dev/null 2>&1 || die "Ollama not reachable at http://127.0.0.1:11434 — start it (ollama serve) and pull the selected model first"
   # A model-specific Jinja compatibility patch can preserve late system turns
@@ -150,10 +157,14 @@ else
     _OLLAMA_HEARTBEAT_PROXY_PID=$!
     for _ollama_proxy_try in 1 2 3 4 5 6 7 8 9 10; do
       curl -fsS --max-time 1 "$HEALTH_CHECK_URL" 2>/dev/null | grep -q crouter-ollama-heartbeat && break
+      kill -0 "$_OLLAMA_HEARTBEAT_PROXY_PID" 2>/dev/null || break
       sleep 0.2
     done
   fi
-  curl -fsS --max-time 1 "$HEALTH_CHECK_URL" 2>/dev/null | grep -q crouter-ollama-heartbeat || die "Ollama heartbeat proxy failed to start at $BASE_URL"
+  if ! curl -fsS --max-time 1 "$HEALTH_CHECK_URL" 2>/dev/null | grep -q crouter-ollama-heartbeat; then
+    eval "$POST_STOP"
+    die "Ollama heartbeat proxy failed to start at $BASE_URL"
+  fi
 fi
 unset _local_selected_model _ollama_effort_cap _ollama_dflash_versions _ollama_system_order_models _ollama_template_info _ollama_template_mode _ollama_health _mlx_upstream_host _mlx_upstream_port _mlx_upstream_url _mlx_expected_upstream _mlx_health
 '

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Offline regressions for decoupled credential resolution, unset-USER safety,
-# standalone key-mgmt helpers, and local proxy error/stream primitives.
+# Offline regressions for Round 1 + Round 2 decoupled modules, POSIX sh/dash
+# `set -eu` boundaries, standalone keychain-io/auth safety, and child reaping.
 set -eu
 
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -10,8 +10,9 @@ trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 
 "${NODE_BIN:-node}" --test "$ROOT_DIR/test/refactor-decoupling.test.js"
 
-# 1. Standalone key-mgmt helpers remain usable without sourcing auth.sh.
+# 1. Standalone key-mgmt + keychain-io work under `set -eu` without auth.sh, LIB_DIR, or NODE_BIN.
 (
+  unset LIB_DIR
   AUTH_MODE=surfaces
   die() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
   info() { :; }
@@ -23,11 +24,17 @@ trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
   export DEMO_FALLBACK_ENV=fallback-ok
   _out2=$(_print_env_key_status "default account: env:DEMO_STANDALONE_ENV" DEMO_STANDALONE_ENV DEMO_FALLBACK_ENV)
   [ "$_out2" = "  - default account: env:DEMO_STANDALONE_ENV set" ]
-)
-printf 'ok    standalone key-mgmt helpers work without auth.sh\n'
 
-# 2. Shared keypool token collector enforces strict direct checks vs permissive unified route builds.
+  # `_keychain_delete` invoked directly under `set -eu` must treat missing Keychain item (rc 44) as success.
+  security() { return 44; }
+  _keychain_delete missing-service-under-set-eu
+)
+printf 'ok    standalone key-mgmt & keychain-io succeed under set -eu\n'
+
+# 2. Shared keypool token collector and standalone kc_get/kc_has work under `set -eu` with unset ROOT_DIR/LIB_DIR.
 (
+  _auth_file="$ROOT_DIR/lib/auth.sh"
+  unset ROOT_DIR LIB_DIR
   PROVIDER_NAME=demo-pool
   AUTH_MODE=keypool
   BASE_URL=https://api.example/anthropic
@@ -35,7 +42,12 @@ printf 'ok    standalone key-mgmt helpers work without auth.sh\n'
   PLUS_KEYS="plus-1 plus-missing"
   AUTH_KEYS="main-1 main-missing"
   die() { printf 'ERR:%s\n' "$*" >&2; exit 1; }
-  . "$ROOT_DIR/lib/auth.sh"
+  . "$_auth_file"
+  security() { return 44; }
+  if kc_has nonexistent-item; then
+    printf 'FAIL  kc_has succeeded on missing item\n' >&2
+    exit 1
+  fi
   kc_get() {
     case $1 in
       plus-1) printf 'tok-plus-1' ;;
@@ -43,6 +55,7 @@ printf 'ok    standalone key-mgmt helpers work without auth.sh\n'
       *) return 1 ;;
     esac
   }
+  _plus_pool= _main_pool= _KEYPOOL_COUNT=0
   resolve_keypool_tokens 1
   [ "$_plus_pool" = "tok-plus-1" ]
   [ "$_main_pool" = "tok-main-1" ]
@@ -52,9 +65,63 @@ printf 'ok    standalone key-mgmt helpers work without auth.sh\n'
     exit 1
   fi
 )
-printf 'ok    shared resolve_keypool_tokens handles strict and permissive modes\n'
+printf 'ok    auth.sh kc_get/kc_has and resolve_keypool_tokens are set -eu safe\n'
 
-# 3. Unset USER under set -u works across add, list keys, doctor, remove and all --check.
+# 3. Antigravity stop hook and failed local proxy startups leave zero orphan processes under `set -eu`.
+(
+  . "$ROOT_DIR/lib/antigravity-common.sh"
+  sleep 0.01 &
+  _exited_pid=$!
+  wait "$_exited_pid" 2>/dev/null || true
+  ANTIGRAVITY_GATEWAY_OWNED=1
+  ANTIGRAVITY_GATEWAY_PID=$_exited_pid
+  lsof() { return 1; }
+  antigravity_stop_gateway >/dev/null
+  [ "$ANTIGRAVITY_GATEWAY_OWNED" = 0 ]
+  [ -z "$ANTIGRAVITY_GATEWAY_PID" ]
+)
+(
+  SPAWNED_PID_FILE="$TMP_DIR/orphan-mlx.pid"
+  MOCK_BIN="$TMP_DIR/mock-bin"
+  mkdir -p "$MOCK_BIN"
+  cat > "$MOCK_BIN/curl" <<'EOF'
+#!/bin/sh
+for _u do :; done
+case $_u in
+  */v1/models) exit 0 ;;
+  */health) exit 7 ;;
+  *) exit 1 ;;
+esac
+EOF
+  cat > "$MOCK_BIN/nohup" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$$" > "$SPAWNED_PID_FILE"
+exec sleep 30
+EOF
+  chmod +x "$MOCK_BIN/curl" "$MOCK_BIN/nohup"
+  export SPAWNED_PID_FILE
+  if (
+    PATH="$MOCK_BIN:$PATH"
+    die() { exit 1; }
+    . "$ROOT_DIR/providers/ollama.sh"
+    _main_model=qwen3.8-27b
+    ollama_model_plan qwen3.8-27b
+    eval "$PRE_START"
+  ) 2>/dev/null; then
+    printf 'FAIL  broken MLX health probe succeeded unexpectedly\n' >&2
+    exit 1
+  fi
+  [ -s "$SPAWNED_PID_FILE" ]
+  _orphan_pid=$(cat "$SPAWNED_PID_FILE")
+  if kill -0 "$_orphan_pid" 2>/dev/null; then
+    kill -9 "$_orphan_pid" 2>/dev/null || true
+    printf 'FAIL  failed PRE_START left orphan proxy PID %s running\n' "$_orphan_pid" >&2
+    exit 1
+  fi
+)
+printf 'ok    antigravity_stop_gateway and failed PRE_START reap background children cleanly\n'
+
+# 4. Unset USER under set -u works across add, list keys, remove and all --check while preserving Bonsai 11438/11439 split.
 FAKE_ROOT="$TMP_DIR/repo"
 FAKE_BIN="$TMP_DIR/bin"
 KC_DIR="$TMP_DIR/kc"

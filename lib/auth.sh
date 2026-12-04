@@ -11,13 +11,19 @@ _kc_account() {
   printf '%s' "${USER:-${LOGNAME:-$(id -un)}}"
 }
 
+_kc_migration_exec() {
+  [ -n "${ROOT_DIR:-}" ] && [ -f "$ROOT_DIR/.state/migration-credentials.json" ] || return 1
+  _kme_node=${NODE_BIN:-$(command -v node 2>/dev/null || true)}
+  [ -n "$_kme_node" ] || return 1
+  "$_kme_node" "${LIB_DIR:-$ROOT_DIR/lib}/device-migration.js" "$ROOT_DIR" "$1" "$2" 2>/dev/null
+}
+
 # Read a secret out of the macOS login Keychain. Prints nothing (rc 1) when the
 # item does not exist, so callers can treat "missing" as "empty".
 kc_get() {
   # A fallback entry is an explicitly imported credential, including multiline
   # values that cannot pass through security(1)'s line-oriented password prompt.
-  if [ -f "$ROOT_DIR/.state/migration-credentials.json" ] &&
-     "$NODE_BIN" "$LIB_DIR/device-migration.js" "$ROOT_DIR" _get "$1" 2>/dev/null; then
+  if _kc_migration_exec _get "$1"; then
     return 0
   fi
   security find-generic-password -a "$(_kc_account)" -s "$1" -w 2>/dev/null
@@ -25,8 +31,7 @@ kc_get() {
 
 # Presence checks retain metadata-only Keychain access (no ACL secret prompt).
 kc_has() {
-  if [ -f "$ROOT_DIR/.state/migration-credentials.json" ] &&
-     "$NODE_BIN" "$LIB_DIR/device-migration.js" "$ROOT_DIR" _has "$1" 2>/dev/null; then
+  if _kc_migration_exec _has "$1"; then
     return 0
   fi
   security find-generic-password -a "$(_kc_account)" -s "$1" >/dev/null 2>&1
@@ -195,6 +200,7 @@ _launch_keypool_proxy() {
   rm -f "$_pool_output"
   if [ -z "$_pool_port" ]; then
     kill "$KEYPOOL_PID" 2>/dev/null || true
+    wait "$KEYPOOL_PID" 2>/dev/null || true
     KEYPOOL_PID=""
     return 1
   fi

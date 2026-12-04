@@ -1,6 +1,7 @@
 #!/bin/sh
 # Shared helpers for Antigravity-based providers.
 # Sourced by providers/antigravity-*.sh; not a provider itself.
+. "${LIB_DIR:-${ROOT_DIR:-.}/lib}/local-runtime.sh"
 
 antigravity_port() { printf '%s' "${ANTIGRAVITY_PORT:-18080}"; }
 antigravity_base_url() { printf 'http://127.0.0.1:%s' "$(antigravity_port)"; }
@@ -54,7 +55,7 @@ antigravity_ensure_gateway() {
   while [ "$_i" -lt 30 ]; do
     if antigravity_gateway_running; then
       if command -v lsof >/dev/null 2>&1; then
-        _listener_pid=$(lsof -t -a -iTCP:"$(antigravity_port)" -sTCP:LISTEN 2>/dev/null | head -n 1)
+        _listener_pid=$(lsof -t -a -iTCP:"$(antigravity_port)" -sTCP:LISTEN 2>/dev/null | head -n 1 || true)
         [ -n "$_listener_pid" ] && ANTIGRAVITY_GATEWAY_PID=$_listener_pid
       fi
       ANTIGRAVITY_GATEWAY_OWNED=1
@@ -64,7 +65,7 @@ antigravity_ensure_gateway() {
     sleep 0.5
     _i=$((_i + 1))
   done
-  kill "${ANTIGRAVITY_GATEWAY_PID:-}" 2>/dev/null || true
+  stop_reap_pid "${ANTIGRAVITY_GATEWAY_PID:-}"
   ANTIGRAVITY_GATEWAY_PID=""
   echo "Antigravity gateway did not become healthy; see $_log_dir/antigravity-proxy.log" >&2
   return 1
@@ -81,7 +82,7 @@ antigravity_stop_gateway() {
     return 0
   fi
   if command -v lsof >/dev/null 2>&1; then
-    _listener_pid=$(lsof -t -a -iTCP:"$(antigravity_port)" -sTCP:LISTEN 2>/dev/null | head -n 1)
+    _listener_pid=$(lsof -t -a -iTCP:"$(antigravity_port)" -sTCP:LISTEN 2>/dev/null | head -n 1 || true)
     if [ -n "$_listener_pid" ] && [ "$_listener_pid" != "$_pid" ]; then
       echo "Antigravity gateway ownership changed; leaving PID $_listener_pid running." >&2
       ANTIGRAVITY_GATEWAY_OWNED=0
@@ -89,7 +90,7 @@ antigravity_stop_gateway() {
       return 0
     fi
   fi
-  kill -TERM "$_pid" 2>/dev/null
+  kill -TERM "$_pid" 2>/dev/null || true
   _i=0
   while [ "$_i" -lt 20 ]; do
     kill -0 "$_pid" 2>/dev/null || break
@@ -97,10 +98,12 @@ antigravity_stop_gateway() {
     _i=$((_i + 1))
   done
   if kill -0 "$_pid" 2>/dev/null; then
-    kill -KILL "$_pid" 2>/dev/null && echo "Force-killed Antigravity gateway (PID $_pid)."
+    kill -KILL "$_pid" 2>/dev/null || true
+    echo "Force-killed Antigravity gateway (PID $_pid)."
   else
     echo "Stopped Antigravity gateway (PID $_pid)."
   fi
+  wait "$_pid" 2>/dev/null || true
   ANTIGRAVITY_GATEWAY_OWNED=0
   ANTIGRAVITY_GATEWAY_PID=""
 }

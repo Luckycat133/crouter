@@ -289,9 +289,13 @@ cmd_uninstall() {
   done
   _dir=${INSTALL_DIR:-$HOME/.local/bin}
   if [ "$_yes" -eq 0 ]; then
-    printf 'remove crouter from %s? [y/N] ' "$_dir" >/dev/tty
-    _ans=; IFS= read -r _ans </dev/tty || _ans=
-    case $_ans in y|Y|yes|YES) ;; *) info aborted; return 0 ;; esac
+    if command -v _confirm_tty >/dev/null 2>&1; then
+      _confirm_tty "remove crouter from $_dir? [y/N] " || return 0
+    else
+      printf 'remove crouter from %s? [y/N] ' "$_dir" >/dev/tty
+      _ans=; IFS= read -r _ans </dev/tty || _ans=
+      case $_ans in y|Y|yes|YES) ;; *) info aborted; return 0 ;; esac
+    fi
   fi
   _shortcut=$_dir/crouter
   if [ -L "$_shortcut" ]; then

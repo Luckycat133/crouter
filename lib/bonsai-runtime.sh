@@ -1,5 +1,7 @@
 #!/bin/sh
 # Bonsai's native launcher owns sampling, cache, batching and speculative defaults.
+. "${LIB_DIR:-${ROOT_DIR:-.}/lib}/local-runtime.sh"
+
 bonsai_model_plan() {
   _bonsai_selected_model=$1
   _bonsai_upstream_port=8000
@@ -41,10 +43,13 @@ bonsai_native_identity() {
   _bonsai_native_health=$(curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:8081/health" 2>/dev/null) || return 1
   _bonsai_native_models=$(curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:8081/v1/models" 2>/dev/null) || return 1
   _bonsai_native_status=$(node -e 'try { process.stdout.write(JSON.parse(process.argv[1]).status || ""); } catch { process.exit(1); }' "$_bonsai_native_health") || return 1
-  _bonsai_native_props=
-  _bonsai_gguf_model=
   case $_bonsai_native_status in
-    healthy) ;;
+    healthy)
+      _bonsai_verified_model=$(verify_mlx_native_model \
+        "$_bonsai_demo_dir/models/Ternary-Bonsai-2.5-27B-mlx-2bit" \
+        "$_bonsai_native_health" \
+        "$_bonsai_native_models") || return 1
+      ;;
     ok)
       # The native launcher declares the expected file without loading it. Do
       # not run it for an existing MLX service, which remains valid on upgrades.
@@ -58,34 +63,31 @@ bonsai_native_identity() {
         } catch { process.exit(1); }
       ' "$_bonsai_native_plan") || return 1
       _bonsai_native_props=$(curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:8081/props" 2>/dev/null) || return 1
+      _bonsai_verified_model=$(node -e '
+        const fs = require("fs");
+        try {
+          const expected = fs.realpathSync(process.argv[3]);
+          const models = JSON.parse(process.argv[1]);
+          const props = JSON.parse(process.argv[2]);
+          if (fs.realpathSync(props.model_path) !== expected) process.exit(1);
+          const match = models.data?.find(row => row.id === process.argv[4]);
+          if (!match) process.exit(1);
+          process.stdout.write(match.id);
+        } catch { process.exit(1); }
+      ' "$_bonsai_native_models" "$_bonsai_native_props" "$_bonsai_gguf_model" "$_bonsai_selected_model") || return 1
       ;;
     *) return 1 ;;
   esac
-  _bonsai_verified_model=$(node -e '
-    const fs = require("fs");
-    try {
-      const health = JSON.parse(process.argv[2]);
-      const models = JSON.parse(process.argv[3]);
-      let match;
-      if (health.status === "healthy") {
-        const expected = fs.realpathSync(process.argv[1]);
-        if (fs.realpathSync(health.loaded_model) !== expected) process.exit(1);
-        match = models.data?.find(row => {
-          try { return fs.realpathSync(row.id) === expected; } catch { return false; }
-        });
-      } else if (health.status === "ok") {
-        const expected = fs.realpathSync(process.argv[5]);
-        const props = JSON.parse(process.argv[4]);
-        if (fs.realpathSync(props.model_path) !== expected) process.exit(1);
-        match = models.data?.find(row => row.id === process.argv[6]);
-      }
-      if (!match) process.exit(1);
-      process.stdout.write(match.id);
-    } catch { process.exit(1); }
-  ' "$_bonsai_demo_dir/models/Ternary-Bonsai-2.5-27B-mlx-2bit" "$_bonsai_native_health" "$_bonsai_native_models" "$_bonsai_native_props" "$_bonsai_gguf_model" "$_bonsai_selected_model") || return 1
   _bonsai_listener_after=$(bonsai_owned_listener 8081) || return 1
   [ "$_bonsai_listener_before" = "$_bonsai_listener_after" ] || return 1
   printf '%s\n' "$_bonsai_verified_model"
+}
+
+bonsai_stop() {
+  stop_reap_pid "${_BONSAI_PROXY_PID:-}"
+  _BONSAI_PROXY_PID=
+  stop_reap_pid "${_BONSAI_NATIVE_PID:-}"
+  _BONSAI_NATIVE_PID=
 }
 
 bonsai_start() {
@@ -116,7 +118,10 @@ bonsai_start() {
         _bonsai_wait=$((_bonsai_wait + 1))
         sleep 1
       done
-      [ -n "$_bonsai_upstream_model" ] || die 'Bonsai 2.5 native service failed to become ready on port 8081; see /tmp/crouter-bonsai-native.log'
+      if [ -z "$_bonsai_upstream_model" ]; then
+        bonsai_stop
+        die 'Bonsai 2.5 native service failed to become ready on port 8081; see /tmp/crouter-bonsai-native.log'
+      fi
     fi
     MLX_INHERIT_DEFAULTS=1 MLX_HEARTBEAT_INTERVAL_MS=60000 MLX_PROXY_PORT="$_bonsai_adapter_port" MLX_UPSTREAM_HOST=127.0.0.1 MLX_UPSTREAM_PORT=8081 MLX_MODEL="$_bonsai_selected_model" MLX_UPSTREAM_MODEL="$_bonsai_upstream_model" nohup node "$ROOT_DIR/lib/anthropic-openai-proxy.mjs" >>/tmp/crouter-bonsai-proxy.log 2>&1 &
   else
@@ -128,7 +133,7 @@ bonsai_start() {
     # The service must be the Node child we just spawned, not merely an
     # endpoint returning the expected JSON. Check both sides of the probe.
     kill -0 "$_BONSAI_PROXY_PID" 2>/dev/null || break
-    if [ "$(bonsai_owned_listener "$_bonsai_adapter_port")" != "$_BONSAI_PROXY_PID" ]; then
+    if [ "$(bonsai_owned_listener "$_bonsai_adapter_port" || true)" != "$_BONSAI_PROXY_PID" ]; then
       sleep 0.2
       continue
     fi
@@ -142,23 +147,11 @@ bonsai_start() {
         } catch { process.exit(1); }
       });
     ' "$_bonsai_selected_model" "$_bonsai_upstream_port" &&
-      [ "$(bonsai_owned_listener "$_bonsai_adapter_port")" = "$_BONSAI_PROXY_PID" ]; then
+      [ "$(bonsai_owned_listener "$_bonsai_adapter_port" || true)" = "$_BONSAI_PROXY_PID" ]; then
       return 0
     fi
     sleep 0.2
   done
+  bonsai_stop
   die "Bonsai adapter failed to start and prove session ownership at $BASE_URL"
-}
-
-bonsai_stop() {
-  if [ -n "${_BONSAI_PROXY_PID:-}" ]; then
-    kill "$_BONSAI_PROXY_PID" 2>/dev/null || true
-    wait "$_BONSAI_PROXY_PID" 2>/dev/null || true
-    _BONSAI_PROXY_PID=
-  fi
-  if [ -n "${_BONSAI_NATIVE_PID:-}" ]; then
-    kill "$_BONSAI_NATIVE_PID" 2>/dev/null || true
-    wait "$_BONSAI_NATIVE_PID" 2>/dev/null || true
-    _BONSAI_NATIVE_PID=
-  fi
 }

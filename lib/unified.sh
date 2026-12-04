@@ -131,7 +131,7 @@ cmd_all() {
     "$NODE_BIN" "$BIN_DIR/gateway" > "$_out" 2>/dev/null &
   _gwpid=$! _port= _i=0
   while [ "$_i" -lt 50 ]; do
-    _port=$(grep -m1 '^CROUTER_GATEWAY_LISTENING_PORT=' "$_out" 2>/dev/null | cut -d= -f2)
+    _port=$(grep -m1 '^CROUTER_GATEWAY_LISTENING_PORT=' "$_out" 2>/dev/null | cut -d= -f2 || true)
     [ -n "$_port" ] && break
     kill -0 "$_gwpid" 2>/dev/null || break
     sleep 0.1; _i=$((_i + 1))
@@ -140,7 +140,7 @@ cmd_all() {
   rm -f "$_out"; _out=
   info "crouter all: unified gateway on http://127.0.0.1:$_port — switch providers with /model <provider>/<model>"
   GATEWAY_PID=$_gwpid
-  POST_STOP='kill "$GATEWAY_PID" 2>/dev/null; rm -f "$_routes_file" 2>/dev/null'
+  POST_STOP='kill "${GATEWAY_PID:-}" 2>/dev/null || true; wait "${GATEWAY_PID:-}" 2>/dev/null || true; rm -f "${_routes_file:-}" 2>/dev/null || true'
   _def=$(_default_namespaced_model "$_routes_file")
   BASE_URL="http://127.0.0.1:$_port"
   MODEL=$_def MODEL_OPUS=$_def MODEL_SONNET=$_def MODEL_HAIKU=$_def MODEL_SUBAGENT=$_def
