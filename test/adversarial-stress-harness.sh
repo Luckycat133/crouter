@@ -30,11 +30,12 @@ echo "=== STRESS TEST 1: Antigravity Provider Model Contract ==="
 . "$ROOT_DIR/lib/provider.sh"
 PROVIDERS_DIR="$ROOT_DIR/providers"
 load_provider antigravity
-[ "$MODEL" = gemini-3.8-flash ]
-for model in "$MODEL_OPUS" "$MODEL_SONNET" "$MODEL_HAIKU" "$MODEL_SUBAGENT"; do
-  [ "$model" = "$MODEL" ]
-done
-for alias in gemini-3.8-flash-tiered gemini-3.7-flash gemini-3.7-flash-tiered; do
+[ "$MODEL" = gemini-4-hydrogen ]
+[ "$MODEL_OPUS" = gemini-4-carbon ]
+[ "$MODEL_SONNET" = gemini-4-neon ]
+[ "$MODEL_HAIKU" = gemini-4-hydrogen ]
+[ "$MODEL_SUBAGENT" = gemini-4-hydrogen ]
+for alias in gemini-4-hydrogen gemini-4-neon gemini-4-carbon; do
   case " $MODEL_ALIASES " in
     *" $alias "*) : ;;
     *) printf 'FAIL  missing Antigravity alias: %s\n' "$alias" >&2; exit 1 ;;
