@@ -63,36 +63,15 @@ build_all_routes() {
       if is_surface_provider; then
         resolve_surface_tokens 1
         _surface_candidates=$(build_surface_candidates) || exit 1
-      fi
-      if [ "$AUTH_MODE" = keypool ]; then
-        _plus_pool=
-        for _ref in ${PLUS_KEYS:-}; do
-          _t=$(kc_get "$_ref")
-          [ -z "$_t" ] || _plus_pool="${_plus_pool:+$_plus_pool }$_t"
-        done
-        _main_pool=
-        for _ref in ${AUTH_KEYS:-}; do
-          _t=$(kc_get "$_ref")
-          [ -z "$_t" ] || _main_pool="${_main_pool:+$_main_pool }$_t"
-        done
+      elif [ "$AUTH_MODE" = keypool ]; then
+        resolve_keypool_tokens 1
         _surface_candidates=$(build_legacy_keypool_candidates) || exit 1
       fi
-      _api_key=
-      if [ -n "${API_KEY_ENV:-}" ] && [ -n "$(printenv "$API_KEY_ENV" 2>/dev/null)" ]; then _api_key=$(printenv "$API_KEY_ENV")
-      elif [ -n "${API_KEY_REF:-}" ]; then _api_key=$(kc_get "$API_KEY_REF")
-      else
-        case $AUTH_MODE in
-          keychain) [ -z "$AUTH_REFERENCE" ] || _api_key=$(kc_get "$AUTH_REFERENCE") ;;
-          env)
-            [ -z "$AUTH_REFERENCE" ] || _api_key=$(printenv "$AUTH_REFERENCE" 2>/dev/null)
-            if [ -z "$_api_key" ] && [ -n "$AUTH_KEYCHAIN_FALLBACK" ]; then _api_key=$(kc_get "$AUTH_KEYCHAIN_FALLBACK"); fi ;;
-          command) [ -z "$AUTH_REFERENCE" ] || _api_key=$(eval "$AUTH_REFERENCE" 2>/dev/null) ;;
-          static) _api_key=$AUTH_REFERENCE ;;
-        esac
+      _api_key=$(resolve_explicit_api_token)
+      if [ -z "$_api_key" ] && [ -z "${API_KEY_REF:-}" ]; then
+        _api_key=$(resolve_mode_token)
       fi
-      _def_token=
-      if [ -n "${DEFAULT_TOKEN_ENV:-}" ] && [ -n "$(printenv "$DEFAULT_TOKEN_ENV" 2>/dev/null)" ]; then _def_token=$(printenv "$DEFAULT_TOKEN_ENV")
-      elif [ -n "${DEFAULT_TOKEN_ENV_FALLBACK:-}" ] && [ -n "$(printenv "$DEFAULT_TOKEN_ENV_FALLBACK" 2>/dev/null)" ]; then _def_token=$(printenv "$DEFAULT_TOKEN_ENV_FALLBACK"); fi
+      _def_token=$(resolve_default_account_token)
       _te=
       if [ "$AUTH_MODE" = none ]; then
         _ifs=$IFS; IFS='
@@ -146,7 +125,7 @@ cmd_all() {
   fi
   check_claude_binary
   _out=$(mktemp "${TMPDIR:-/tmp}/call-gw.XXXXXX") || die 'failed to create unified gateway output file'
-  _gateway_token=$("$NODE_BIN" -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))") || die 'failed to generate a local gateway token'
+  _gateway_token=$(_new_local_proxy_token) || die 'failed to generate a local gateway token'
   CROUTER_ROUTES_FILE="$_routes_file" CROUTER_GATEWAY_PORT="${CROUTER_GATEWAY_PORT:-18799}" \
   CROUTER_GATEWAY_TOKEN="$_gateway_token" CROUTER_CANDIDATE_COOLDOWN_MS="${CROUTER_CANDIDATE_COOLDOWN_MS:-300000}" \
     "$NODE_BIN" "$BIN_DIR/gateway" > "$_out" 2>/dev/null &

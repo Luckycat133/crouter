@@ -4,6 +4,10 @@
 # live only in the macOS Keychain and are never printed.
 # Depends on: provider.sh (provider_file, load_provider).
 
+_keychain_account() {
+  printf '%s' "${USER:-${LOGNAME:-$(id -un)}}"
+}
+
 # _surface_var <name>   ->  variable name holding the keys for that surface.
 # Public surfaces are plan/api. main/plus remain compatibility aliases.
 _surface_var() {
@@ -59,6 +63,23 @@ _read_kv() {
   ' "$1"
 }
 
+# Resolve surface metadata and existing/declared key sets for pooled providers.
+_resolve_pooled_surface() {
+  _rps_provider=$1
+  _rps_requested=$2
+  _rps_require_endpoint=${3:-0}
+  _var=$(_surface_var "$_rps_requested") || return $?
+  _surface=$(_canonical_surface "$_rps_requested") || return $?
+  if [ "$_rps_require_endpoint" -eq 1 ] && [ "${AUTH_MODE:-}" = surfaces ]; then
+    case $_var in
+      PLAN_KEYS) [ -n "${PLAN_URL:-}" ] || die "provider '$_rps_provider' has no Token Plan surface" ;;
+      API_KEYS)  [ -n "${API_URL:-}" ] || die "provider '$_rps_provider' has no pay-as-you-go API surface" ;;
+    esac
+  fi
+  _existing=$(_key_var_value "$_var")
+  _declared=$(_read_kv "$(provider_file "$_rps_provider")" "$_var")
+}
+
 _registry_add() {
   _ra_provider=$1 _ra_surface=$2 _ra_service=$3
   _ra_file=$(provider_registry_file "$_ra_provider") || die "STATE_DIR is not configured"
@@ -102,10 +123,6 @@ _first_missing_service() {
   return 1
 }
 
-# _single_key_service <provider>   ->  the Keychain service name a single-key
-# provider should use for `crouter add`, or empty if the mode has no
-# user-managed key. Covers keychain / env(fallback) / legacy dual-source.
-# keypool, none and static are intentionally NOT served here (pool / proxy).
 _single_key_service() {
   if is_dual_source; then
     printf '%s' "${API_KEY_REF:-}"
@@ -118,7 +135,6 @@ _single_key_service() {
   esac
 }
 
-# _prompt_secret <prompt>   ->  read a secret from /dev/tty with no echo
 _prompt_secret() {
   [ -r /dev/tty ] || die "no TTY available; cannot prompt for secret"
   _old_stty=$(stty -g 2>/dev/null || true)
@@ -134,28 +150,31 @@ _prompt_secret() {
   unset _secret
 }
 
-# _keychain_put <service> <value>   ->  add or update (-U) a generic password for current $USER
+_confirm_tty() {
+  printf '%s' "$1" >/dev/tty
+  _ct_ans=
+  IFS= read -r _ct_ans </dev/tty || _ct_ans=
+  case $_ct_ans in
+    y|Y|yes|YES) return 0 ;;
+    *) info "aborted"; return 1 ;;
+  esac
+}
+
+# _keychain_put <service> <value>   ->  add or update (-U) a generic password for current account
 _keychain_put() {
-  # security(1) on current macOS ignores piped stdin for its `-w` password
-  # prompt and reads /dev/tty directly (verified 2026-08-30: a pipe hangs
-  # until the user types, and `security -i` behaves the same). Inline
-  # `-w "$secret"` works but exposes the secret in the world-readable child
-  # argv, visible to any local user via ps. Drive the prompt through a pty
-  # with the system expect instead: the secret is loaded from the
-  # environment and unset before the security child spawns, so it crosses
-  # neither argv nor the child's environment, and the user is never prompted.
   command -v expect >/dev/null 2>&1 || {
     echo "expect(1) not found; cannot store secrets without leaking them via argv" >&2
     return 127
   }
   _kcp_rc=0
-  CR_KEYCHAIN_SERVICE="$1" CR_KEYCHAIN_SECRET="$2" \
+  CR_KEYCHAIN_ACCOUNT=$(_keychain_account) CR_KEYCHAIN_SERVICE="$1" CR_KEYCHAIN_SECRET="$2" \
     expect -f - >/dev/null 2>&1 <<'EOF' || _kcp_rc=$?
 set timeout 10
+set account $env(CR_KEYCHAIN_ACCOUNT)
 set service $env(CR_KEYCHAIN_SERVICE)
 set secret $env(CR_KEYCHAIN_SECRET)
 unset env(CR_KEYCHAIN_SECRET)
-spawn security add-generic-password -U -a $env(USER) -s $service -w
+spawn security add-generic-password -U -a $account -s $service -w
 expect {
     -re {password data for new item} { send "$secret\r" }
     eof { exit 1 }
@@ -177,13 +196,13 @@ EOF
 }
 
 _forget_migrated_key() {
-  [ -f "$ROOT_DIR/.state/migration-credentials.json" ] || return 0
+  [ -f "${ROOT_DIR:-}/.state/migration-credentials.json" ] || return 0
   "$NODE_BIN" "$LIB_DIR/device-migration.js" "$ROOT_DIR" _forget "$1"
 }
 
 # _keychain_delete <service>   ->  delete a generic password; missing is okay.
 _keychain_delete() {
-  security delete-generic-password -a "$USER" -s "$1" >/dev/null 2>&1
+  security delete-generic-password -a "$(_keychain_account)" -s "$1" >/dev/null 2>&1
   _kd_rc=$?
   case $_kd_rc in
     0|44|127) _forget_migrated_key "$1"; return $? ;;
@@ -191,7 +210,6 @@ _keychain_delete() {
   esac
 }
 
-# _next_key_name <base> <existing refs> -> suggest "<base>-2", "<base>-3", ...
 _next_key_name() {
   _base=$1
   _existing_names=${2:-}
@@ -212,13 +230,6 @@ _read_managed_secret() {
   fi
 }
 
-# cmd_add_interactive [--all] [--stdin]
-#   `crouter add` with no provider: show the providers that still have no
-#   credential, take a number or a name, then hand off to cmd_add_key so one
-#   code path reads, stores, and registers the secret. --all widens the menu to
-#   every provider, which is how a second key is pooled or rotated. The menu
-#   reads stdin so a piped session can drive it; the secret prompt keeps its own
-#   /dev/tty contract, and --stdin continues to read the secret from stdin.
 cmd_add_interactive() {
   _cai_stdin=0
   _cai_all=0
@@ -233,28 +244,23 @@ cmd_add_interactive() {
     esac
   done
 
-  _cai_full=$(mktemp "${TMPDIR:-/tmp}/crouter-add.XXXXXX") || die "add: cannot create a temporary file"
-  for _cai_name in $(provider_names); do
-    (
-      load_provider "$_cai_name"
-      printf '%s\t%s\t%s\t%s\n' "$_cai_name" "$(provider_status)" "$(provider_auth_mode)" "$MODEL" >> "$_cai_full"
-    )
-  done
-
-  _cai_file=$(mktemp "${TMPDIR:-/tmp}/crouter-add.XXXXXX") || {
-    rm -f "$_cai_full"
-    die "add: cannot create a temporary file"
-  }
+  _cai_file=$(mktemp "${TMPDIR:-/tmp}/crouter-add.XXXXXX") || die "add: cannot create a temporary file"
   _cai_total=0
   _cai_missing=0
-  while IFS='	' read -r _cai_name _cai_st _cai_mode _cai_model; do
+  for _cai_name in $(provider_names); do
+    _cai_row=$(
+      load_provider "$_cai_name"
+      printf '%s\t%s\t%s\t%s' "$_cai_name" "$(provider_status)" "$(provider_auth_mode)" "$MODEL"
+    )
     _cai_total=$((_cai_total + 1))
-    if [ "$_cai_st" = no-key ]; then _cai_missing=$((_cai_missing + 1)); fi
-    if [ "$_cai_all" -eq 0 ] && [ "$_cai_st" != no-key ]; then continue; fi
-    printf '%s\t%s\t%s\t%s\n' "$_cai_name" "$_cai_st" "$_cai_mode" "$_cai_model" >> "$_cai_file"
-  done < "$_cai_full"
-  rm -f "$_cai_full"
-  _cai_full=
+    IFS='	' read -r _cai_rname _cai_st _cai_mode _cai_model <<EOF
+$_cai_row
+EOF
+    [ "$_cai_st" = no-key ] && _cai_missing=$((_cai_missing + 1))
+    if [ "$_cai_all" -eq 1 ] || [ "$_cai_st" = no-key ]; then
+      printf '%s\t%s\t%s\t%s\n' "$_cai_rname" "$_cai_st" "$_cai_mode" "$_cai_model" >> "$_cai_file"
+    fi
+  done
 
   if [ ! -s "$_cai_file" ]; then
     rm -f "$_cai_file"
@@ -300,30 +306,18 @@ cmd_add_interactive() {
 
   load_provider "$_cai_pick"
 
-  _cai_surface=
+  set -- "$_cai_pick"
   if is_surface_provider && [ -n "${PLAN_URL:-}" ] && [ -n "${API_URL:-}" ]; then
     printf 'Which surface? [1] plan (subscription)  [2] api (pay-as-you-go) [1]: '
     IFS= read -r _cai_surface_choice || _cai_surface_choice=
     case $_cai_surface_choice in
-      2|api|api-key) _cai_surface=api ;;
-      *) _cai_surface=plan ;;
+      2|api|api-key) set -- "$@" --surface=api ;;
+      *) set -- "$@" --surface=plan ;;
     esac
   fi
+  [ "$_cai_stdin" -eq 0 ] || set -- "$@" --stdin
+  cmd_add_key "$@"
 
-  if [ -n "$_cai_surface" ]; then
-    if [ "$_cai_stdin" -eq 1 ]; then
-      cmd_add_key "$_cai_pick" --surface="$_cai_surface" --stdin
-    else
-      cmd_add_key "$_cai_pick" --surface="$_cai_surface"
-    fi
-  elif [ "$_cai_stdin" -eq 1 ]; then
-    cmd_add_key "$_cai_pick" --stdin
-  else
-    cmd_add_key "$_cai_pick"
-  fi
-
-  # Report the resulting state with the same diagnostic `crouter doctor` uses,
-  # so an interactive setup ends with the answer to "did it take".
   info ""
   status_one "$_cai_pick"
 }
@@ -332,7 +326,6 @@ cmd_add_key() {
   _p=$1; shift
   load_provider "$_p"
 
-  # Pooled providers: multiple keys per surface, rich --surface/--name flags.
   if [ "${AUTH_MODE:-}" = "keypool" ] || [ "${AUTH_MODE:-}" = surfaces ]; then
     _surface=$(default_key_surface)
     _name=
@@ -351,22 +344,8 @@ cmd_add_key() {
       esac
     done
 
-    _var=$(_surface_var "$_surface") || return $?
-    _surface=$(_canonical_surface "$_surface") || return $?
-    _file=$(provider_file "$_p")
-
-    if [ "${AUTH_MODE:-}" = surfaces ]; then
-      case $_var in
-        PLAN_KEYS) [ -n "${PLAN_URL:-}" ] || die "provider '$_p' has no Token Plan surface" ;;
-        API_KEYS)  [ -n "${API_URL:-}" ] || die "provider '$_p' has no pay-as-you-go API surface" ;;
-      esac
-    fi
-
-    _existing=$(_key_var_value "$_var")
-    _declared=$(_read_kv "$_file" "$_var")
+    _resolve_pooled_surface "$_p" "$_surface" 1 || return $?
     _new_registry=0
-    # Fill the provider's declared Keychain slot before allocating a local
-    # registry name. This makes the common one-key setup a single command.
     if [ -z "$_name" ]; then
       _name=$(_first_missing_service "$_declared" || true)
       if [ -z "$_name" ]; then
@@ -378,12 +357,9 @@ cmd_add_key() {
     fi
     _validate_service_name "$_name"
 
-    # Read from a hidden TTY prompt by default. --stdin supports password
-    # managers and CI without ever putting the value in argv or source files.
     _secret=$(_read_managed_secret "$_secret_stdin" "Paste API key for $_name: ")
     [ -n "$_secret" ] || die "add: empty key; aborting"
 
-    # Store in Keychain (add or update).
     _keychain_put "$_name" "$_secret" || die "add: failed to store '$_name' in macOS Keychain"
     unset _secret
 
@@ -399,7 +375,6 @@ cmd_add_key() {
     return
   fi
 
-  # Single-key providers (keychain / env / legacy dual-source): one item.
   _service=$(_single_key_service)
   if [ -z "$_service" ]; then
     case "${AUTH_MODE:-}" in
@@ -457,30 +432,11 @@ cmd_remove_key() {
     [ -n "$_name" ] || die "remove: --name is required (the keychain service name to remove)"
     _validate_service_name "$_name"
 
-    _var=$(_surface_var "$_surface") || return $?
-    _surface=$(_canonical_surface "$_surface") || return $?
-    _file=$(provider_file "$_p")
-
-    _existing=$(_key_var_value "$_var")
-    _declared=$(_read_kv "$_file" "$_var")
-    _found=0
-    _new=
-    for _w in $_existing; do
-      if [ "$_w" = "$_name" ]; then
-        _found=1
-      else
-        _new="$_new $_w"
-      fi
-    done
-    _new=$(echo "$_new" | sed 's/^ *//; s/ *$//')
-    [ "$_found" -eq 1 ] || die "remove: service '$_name' is not in $_var"
+    _resolve_pooled_surface "$_p" "$_surface" 0 || return $?
+    _contains_word "$_existing" "$_name" || die "remove: service '$_name' is not in $_var"
 
     if [ "$_yes" -eq 0 ]; then
-      printf 'remove %s from %s surface of %s and delete the Keychain item? [y/N] ' \
-        "$_name" "$_surface" "$_p" >/dev/tty
-      _ans=
-      IFS= read -r _ans </dev/tty || _ans=
-      case "$_ans" in y|Y|yes|YES) ;; *) info "aborted"; return 0 ;; esac
+      _confirm_tty "remove $_name from $_surface surface of $_p and delete the Keychain item? [y/N] " || return 0
     fi
 
     _keychain_delete "$_name" || die "remove: failed to delete '$_name' from macOS Keychain"
@@ -492,7 +448,6 @@ cmd_remove_key() {
     return
   fi
 
-  # Single-key provider: delete the one Keychain item.
   _service=$(_single_key_service)
   [ -n "$_service" ] || die "provider '$_p' has no single-key to remove (mode=${AUTH_MODE:-})"
 
@@ -506,17 +461,41 @@ cmd_remove_key() {
   done
 
   if [ "$_yes" -eq 0 ]; then
-    printf 'delete Keychain item %s for provider %s? [y/N] ' "$_service" "$_p" >/dev/tty
-    _ans=
-    IFS= read -r _ans </dev/tty || _ans=
-    case "$_ans" in y|Y|yes|YES) ;; *) info "aborted"; return 0 ;; esac
+    _confirm_tty "delete Keychain item $_service for provider $_p? [y/N] " || return 0
   fi
 
   _keychain_delete "$_service" || die "remove: failed to delete '$_service' from macOS Keychain"
   info "removed Keychain item '$_service' for provider '$_p'"
 }
 
-# cmd_list_keys [provider]   ->  list registered keys. No provider = all.
+_print_env_key_status() {
+  _peks_label=$1 _peks_var=$2 _peks_fallback=${3:-}
+  _peks_val=
+  [ -z "$_peks_var" ] || _peks_val=$(printenv "$_peks_var" 2>/dev/null || true)
+  if [ -z "$_peks_val" ] && [ -n "$_peks_fallback" ]; then
+    _peks_val=$(printenv "$_peks_fallback" 2>/dev/null || true)
+  fi
+  if [ -n "$_peks_val" ]; then
+    printf '  - %s set\n' "$_peks_label"
+  else
+    printf '  - %s unset\n' "$_peks_label"
+  fi
+}
+
+_print_kc_item_status() {
+  _pkis_label=$1 _pkis_service=$2 _pkis_missing=$3 _pkis_padded=${4:-0}
+  if [ -n "$_pkis_service" ] && kc_has "$_pkis_service" >/dev/null 2>&1; then
+    _pkis_state='in Keychain'
+  else
+    _pkis_state=$_pkis_missing
+  fi
+  if [ "$_pkis_padded" -eq 1 ]; then
+    printf '  - %-40s %s\n' "$_pkis_label" "$_pkis_state"
+  else
+    printf '  - %s %s\n' "$_pkis_label" "$_pkis_state"
+  fi
+}
+
 cmd_list_keys() {
   case ${1:-} in
     -h|--help) usage_list_keys; return 0 ;;
@@ -534,32 +513,17 @@ cmd_list_keys() {
 cmd_list_keys_one() {
   _p=$1
   load_provider "$_p"
-  _file=$(provider_file "$_p")
 
   _ds=''; is_dual_source && _ds=' (dual-source)'
   printf 'provider: %s   auth_mode: %s%s\n' "$_p" "${AUTH_MODE:-}" "$_ds"
 
-  # Legacy dual-source: preferred env credential + fallback API key.
   if is_dual_source; then
-    if [ -n "${DEFAULT_TOKEN_ENV:-}" ]; then
-      _dt=$(printenv "$DEFAULT_TOKEN_ENV" 2>/dev/null || true)
-      [ -z "$_dt" ] && [ -n "${DEFAULT_TOKEN_ENV_FALLBACK:-}" ] && \
-        _dt=$(printenv "$DEFAULT_TOKEN_ENV_FALLBACK" 2>/dev/null || true)
-      if [ -n "$_dt" ]; then printf '  - default account: env:%s set\n' "$DEFAULT_TOKEN_ENV"
-      else printf '  - default account: env:%s unset\n' "$DEFAULT_TOKEN_ENV"; fi
-    fi
-    if [ -n "${API_KEY_ENV:-}" ]; then
-      _ak=$(printenv "$API_KEY_ENV" 2>/dev/null || true)
-      if [ -n "$_ak" ]; then printf '  - api key: env:%s set\n' "$API_KEY_ENV"
-      else printf '  - api key: env:%s unset\n' "$API_KEY_ENV"; fi
-    fi
-    if [ -n "${API_KEY_REF:-}" ]; then
-      if kc_has "$API_KEY_REF" >/dev/null 2>&1; then
-        printf '  - api key: keychain:%s in Keychain\n' "$API_KEY_REF"
-      else
-        printf '  - api key: keychain:%s MISSING\n' "$API_KEY_REF"
-      fi
-    fi
+    [ -z "${DEFAULT_TOKEN_ENV:-}" ] ||
+      _print_env_key_status "default account: env:$DEFAULT_TOKEN_ENV" "$DEFAULT_TOKEN_ENV" "${DEFAULT_TOKEN_ENV_FALLBACK:-}"
+    [ -z "${API_KEY_ENV:-}" ] ||
+      _print_env_key_status "api key: env:$API_KEY_ENV" "$API_KEY_ENV"
+    [ -z "${API_KEY_REF:-}" ] ||
+      _print_kc_item_status "api key: keychain:$API_KEY_REF" "$API_KEY_REF" "MISSING" 0
     return
   fi
 
@@ -572,44 +536,22 @@ cmd_list_keys_one() {
         [ -z "$_existing" ] && continue
         printf '%-8s surface (%s):\n' "$_surface" "$_var"
         for _w in $_existing; do
-          if kc_has "$_w" >/dev/null 2>&1; then
-            _st='in Keychain'
-          else
-            _st='MISSING from Keychain'
-          fi
-          printf '  - %-40s %s\n' "$_w" "$_st"
+          _print_kc_item_status "$_w" "$_w" "MISSING from Keychain" 1
         done
       done
       if [ "${AUTH_MODE:-}" = surfaces ]; then
-        [ -n "${PLAN_KEY_ENV:-}" ] && printf '  - plan env:%s %s\n' "$PLAN_KEY_ENV" \
-          "$([ -n "$(printenv "$PLAN_KEY_ENV" 2>/dev/null)" ] && printf set || printf unset)"
-        [ -n "${API_KEY_ENV:-}" ] && printf '  - api env:%s %s\n' "$API_KEY_ENV" \
-          "$([ -n "$(printenv "$API_KEY_ENV" 2>/dev/null)" ] && printf set || printf unset)"
+        [ -z "${PLAN_KEY_ENV:-}" ] || _print_env_key_status "plan env:$PLAN_KEY_ENV" "$PLAN_KEY_ENV"
+        [ -z "${API_KEY_ENV:-}" ] || _print_env_key_status "api env:$API_KEY_ENV" "$API_KEY_ENV"
       fi
       ;;
     keychain)
       _ref=${AUTH_REFERENCE:-}
-      if [ -n "$_ref" ] && kc_has "$_ref" >/dev/null 2>&1; then
-        printf '  - %-40s in Keychain\n' "$_ref"
-      else
-        printf '  - %-40s MISSING\n' "${_ref:-<AUTH_REFERENCE unset>}"
-      fi
+      _print_kc_item_status "${_ref:-<AUTH_REFERENCE unset>}" "$_ref" "MISSING" 1
       ;;
     env)
-      _v=$(printenv "${AUTH_REFERENCE:-}" 2>/dev/null || true)
-      if [ -n "$_v" ]; then
-        printf '  - env:%s set\n' "${AUTH_REFERENCE:-}"
-      else
-        printf '  - env:%s unset\n' "${AUTH_REFERENCE:-}"
-      fi
-      _svc=${AUTH_KEYCHAIN_FALLBACK:-}
-      if [ -n "$_svc" ]; then
-        if kc_has "$_svc" >/dev/null 2>&1; then
-          printf '  - keychain:%s in Keychain\n' "$_svc"
-        else
-          printf '  - keychain:%s MISSING\n' "$_svc"
-        fi
-      fi
+      _print_env_key_status "env:${AUTH_REFERENCE:-}" "${AUTH_REFERENCE:-}"
+      [ -z "${AUTH_KEYCHAIN_FALLBACK:-}" ] ||
+        _print_kc_item_status "keychain:$AUTH_KEYCHAIN_FALLBACK" "$AUTH_KEYCHAIN_FALLBACK" "MISSING" 0
       ;;
     static)
       printf '  - static placeholder: %s\n' "${AUTH_REFERENCE:-<none>}"
