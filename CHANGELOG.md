@@ -4,6 +4,10 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Remove `MODEL_SELF_ROUTE_MODELS="*"` from `providers/gemini-web.sh` and `providers/antigravity.sh` so default launches preserve distinct `opus=gemini-4-carbon`, `sonnet=gemini-4-neon`, and `haiku=gemini-4-hydrogen` tier mappings instead of collapsing all tiers to `gemini-4-hydrogen`.
+
 ## [0.8.5] - 2026-12-04
 
 ### Added

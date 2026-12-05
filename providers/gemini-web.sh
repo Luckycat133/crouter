@@ -16,7 +16,6 @@ MODEL_HAIKU="gemini-4-hydrogen"
 MODEL_SUBAGENT="gemini-4-hydrogen"
 
 MODEL_ALIASES="gemini-4-hydrogen gemini-4-neon gemini-4-carbon"
-MODEL_SELF_ROUTE_MODELS="*"
 
 MODELS_DISCOVERY="remote"
 MODELS_API_URL="${BASE_URL%/}/v1/models"

@@ -27,7 +27,6 @@ MODEL_ALIASES="gemini-4-hydrogen gemini-4-neon gemini-4-carbon"
 # an Anthropic Messages model that this proxy can faithfully provide.
 # Exact live-account metadata reviewed 2026-11-28 reports 1,048,576 for Neon.
 MODEL_CONTEXT_OVERRIDES="gemini-4-neon=1048576"
-MODEL_SELF_ROUTE_MODELS="*"
 
 # Claude Code sends the selected effort (default medium); the proxy resolves the tier.
 EFFORT="medium"

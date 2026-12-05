@@ -86,6 +86,17 @@ async function main() {
     assert.equal(plan.contextTokens, 1000000);
     assert.deepEqual(plan.tiers, tiers);
   }
+  const geminiTiers = {
+    opus: 'gemini-4-carbon',
+    sonnet: 'gemini-4-neon',
+    haiku: 'gemini-4-hydrogen',
+    subagent: 'gemini-4-hydrogen',
+  };
+  for (const provider of ['gemini-web', 'antigravity']) {
+    const plan = JSON.parse(execFileSync(root + '/bin/crouter', [provider, '--plan'], {encoding: 'utf8'}));
+    assert.equal(plan.model, 'gemini-4-hydrogen');
+    assert.deepEqual(plan.tiers, geminiTiers);
+  }
   const server = http.createServer((request, response) => {
     assert.equal(request.url, '/v1/models');
     assert.equal(request.headers.authorization, undefined);
