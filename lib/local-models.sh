@@ -47,7 +47,7 @@ local_model_plan() {
   if [ "$_local_profile_rc" -eq 3 ]; then
     _LOCAL_MODEL_PLAN=
     case $PROVIDER_NAME:$1 in
-      mlx-vlm:inkling-2-mini|mlx-vlm:inkling-2-mini:latest|llama-cpp:inkling-2-mini-unbound-v3|bonsai:ternary-bonsai-2.5-27b|splash:inkling-2-mini|splash:inkling-2-mini-unbound-v3|splash:hauhau/qwen3.6-35b-a3b|splash:splash/qwen3.8-27b|splash:splash-huihui/qwen3.8-27b)
+      mlx-vlm:inkling-2-mini|mlx-vlm:inkling-2-mini:latest|llama-cpp:inkling-2-mini-unbound-v3|bonsai:ternary-bonsai-2.5-27b|splash:inkling-2-mini|splash:inkling-2-mini-unbound-v3|splash:hauhau/qwen3.6-35b-a3b|splash:splash/qwen3.8-27b|splash:splash-huihui/qwen3.8-27b|splash:splash/qwen4-35b-a3b)
         "$_LOCAL_LEGACY_MODEL_SETUP" "$1"; return $? ;;
       *) die "No local source is registered for '$1'; add its model profile to $(local_models_config_path)" ;;
     esac

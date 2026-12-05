@@ -2,7 +2,11 @@
 
 All notable changes to this local setup are documented in this file.
 
-## [Unreleased]
+## [0.8.6] - 2026-12-05
+
+### Added
+
+- Add `splash/qwen4-35b-a3b` (`qwen4`, `qwen4-35b-a3b`) to the `splash` provider with 1M (`1048576`) context, `DFlash2` drafting support, and port `11577` (`SPLASH_QWEN4_PORT`), raising the Splash runtime/session context cap validation to `1048576`.
 
 ### Fixed
 

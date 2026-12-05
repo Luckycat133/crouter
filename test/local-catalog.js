@@ -81,7 +81,7 @@ let server,songeServer;const sockets=new Set();
   assert.ok(!rows.has('songe/songe/qwen3.6-35b-a3b'),'internal learning alias stays internal');
   assert.equal(rows.get('songe/another/model').context_length,undefined);
   for(const call of songeCalls)assert.deepEqual(call,{url:'/v1/models',method:'GET',authorization:undefined});
-  for(const id of ['inkling-2-mini','hauhau/qwen3.6-35b-a3b','splash/qwen3.8-27b','splash-huihui/qwen3.8-27b','inkling-2-mini-unbound-v3']) assert.ok(rows.has('splash/'+id),id);
+  for(const id of ['inkling-2-mini','hauhau/qwen3.6-35b-a3b','splash/qwen3.8-27b','splash-huihui/qwen3.8-27b','inkling-2-mini-unbound-v3','splash/qwen4-35b-a3b']) assert.ok(rows.has('splash/'+id),id);
   assert.equal(rows.get('splash/my-org/new-model').context_length,123456);
   assert.equal(rows.get('splash/my-org/new-model').max_output_tokens,8192);
   assert.equal(rows.get('splash/my-org/new-model').effort,'high');
@@ -93,6 +93,7 @@ let server,songeServer;const sockets=new Set();
   assert.ok(rows.has('ollama/inkling-2-mini-unbound-v3'));assert.ok(!rows.has('ollama/inkling-2-mini-unbound-v3:latest'));
   assert.ok(rows.has('ollama/qwen4-uncensored:35b-a3b-mlx'));assert.ok(!rows.has('ollama/qwen4-uncensored:35b-a3b-mlx:latest'));
   assert.equal(rows.get('splash/splash/qwen3.8-27b').context_length,262144);
+  assert.equal(rows.get('splash/splash/qwen4-35b-a3b').context_length,1048576);
   assert.equal(rows.get('llama-cpp/inkling-2-mini-unbound-v3').context_length,524288);
   assert.equal(rows.get('ollama/qwen4-uncensored:35b-a3b-mlx').max_output_tokens,undefined,'client fallback is not a model capability');
   for(const call of calls) {assert.ok(['/api/tags','/api/show'].includes(call.url));assert.equal(call.authorization,undefined);}

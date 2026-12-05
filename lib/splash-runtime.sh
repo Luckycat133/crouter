@@ -33,7 +33,13 @@ splash_model_plan() {
       _splash_draft=${SPLASH_INKLING_UNBOUND_DRAFT_DIR:-${SPLASH_INKLING_DRAFT_DIR:-$HOME/.local/share/splash/drafts/Inkling-2-Mini-DFlash2}}
       _splash_mmproj=${SPLASH_INKLING_UNBOUND_MMPROJ_FILE:-$HOME/.local/share/splash/models/Inkling-2-Mini-Unbound-v3-GGUF/mmproj-Inkling-2-Mini-Q8_0.gguf}
       ;;
-    *) die 'Splash supports inkling, inkling-unbound, qwen3.6-hauhau, qwen3.8 or qwen3.8-huihui; select one with --model' ;;
+    splash/qwen4-35b-a3b)
+      _splash_kind=qwen4
+      _splash_port=${_splash_qwen4_port:-11577}
+      _splash_target=${SPLASH_QWEN4_MODEL_DIR:-$HOME/.local/share/splash/models/Qwen4-35B-A3B-MLX-4bit}
+      _splash_draft=${SPLASH_QWEN4_DRAFT_DIR:-$HOME/.local/share/splash/drafts/Qwen4-35B-A3B-Dflash2}
+      ;;
+    *) die 'Splash supports inkling, inkling-unbound, qwen3.6-hauhau, qwen3.8, qwen3.8-huihui or qwen4; select one with --model' ;;
   esac
   _splash_model=$1
   EXTRA_ENV="$EXTRA_ENV

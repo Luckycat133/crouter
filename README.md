@@ -720,6 +720,7 @@ crouter splash --model inkling-unbound
 crouter splash --model qwen3.6
 crouter splash --model qwen3.8
 crouter splash --model qwen3.8-huihui
+crouter splash --model qwen4
 crouter splash --model inkling --plan
 crouter models splash --list
 ```
