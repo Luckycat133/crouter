@@ -92,9 +92,9 @@ async function main() {
     haiku: 'gemini-4-hydrogen',
     subagent: 'gemini-4-hydrogen',
   };
-  for (const provider of ['gemini-web', 'antigravity']) {
+  for (const [provider, expectedModel] of [['gemini-web', 'gemini-4-neon'], ['antigravity', 'gemini-4-hydrogen']]) {
     const plan = JSON.parse(execFileSync(root + '/bin/crouter', [provider, '--plan'], {encoding: 'utf8'}));
-    assert.equal(plan.model, 'gemini-4-hydrogen');
+    assert.equal(plan.model, expectedModel);
     assert.deepEqual(plan.tiers, geminiTiers);
   }
   const server = http.createServer((request, response) => {

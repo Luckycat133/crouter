@@ -6,7 +6,7 @@ PROVIDER_NAME="gemini-web"
 PROVIDER_DESC="Gemini Web models via local sticky-session HTTP gateway"
 
 BASE_URL=$(gemini_web_base_url)
-MODEL="gemini-4-hydrogen"
+MODEL="gemini-4-neon"
 CONTEXT_TOKENS="1048576"
 CLIENT_OUTPUT_TOKENS="128000"
 
