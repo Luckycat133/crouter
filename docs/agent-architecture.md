@@ -118,13 +118,15 @@ must be reported separately from real model-loading or interactive UI timing.
 
 ## Directory scope
 
-Directory snapshots bind a provider, canonical directory URLs, the inference endpoint and the billing surface to the credential digest for account-only catalogs. Model picking, launch limits, home inventory and unified model listings use the shared validator in `lib/catalog.js`. The home and plan can verify public or environment-bound snapshots without decrypting Keychain. The gateway compares authenticated directory scopes to its resolved candidates and advertises entries only when all candidates match. A stale same-scope snapshot remains available for offline browsing with a stale label. Declared model limits and the selected model are saved independently of catalog freshness.
+Directory snapshots bind a provider, canonical directory URLs, the inference endpoint and the billing surface to the credential digest for account-only catalogs. Model picking, launch limits, home inventory and unified model listings use the shared catalog API in `lib/catalog.js`. Pure model normalization, limits and pricing live in `lib/catalog-models.js`. The home and plan can verify public or environment-bound snapshots without decrypting Keychain. The gateway compares authenticated directory scopes to its resolved candidates and advertises entries only when all candidates match. A stale same-scope snapshot remains available for offline browsing with a stale label. Declared model limits and the selected model are saved independently of catalog freshness.
 
 ## Proxies and routing
 
 `bin/keypool-proxy` accepts candidate records `{url,type,token,model_map,label}`. Managed instances require a random session token. Candidates rotate on 401/402/403/429 or connection failure, with cross-request cooldown honoring longer `Retry-After` values. Preserve endpoint/header/model ownership through failover.
 
 `bin/gateway` serves `/v1/models` and routes authenticated `/v1/messages` by the first `<provider>/` model segment. Routes contain `prefix`, `auth_mode`, `candidates[]` and `models`. Default selection prefers configured Anthropic API, then credentialed remote routes, then unprobed local routes. `lib/proxy-common.js`, `route-build.js` and `provider-assets.js` hold shared primitives and JSON construction.
+
+Bonsai unified routes use the direct launcher’s side-effect-free model plan: the legacy model and alias use port 11438; the exact 2.5 model uses 11439. Explicit configured candidate URLs retain precedence. An unavailable 2.5 adapter cannot use the legacy candidate as fallback; the unified command does not start local model services. For implicit Bonsai 2.5 loopback candidates, the gateway requires the connected server socket to belong to the current OS user before sending HTTP; unverified sockets receive no request. Explicit URL/auth bindings are unchanged. The direct Bonsai 2.5 launcher checks the native listener’s OS owner and model at startup before attaching its adapter; an unverified native listener is not reused or stopped. A newly started adapter must also be attributable to the process created by the current session before Claude starts.
 
 `crouter all` switches model traffic only and defaults to a strict empty MCP profile. Native Claude login, Bedrock/Vertex/Foundry and provider session assets require direct launches. `all --check` checks configured structure and credential discovery; it neither proves live entitlement nor starts local providers.
 
@@ -136,7 +138,7 @@ layer without an HTTP response, a local 502 remains appropriate; earlier
 discarded errors are not replayed. Existing gateway processes must be recreated
 to load updated code.
 
-The unified gateway forwards client cancellation to its upstream HTTP request and response and stops pending retry waits. A normal completed request body is not a cancellation. Once response headers are forwarded, an upstream body error or premature close terminates the client response without changing candidates or replaying the request. Cancellation is scoped to one request and preserves other concurrent requests.
+Both proxies share request lifetime and final-response handling in `lib/proxy-common.js`. Each forwards client cancellation to its upstream HTTP request and response and the gateway stops pending retry waits. The direct keypool proxy drains intermediate auth/quota errors without buffering, rotates after completion or interruption, and streams the final error unchanged. A normal completed request body is not a cancellation. Once response headers are forwarded, an upstream body error or premature close terminates the client response without changing candidates or replaying the request. Cancellation is scoped to one request and preserves other concurrent requests.
 
 ## Model context metadata
 

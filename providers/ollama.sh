@@ -82,10 +82,14 @@ if ! printf "%s\n" "$_ollama_health" | grep -q crouter-ollama-heartbeat; then
   _OLLAMA_HEARTBEAT_PROXY_PID=$!
   for _ollama_proxy_try in 1 2 3 4 5 6 7 8 9 10; do
     curl -fsS --max-time 1 "$HEALTH_CHECK_URL" 2>/dev/null | grep -q crouter-ollama-heartbeat && break
+    kill -0 "$_OLLAMA_HEARTBEAT_PROXY_PID" 2>/dev/null || break
     sleep 0.2
   done
 fi
-curl -fsS --max-time 1 "$HEALTH_CHECK_URL" 2>/dev/null | grep -q crouter-ollama-heartbeat || die "Ollama heartbeat proxy failed to start at $BASE_URL"
+if ! curl -fsS --max-time 1 "$HEALTH_CHECK_URL" 2>/dev/null | grep -q crouter-ollama-heartbeat; then
+  eval "$POST_STOP"
+  die "Ollama heartbeat proxy failed to start at $BASE_URL"
+fi
 unset _local_selected_model _ollama_effort_cap _ollama_system_order_models _ollama_template_info _ollama_template_mode _ollama_health
 '
 

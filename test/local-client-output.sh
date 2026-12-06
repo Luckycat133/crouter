@@ -23,6 +23,9 @@ cat > "$REPO/lib/auth.sh" <<'AUTH'
 is_dual_source() { return 1; }
 resolve_auth() { AUTH_TOKEN=; printf 'auth\n' >> "$FIXTURE_SPY"; }
 check_auth() { return 0; }
+resolve_explicit_api_token() { :; }
+resolve_mode_token() { :; }
+resolve_default_account_token() { :; }
 AUTH
 : > "$REPO/lib/key-mgmt.sh"
 cat > "$REPO/lib/assets.sh" <<'ASSETS'

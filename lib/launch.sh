@@ -37,10 +37,6 @@ launch_claude() {
   # values with spaces survive. Everything is prepended in front of "$@".
   set -- "$CLAUDE_BIN" "$@"
 
-  # A managed profile is session-scoped. Strict MCP mode deliberately ignores
-  # user/project/global MCP definitions for this session, preventing duplicate
-  # tool names or provider credentials from crossing between Token Plans. An
-  # explicit caller-supplied MCP flag wins and disables automatic injection.
   if [ -n "${PROVIDER_MCP_CONFIG:-}" ]; then
     _has_mcp_override=0
     for _arg in "$@"; do
@@ -69,10 +65,6 @@ launch_claude() {
     IFS=$_old_ifs
   fi
 
-  # Bypass permissions mode. Enable via BYPASS_PERMISSIONS=1 in config.sh (default
-  # off). When on, inject --dangerously-skip-permissions unless the caller already
-  # passed --dangerously-skip-permissions or --permission-mode (avoid duplicates /
-  # conflicts). SECURITY: this disables all permission prompts for the session.
   if [ "${BYPASS_PERMISSIONS:-0}" = "1" ]; then
     _has_bypass=0
     for _arg in "$@"; do
@@ -86,8 +78,6 @@ launch_claude() {
     fi
   fi
 
-  # Reasoning effort (Claude Code --effort). Inject the provider default unless
-  # the user already passed --effort. Valid levels: low|medium|high|xhigh|max.
   _launch_effort=${EFFORT:-}
   case "$_launch_effort" in
     ""|low|medium|high|xhigh|max) ;;
@@ -104,34 +94,19 @@ launch_claude() {
     fi
   fi
 
-  if [ -n "$EXTRA_ENV" ]; then
+  for _env_block in "${EXTRA_ENV:-}" "${PROVIDER_ASSET_ENV:-}"; do
+    [ -n "$_env_block" ] || continue
     _old_ifs=$IFS
     IFS='
 '
-    for _pair in $EXTRA_ENV; do
+    for _pair in $_env_block; do
       [ -n "$_pair" ] && set -- "$_pair" "$@"
     done
     IFS=$_old_ifs
-  fi
-  if [ -n "${PROVIDER_ASSET_ENV:-}" ]; then
-    _old_ifs=$IFS
-    IFS='
-'
-    for _pair in $PROVIDER_ASSET_ENV; do
-      [ -n "$_pair" ] && set -- "$_pair" "$@"
-    done
-    IFS=$_old_ifs
-  fi
+  done
 
-  # Native cloud backends authenticate through their SDK credential chains.
-  # Export only provider-declared names in this launcher process so unexported
-  # config.sh assignments also reach the isolated child; env -i still drops
-  # every other variable. No indirect eval is needed.
   _native_pass_names=${PASSTHROUGH_ENV:-}
   if [ "${NATIVE_BACKEND:-}" = vertex ]; then
-    # POSIX sh has no variable-name iteration. `set` exposes shell variable
-    # names (including unexported config.sh values); only tightly validated
-    # Claude model region names may join the explicit provider allowlist.
     _vertex_region_names=$(set | LC_ALL=C sed -n 's/^\(VERTEX_REGION_CLAUDE_[A-Z0-9_]*\)=.*/\1/p')
     for _vertex_name in $_vertex_region_names; do
       if _vertex_region_name_ok "$_vertex_name"; then
@@ -148,9 +123,6 @@ launch_claude() {
     [ -n "$_pass_value" ] && set -- "$_pass_name=$_pass_value" "$@"
   done
 
-  # Native cloud backends own their built-in alias resolver. Passing literal
-  # aliases or example deployment IDs as pins can target an unavailable model.
-  # Only explicit user pins were forwarded by the native allowlist above.
   case ${NATIVE_BACKEND:-} in
     bedrock|vertex|foundry) ;;
     *)
@@ -180,10 +152,8 @@ launch_claude() {
   fi
   [ -z "$_client_compact_tokens" ] || set -- "CLAUDE_CODE_AUTO_COMPACT_WINDOW=$_client_compact_tokens" "$@"
 
-  # A local proxy (surface/keypool rotation or legacy dual-source failover) owns auth: Claude
-  # Code just talks to it with a placeholder credential.
   if [ -n "${NATIVE_BACKEND:-}" ]; then
-    : # Claude Code's native Bedrock/Vertex integration owns endpoint and auth.
+    :
   elif [ -n "${KEYPOOL_URL:-}" ] && [ "$_bypass" -eq 0 ]; then
     set -- "ANTHROPIC_BASE_URL=$KEYPOOL_URL" "$@"
     set -- "ANTHROPIC_API_KEY=${KEYPOOL_AUTH_TOKEN:-keypool-local}" "$@"
@@ -191,11 +161,6 @@ launch_claude() {
   elif [ "${AUTH_MODE:-}" = "keypool" ] && [ "$_bypass" -eq 0 ]; then
     die "keypool proxy not started"
   elif [ -n "$AUTH_TOKEN" ]; then
-    # Header shape matters. `_AUTH_SCHEME` is resolved from the provider:
-    #   bearer     -> Authorization: Bearer. Sending such a token as x-api-key
-    #                 gets it rejected upstream.
-    #   x-api-key  -> x-api-key              (Anthropic Console API key)
-    # Legacy providers leave it unset: keep the historical both-headers behavior.
     case "${_AUTH_SCHEME:-both}" in
       bearer)
         set -- "ANTHROPIC_AUTH_TOKEN=$AUTH_TOKEN" "$@" ;;
@@ -210,7 +175,6 @@ launch_claude() {
     set -- "ANTHROPIC_BASE_URL=${KEYPOOL_URL:-$BASE_URL}" "$@"
   fi
 
-  # Minimal, terminal-safe environment. No shell leftovers (NO_COLOR etc.).
   set -- "LANG=${LANG:-en_US.UTF-8}" "$@"
   set -- "COLORTERM=${COLORTERM:-truecolor}" "$@"
   set -- "TERM=${TERM:-xterm-256color}" "$@"
@@ -219,10 +183,6 @@ launch_claude() {
   set -- "USER=${USER:-${LOGNAME:-$(id -un)}}" "$@"
   set -- "HOME=$HOME" "$@"
 
-  # Run as a child (not exec) so POST_STOP and any local auth proxy are cleaned
-  # up. Cleanup is idempotent: the signal/EXIT traps and the normal path may all
-  # reach it, but the provider hook runs exactly once and cannot change Claude's
-  # exit status merely because a best-effort kill found an already-dead process.
   _crouter_cleanup_done=0
   _crouter_pending_signal=0
   _cg_pid=""
@@ -230,18 +190,22 @@ launch_claude() {
     [ "${_crouter_cleanup_done:-0}" -eq 0 ] || return 0
     _crouter_cleanup_done=1
     [ -n "${POST_STOP:-}" ] && eval "$POST_STOP" || true
-    [ -n "${KEYPOOL_PID:-}" ] && kill "$KEYPOOL_PID" 2>/dev/null || true
+    if [ -n "${KEYPOOL_PID:-}" ]; then
+      kill "$KEYPOOL_PID" 2>/dev/null || true
+      wait "$KEYPOOL_PID" 2>/dev/null || true
+    fi
     if command -v cleanup_provider_assets >/dev/null 2>&1; then
       cleanup_provider_assets || true
     fi
-    kill "${_cg_pid:-}" 2>/dev/null || true
+    if [ -n "${_cg_pid:-}" ]; then
+      kill "$_cg_pid" 2>/dev/null || true
+      wait "$_cg_pid" 2>/dev/null || true
+    fi
     return 0
   }
 
   _crouter_launch_signal() {
     _crouter_pending_signal=$1
-    # If the signal lands while the child is being created, defer the exit
-    # until $! has been captured so the child can still be reaped.
     [ -n "${_cg_pid:-}" ] || return 0
     _crouter_launch_cleanup
     exit "$_crouter_pending_signal"
@@ -252,8 +216,6 @@ launch_claude() {
   trap '_crouter_launch_signal 143' TERM
 
   [ "$_crouter_pending_signal" -eq 0 ] || exit "$_crouter_pending_signal"
-  # Save stdin before the asynchronous command: dash may replace fd 0 with
-  # /dev/null before applying the child's explicit redirections.
   exec 3<&0
   env -i "$@" <&3 3<&- &
   _cg_pid=$!
@@ -265,6 +227,7 @@ launch_claude() {
   fi
   wait "$_cg_pid"
   _rc=$?
+  _cg_pid=""
   trap - EXIT INT TERM
   _crouter_launch_cleanup
   if [ "$_rc" -eq 0 ] && [ "$_bypass" -eq 0 ] && [ "${LAUNCH_SAVE_ON_SUCCESS:-0}" -eq 1 ]; then

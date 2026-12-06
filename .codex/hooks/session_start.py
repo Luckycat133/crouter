@@ -5,7 +5,6 @@ import json
 import sys
 from pathlib import Path
 
-CONTEXT = '按 CLAUDE.md 与 .agents/SKILLS.md 路由；认证/路由/生命周期先读 docs/agent-architecture.md，供应商事实核对 docs/provider-audit.md 及官方资料。凭据与 endpoint/header/tier 绑定，保留 session 隔离，不读写用户凭据来做离线验证。路由或运行时代码变更后，跑受影响离线测试；现有 .githooks/pre-push 保持原样。配置保存、离线契约与真实端到端请求成功分别报告。'
 ROOT = Path(__file__).resolve().parents[2]
 
 def in_project(raw):
@@ -31,8 +30,15 @@ def main():
             if (isinstance(data, dict) and data.get('hook_event_name') == 'SessionStart'
                     and data.get('source') in ('startup', 'resume', 'compact', 'clear')
                     and in_project(data.get('cwd')) and in_project(str(Path.cwd()))):
-                result = {'hookSpecificOutput': {'hookEventName': 'SessionStart',
-                                                'additionalContext': CONTEXT}}
+                rule = ROOT / '.agents/rules/project-context.md'
+                if rule.resolve(strict=True) == rule:
+                    with rule.open(encoding='utf-8') as stream:
+                        source = stream.read(1025)
+                    _, separator, context = source.partition('\n---\n')
+                    context = context.strip()
+                    if len(source) <= 1024 and separator and 0 < len(context) <= 500:
+                        result = {'hookSpecificOutput': {'hookEventName': 'SessionStart',
+                                                        'additionalContext': context}}
     except (ValueError, TypeError, OSError, RuntimeError):
         pass
     print(json.dumps(result, ensure_ascii=False))

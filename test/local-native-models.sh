@@ -74,7 +74,16 @@ curl() {
   esac
 }
 lsof() {
-  case " $* " in *' -iTCP:8081 '*) [ "$_test_listener" != absent ] ;; *) return 1 ;; esac
+  case " $* " in
+    *' -iTCP:8081 '*) [ "$_test_listener" != absent ] ;;
+    *' -i4TCP@127.0.0.1:8081 '*)
+      [ "$_test_listener" != absent ] || [ -f "$TMP_DIR/native-start" ] || return 1
+      printf 'p%s\nu%s\n' "${_BONSAI_NATIVE_PID:-$$}" "$(id -u)" ;;
+    *' -i4TCP@127.0.0.1:11439 '*)
+      [ -f "$TMP_DIR/adapter-start" ] || return 1
+      printf 'p%s\nu%s\n' "$_BONSAI_PROXY_PID" "$(id -u)" ;;
+    *) return 1 ;;
+  esac
 }
 nohup() {
   if [ "$1" = node ]; then

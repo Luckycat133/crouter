@@ -1,6 +1,6 @@
 ---
 name: crouter-provider-dev
-description: Audit, update and integrate crouter model sources for Claude Code: subscription/API surfaces, exact model IDs, authenticated catalogs, local App proxies, native cloud backends and session tools. Use for provider model/configuration updates and contract regressions. Never infer subscription credentials from generic API keys.
+description: "Audit, update and integrate crouter model sources for Claude Code: subscription/API surfaces, exact model IDs, authenticated catalogs, local App proxies, native cloud backends and session tools. Use for provider model/configuration updates and contract regressions. Never infer subscription credentials from generic API keys."
 ---
 
 # crouter Provider Development

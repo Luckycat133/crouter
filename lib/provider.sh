@@ -107,6 +107,13 @@ load_provider() {
   MODEL_SUBAGENT=${MODEL_SUBAGENT:-$MODEL_HAIKU}
 }
 is_surface_provider() { [ "${AUTH_MODE:-}" = surfaces ]; }
+
+default_key_surface() {
+  if ! is_surface_provider; then printf '%s\n' main
+  elif [ -n "${PLAN_URL:-}" ]; then printf '%s\n' plan
+  else printf '%s\n' api
+  fi
+}
 resolve_model_id() {
   _rmi_model=$1
   # A deliberately registered public ID takes precedence over migration

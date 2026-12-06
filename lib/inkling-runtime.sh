@@ -1,5 +1,7 @@
 #!/bin/sh
 # The native Inkling launcher owns sampling, cache and speculative defaults.
+. "${LIB_DIR:-${ROOT_DIR:-.}/lib}/local-runtime.sh"
+
 inkling_model_plan() {
   case $1 in
     inkling-2-mini|inkling-2-mini:latest) ;;
@@ -17,21 +19,7 @@ inkling_model_plan() {
 inkling_native_identity() {
   _inkling_native_health=$(curl -fsS --max-time 3 http://127.0.0.1:8082/health 2>/dev/null) || return 1
   _inkling_native_models=$(curl -fsS --max-time 3 http://127.0.0.1:8082/v1/models 2>/dev/null) || return 1
-  node -e '
-    const fs = require("fs");
-    try {
-      const expected = fs.realpathSync(process.argv[1]);
-      const health = JSON.parse(process.argv[2]);
-      const models = JSON.parse(process.argv[3]);
-      if (health.status !== "healthy" || health.model_ready === false ||
-          fs.realpathSync(health.loaded_model) !== expected) process.exit(1);
-      const match = models.data?.find(row => {
-        try { return fs.realpathSync(row.id) === expected; } catch { return false; }
-      });
-      if (!match) process.exit(1);
-      process.stdout.write(match.id);
-    } catch { process.exit(1); }
-  ' "$_inkling_runtime_dir/model" "$_inkling_native_health" "$_inkling_native_models"
+  verify_mlx_native_model "$_inkling_runtime_dir/model" "$_inkling_native_health" "$_inkling_native_models"
 }
 
 inkling_adapter_identity() {
@@ -46,6 +34,13 @@ inkling_adapter_identity() {
           fs.realpathSync(h.upstream_model) !== expected) process.exit(1);
     } catch { process.exit(1); }
   ' "$_inkling_adapter_health" "$_inkling_selected_model" "$_inkling_runtime_dir/model"
+}
+
+inkling_stop() {
+  stop_reap_pid "${_INKLING_PROXY_PID:-}"
+  _INKLING_PROXY_PID=
+  stop_reap_pid "${_INKLING_NATIVE_PID:-}"
+  _INKLING_NATIVE_PID=
 }
 
 inkling_start() {
@@ -70,7 +65,10 @@ inkling_start() {
       _inkling_wait=$((_inkling_wait + 1))
       sleep 1
     done
-    [ -n "$_inkling_upstream_model" ] || die 'Inkling native service failed to become ready on port 8082; see /tmp/crouter-inkling-native.log'
+    if [ -z "$_inkling_upstream_model" ]; then
+      inkling_stop
+      die 'Inkling native service failed to become ready on port 8082; see /tmp/crouter-inkling-native.log'
+    fi
   fi
   MLX_INHERIT_DEFAULTS=1 MLX_HEARTBEAT_INTERVAL_MS=60000 MLX_PROXY_PORT=11440 MLX_UPSTREAM_HOST=127.0.0.1 MLX_UPSTREAM_PORT=8082 MLX_MODEL="$_inkling_selected_model" MLX_UPSTREAM_MODEL="$_inkling_upstream_model" nohup node "$ROOT_DIR/lib/anthropic-openai-proxy.mjs" >>/tmp/crouter-inkling-proxy.log 2>&1 &
   _INKLING_PROXY_PID=$!
@@ -79,18 +77,6 @@ inkling_start() {
     kill -0 "$_INKLING_PROXY_PID" 2>/dev/null || break
     sleep 0.2
   done
+  inkling_stop
   die 'Inkling adapter failed to become ready at http://127.0.0.1:11440'
-}
-
-inkling_stop() {
-  if [ -n "${_INKLING_PROXY_PID:-}" ]; then
-    kill "$_INKLING_PROXY_PID" 2>/dev/null || true
-    wait "$_INKLING_PROXY_PID" 2>/dev/null || true
-    _INKLING_PROXY_PID=
-  fi
-  if [ -n "${_INKLING_NATIVE_PID:-}" ]; then
-    kill "$_INKLING_NATIVE_PID" 2>/dev/null || true
-    wait "$_INKLING_NATIVE_PID" 2>/dev/null || true
-    _INKLING_NATIVE_PID=
-  fi
 }

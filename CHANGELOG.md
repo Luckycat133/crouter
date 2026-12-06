@@ -379,6 +379,27 @@ All notable changes to this local setup are documented in this file.
   previous behavior. No hard thinking-budget or disable guarantee is added.
 - Describe Bonsai's supported MLX/GGUF backends in its provider catalog entry.
 
+## [0.7.15] - 2026-12-02
+
+- Validate authenticated gateway request shapes before model routing. Null, arrays, scalars and non-string models return HTTP 400 without crashing the shared process.
+
+## [0.7.14] - 2026-12-02
+
+### Fixed
+
+- Direct keypool requests now stop upstream work when the client disconnects.
+  Interrupted forwarded responses close without replaying; concurrent requests
+  remain independent. Both proxies use the same lifecycle and stream handling.
+- Keypool auth/quota errors no longer accumulate response bodies in memory.
+  Intermediate errors drain before rotation; the final status, headers and body
+  stream directly to the client. Interrupted discarded errors rotate once.
+
+## [0.7.13] - 2026-11-29
+
+### Fixed
+
+- Dual-source launches fall back to the preferred account if the local proxy exits before reporting its port. Providers that require a pool still report a startup error.
+
 ## [0.7.12] - 2026-11-28
 
 ### Fixed
