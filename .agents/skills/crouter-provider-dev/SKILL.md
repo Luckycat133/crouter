@@ -25,6 +25,9 @@ Directory fields are MODELS_DISCOVERY (static/remote/auto/native), MODELS_API_UR
 
 Keep context, maximum output, compaction and effort separate. Leave unknown limits unset; model-specific audited caps must not be expanded by a generic directory value. Window annotations are client syntax, not permission to guess upstream IDs. Respect local model adapter settings and explicit auxiliary-tier choices.
 
+- Expose each model family once and pass per-session reasoning effort via Claude Code's effort control (defaulting to `medium` when supported) rather than splitting one model into separate catalog entries per thinking level.
+- Retire obsolete, unusable, or unrequested model variants cleanly from provider catalogs instead of accumulating noisy version entries or convoluted hide/block workarounds.
+
 ## Runtime and tools
 
 Select/normalize the model before PRE_START and account/proxy/assets startup. Catalog reads and save-only do not start inference services. Only owned processes may be stopped; shared ports are not ownership proof. Preserve env -i, POSIX sh/dash and native Claude login.
