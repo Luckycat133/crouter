@@ -2,16 +2,8 @@
 # Run an existing local provider hook in an owned worker while Claude opens.
 # The worker inherits the sealed plan and owns the original cleanup globals.
 local_session_worker() {
-  # A command substitution may have its own transient shell PID. Consume the
-  # actual job PID registered by the parent instead of deriving it through it.
-  _local_registration_wait=0
-  while [ ! -s "$_LOCAL_SESSION_DIR/worker.json" ]; do
-    _local_registration_wait=$((_local_registration_wait + 1))
-    [ "$_local_registration_wait" -lt 200 ] || exit 1
-    sleep 0.05
-  done
-  _local_self=$("$NODE_BIN" -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid))' "$_LOCAL_SESSION_DIR/worker.json") || exit 1
-  _local_self_stamp=$(LC_ALL=C ps -p "$_local_self" -o lstart=) || exit 1
+  # Install cleanup traps before waiting for registration so an early SIGTERM
+  # right after worker.json is written still runs POST_STOP deterministically.
   _local_guard=
   _local_worker_cleaned=0
   _local_worker_cleanup() {
@@ -27,6 +19,16 @@ local_session_worker() {
   trap '_local_worker_cleanup' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  # A command substitution may have its own transient shell PID. Consume the
+  # actual job PID registered by the parent instead of deriving it through it.
+  _local_registration_wait=0
+  while [ ! -s "$_LOCAL_SESSION_DIR/worker.json" ]; do
+    _local_registration_wait=$((_local_registration_wait + 1))
+    [ "$_local_registration_wait" -lt 200 ] || exit 1
+    sleep 0.05
+  done
+  _local_self=$("$NODE_BIN" -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid))' "$_LOCAL_SESSION_DIR/worker.json") || exit 1
+  _local_self_stamp=$(LC_ALL=C ps -p "$_local_self" -o lstart=) || exit 1
   (
     while [ "$(LC_ALL=C ps -p "$_LOCAL_PARENT_PID" -o lstart= 2>/dev/null)" = "$_LOCAL_PARENT_STAMP" ]; do sleep 1; done
     if [ "$(LC_ALL=C ps -p "$_local_self" -o lstart= 2>/dev/null)" = "$_local_self_stamp" ]; then kill -TERM "$_local_self" 2>/dev/null || true; fi

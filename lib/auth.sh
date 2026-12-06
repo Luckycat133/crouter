@@ -209,14 +209,22 @@ _launch_keypool_proxy() {
     _pool_attempt=$((_pool_attempt + 1))
   done
   rm -f "$_pool_output"
+  _kp_restore_traps() {
+    if command -v _crouter_prelaunch_cleanup >/dev/null 2>&1; then
+      trap '_crouter_prelaunch_cleanup; exit 130' INT
+      trap '_crouter_prelaunch_cleanup; exit 143' TERM
+    else
+      trap - INT TERM
+    fi
+  }
   if [ -z "$_pool_port" ]; then
     kill "$KEYPOOL_PID" 2>/dev/null || true
     wait "$KEYPOOL_PID" 2>/dev/null || true
     KEYPOOL_PID=""
-    trap - INT TERM
+    _kp_restore_traps
     return 1
   fi
-  trap - INT TERM
+  _kp_restore_traps
   KEYPOOL_URL="http://127.0.0.1:$_pool_port"
   export KEYPOOL_URL KEYPOOL_PID
 }
