@@ -756,7 +756,11 @@ vision projector and matching official Inkling DFlash2 draft through
 `SPLASH_INKLING_UNBOUND_MODEL_FILE`, `SPLASH_INKLING_UNBOUND_MMPROJ_FILE`
 and `SPLASH_INKLING_UNBOUND_DRAFT_DIR`. It reports the readable usage ID
 `inkling-2-mini-unbound-v3`; unsupported reference pricing remains zero.
-Its separate listener defaults to port 11574. The independent Ollama and
+Its separate listener defaults to port 11574. `qwen4` (`splash/qwen4-35b-a3b`,
+port 11577) accepts either a local MLX checkpoint directory
+(`SPLASH_QWEN4_MODEL_DIR`) or a GGUF file (`SPLASH_QWEN4_MODEL_FILE` /
+`SPLASH_QWEN4_MODEL_DIR`) with an optional vision projector
+(`SPLASH_QWEN4_MMPROJ_FILE`) and `SPLASH_QWEN4_DRAFT_DIR`. The independent Ollama and
 llama.cpp Unbound routes remain available.
 
 Local providers also accept user-registered model profiles. Registration

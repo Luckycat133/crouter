@@ -14,6 +14,7 @@ and `ollama` providers remain separate choices.
 | `qwen3.8` or `qwen3.8-original` | `splash/qwen3.8-27b` | EigenLabs Qwen3.8 27B original-weight 4bit MLX conversion | `http://127.0.0.1:11572` |
 | `qwen3.8-huihui` or `qwen3.8-abliterated` | `splash-huihui/qwen3.8-27b` | Huihui Qwen3.8 27B Abliterated 4bit MLX | `http://127.0.0.1:11573` |
 | `inkling-unbound` or `inkling-unbound-v3` | `inkling-2-mini-unbound-v3` | Inkling 2 Mini Unbound v3 Q4_K_M GGUF with vision projector | `http://127.0.0.1:11574` |
+| `qwen4` or `qwen4-35b-a3b` | `splash/qwen4-35b-a3b` | Qwen4 35B-A3B MLX directory or GGUF + optional vision projector | `http://127.0.0.1:11577` |
 
 Additional Splash models can be registered with a local source directory
 using [generic local models](generic-local-models.md). The five rows above
@@ -83,11 +84,17 @@ export SPLASH_QWEN38_MODEL_DIR='/path/to/Qwen3.8-27B-EigenLabs-4bit-mtp'
 export SPLASH_QWEN38_DRAFT_DIR='/path/to/Qwen3.8-27B-DFlash2'
 export SPLASH_QWEN38_HUIHUI_MODEL_DIR='/path/to/Qwen3.8-27B-Huihui-Abliterated-MLX-4bit/4bit'
 export SPLASH_QWEN38_HUIHUI_DRAFT_DIR='/path/to/Qwen3.8-27B-DFlash2'
+export SPLASH_QWEN4_MODEL_FILE='/path/to/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00001-of-00002.gguf' # or SPLASH_QWEN4_MODEL_DIR for an MLX dir
+export SPLASH_QWEN4_MMPROJ_FILE='/path/to/mmproj-BF16.gguf' # optional, only with GGUF target
+export SPLASH_QWEN4_DRAFT_DIR='/path/to/Qwen4-35B-A3B-Dflash2'
 ```
 
-The four checkpoint-directory targets and all drafts must be existing local
-directories. Only the Unbound entry accepts a GGUF file target; it also requires
-an existing GGUF vision projector file. The official Inkling entry uses the
+The checkpoint-directory targets and all drafts must be existing local
+directories. Inkling Unbound requires a GGUF file target and an existing GGUF
+vision projector file. Qwen4 accepts either a local MLX checkpoint directory
+(`SPLASH_QWEN4_MODEL_DIR`) or a local GGUF file (`SPLASH_QWEN4_MODEL_FILE` /
+`SPLASH_QWEN4_MODEL_DIR`) with an optional GGUF vision projector file
+(`SPLASH_QWEN4_MMPROJ_FILE`). The official Inkling entry uses the
 original checkpoint directly and does not require a separately re-quantized
 MLX copy. The Unbound entry selects its own GGUF and projector sources. The
 Qwen3.6 entry selects the vision MLX directory. Qwen3.8 entries bind their respective existing MLX checkpoint
@@ -122,19 +129,20 @@ Other local settings are optional:
 | `SPLASH_QWEN38_PORT` | `11572` | Qwen3.8 original-weight loopback listener |
 | `SPLASH_QWEN38_HUIHUI_PORT` | `11573` | Qwen3.8 Huihui loopback listener |
 | `SPLASH_INKLING_UNBOUND_PORT` | `11574` | Inkling Unbound GGUF loopback listener |
+| `SPLASH_QWEN4_PORT` | `11577` | Qwen4 loopback listener |
 | `SPLASH_STATE_DIR` | `${XDG_STATE_HOME:-$HOME/.local/state}/crouter/splash` | Private process/lease records and server logs |
 | `SPLASH_STARTUP_TIMEOUT_SECONDS` | `900` | Readiness wait, not an inference timeout |
 
-All five ports must be distinct integers from 1 to 65535. Keep source paths
+All six ports must be distinct integers from 1 to 65535. Keep source paths
 local to `config.sh`; provider source does not contain machine-specific
 volume paths or credentials.
 
 ## Splash defaults and client context
 
 The lifecycle helper starts the selected model with its engine model ID,
-local model source, draft directory, required Unbound projector file and port.
-Among these built-in presets, only Unbound GGUF adds `--mmproj`; the other four selections
-keep their checkpoint-directory source flags.
+local model source, draft directory, optional/required GGUF projector file and port.
+Among these built-in presets, Unbound GGUF and GGUF-backed Qwen4 add `--mmproj` when
+configured; directory-backed selections keep their checkpoint-directory source flags.
 
 Splash requires an owner/repository engine ID. Official Inkling and Unbound
 therefore use `splash/inkling-2-mini` and

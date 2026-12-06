@@ -2,6 +2,12 @@
 
 All notable changes to this local setup are documented in this file.
 
+## [0.8.7] - 2026-12-06
+
+### Changed
+
+- Allow `splash/qwen4-35b-a3b` (`qwen4`) in the `splash` provider to bind either a local MLX checkpoint directory or a local GGUF checkpoint (`SPLASH_QWEN4_MODEL_FILE` / `SPLASH_QWEN4_MODEL_DIR`) with an optional vision projector (`SPLASH_QWEN4_MMPROJ_FILE`, `--mmproj`), enforcing GGUF projector identity verification before lease reuse or release.
+
 ## [0.8.6] - 2026-12-05
 
 ### Added
