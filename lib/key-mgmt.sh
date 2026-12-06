@@ -19,6 +19,10 @@ cmd_add_interactive() {
   done
 
   _cai_file=$(mktemp "${TMPDIR:-/tmp}/crouter-add.XXXXXX") || die "add: cannot create a temporary file"
+  _cai_cleanup() { rm -f "${_cai_file:-}"; }
+  trap '_cai_cleanup' EXIT
+  trap '_cai_cleanup; exit 130' INT
+  trap '_cai_cleanup; exit 143' TERM
   _cai_total=0
   _cai_missing=0
   for _cai_name in $(provider_names); do
@@ -37,7 +41,7 @@ EOF
   done
 
   if [ ! -s "$_cai_file" ]; then
-    rm -f "$_cai_file"
+    _cai_cleanup; trap - EXIT INT TERM
     info "every one of the $_cai_total providers already has a credential"
     info "note  'crouter add --all' picks any provider, to add or rotate a key"
     return 0
@@ -59,7 +63,7 @@ EOF
   IFS= read -r _cai_choice || _cai_choice=
   case $_cai_choice in
     ''|q|Q|quit|exit)
-      rm -f "$_cai_file"
+      _cai_cleanup; trap - EXIT INT TERM
       info "cancelled"
       return 0 ;;
   esac
@@ -75,7 +79,7 @@ EOF
       done < "$_cai_file"
       ;;
   esac
-  rm -f "$_cai_file"
+  _cai_cleanup; trap - EXIT INT TERM
   [ -n "$_cai_pick" ] || die "add: '$_cai_choice' is not one of the $_cai_shown listed providers"
 
   load_provider "$_cai_pick"

@@ -183,6 +183,17 @@ build_surface_candidates() {
 _launch_keypool_proxy() {
   KEYPOOL_AUTH_TOKEN=$(_new_local_proxy_token) || die "failed to generate a local keypool token"
   _pool_output=$(mktemp -t keypool.XXXXXX) || return 1
+  KEYPOOL_PID=""
+  _kp_startup_cleanup() {
+    rm -f "${_pool_output:-}"
+    if [ -n "${KEYPOOL_PID:-}" ]; then
+      kill "$KEYPOOL_PID" 2>/dev/null || true
+      wait "$KEYPOOL_PID" 2>/dev/null || true
+      KEYPOOL_PID=""
+    fi
+  }
+  trap '_kp_startup_cleanup; exit 130' INT
+  trap '_kp_startup_cleanup; exit 143' TERM
   KEYPOOL_CANDIDATES="$1" KEYPOOL_PORT=0 KEYPOOL_CLIENT_TOKEN="$KEYPOOL_AUTH_TOKEN" \
     CROUTER_CANDIDATE_COOLDOWN_MS="${CROUTER_CANDIDATE_COOLDOWN_MS:-300000}" \
     "$NODE_BIN" "$BIN_DIR/keypool-proxy" > "$_pool_output" 2>/dev/null &
@@ -202,8 +213,10 @@ _launch_keypool_proxy() {
     kill "$KEYPOOL_PID" 2>/dev/null || true
     wait "$KEYPOOL_PID" 2>/dev/null || true
     KEYPOOL_PID=""
+    trap - INT TERM
     return 1
   fi
+  trap - INT TERM
   KEYPOOL_URL="http://127.0.0.1:$_pool_port"
   export KEYPOOL_URL KEYPOOL_PID
 }
