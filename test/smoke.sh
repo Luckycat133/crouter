@@ -3,11 +3,18 @@
 # Requires no keychain entry or network access.
 set -u
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-GATEWAY="$ROOT_DIR/bin/crouter"
 fail=0
 
-# Create a temporary mock claude binary so the test doesn't depend on a global installation.
+# Create a temporary mock claude binary and an isolated checkout root without host config.sh.
 MOCK_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'mock_claude')
+HERMETIC_ROOT="$MOCK_DIR/hermetic-root"
+mkdir -p "$HERMETIC_ROOT/bin"
+cp "$ROOT_DIR/bin/crouter" "$HERMETIC_ROOT/bin/crouter"
+chmod +x "$HERMETIC_ROOT/bin/crouter"
+ln -s "$ROOT_DIR/lib" "$HERMETIC_ROOT/lib"
+ln -s "$ROOT_DIR/providers" "$HERMETIC_ROOT/providers"
+ln -s "$ROOT_DIR/VERSION" "$HERMETIC_ROOT/VERSION"
+GATEWAY="$HERMETIC_ROOT/bin/crouter"
 MOCK_CLAUDE="$MOCK_DIR/claude"
 cat > "$MOCK_CLAUDE" << 'EOF'
 #!/bin/sh
