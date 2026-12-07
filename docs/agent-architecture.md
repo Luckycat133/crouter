@@ -9,6 +9,7 @@ Read when changing provider declarations, credential resolution, launch isolatio
 - `BASE_URL`, `MODEL`, `MODEL_OPUS`, `MODEL_SONNET`, `MODEL_HAIKU`, `MODEL_SUBAGENT` define endpoints and model aliases. `EFFORT` passes through as Claude Code `--effort`.
 - `MODEL_ID_ALIASES` accepts space-separated `alias=id` entries. Put aliases containing spaces in `MODEL_LABEL_ALIASES`, one exact `label=id` entry per line. The launcher validates the resolved ID and rejects `MODEL_BLOCKED_IDS` before writing state or running startup hooks.
 - `MODEL_EFFORT_OVERRIDES` lists exact `id=effort` entries that apply when saving or launching a model. `MODEL_SELF_ROUTE_MODELS` maps every tier to the selected ID for the listed models, or for every model when the field is exactly `*`.
+- `MODEL_ENDPOINT_OVERRIDES` binds exact advertised model IDs to separate native URLs in unified routes. It is restricted to unauthenticated providers with credential-free HTTP loopback URLs; it does not run startup hooks or provide a protocol adapter.
 - `CONTEXT_TOKENS`, `MAX_OUTPUT_TOKENS` and `AUTO_COMPACT_TOKENS` separately set the Claude Code context, output and compaction limits. Omit unknown limits. Keep declared limits scoped to their model.
 - `AUTH_MODE` supports `keychain`, `env`, `command`, `static`, `none`, `keypool`, `surfaces`, and `native`. `AUTH_REFERENCE` identifies a Keychain service, environment variable or command. `AUTH_KEYCHAIN_FALLBACK` is used only if an `env` credential is unset.
 - Explicit `surfaces` bind `PLAN_URL`, `PLAN_AUTH_TYPE`, `PLAN_KEY_ENV`, `PLAN_KEYS`, `PLAN_MODEL*` and their `API_*` counterparts. Prefer plan candidates before API candidates; never cross-multiply keys and URLs.
@@ -25,9 +26,99 @@ Read when changing provider declarations, credential resolution, launch isolatio
 
 `PRE_START` may start and health-check the planned service. A compatible relay can be reused. An incompatible Ollama relay produces a diagnostic and stays running. `POST_STOP` stops only resources owned by the session.
 
+A native startup hook may return `RUNTIME_CONTEXT_TOKENS` for the direct Claude
+client after the planned backend is ready. `lib/launch.sh` validates a positive
+integer no larger than the sealed planned context and injects that value into
+the client environment. The actual window also supplies the default
+`CLAUDE_CODE_AUTO_COMPACT_WINDOW`; an explicit smaller `AUTO_COMPACT_TOKENS`
+is preserved, while one exceeding the runtime window rejects launch and
+runs session cleanup. It does not change the saved plan or set the backend
+context; provider loading resets the runtime field between sessions.
+Interactive Splash launches are the explicit exception to the ready-before-
+client ordering: `RUNTIME_CONTEXT_TOKENS` can carry the sealed provisional
+ceiling while the per-session gate's `frontend.json` records
+`context_pending: true`. It becomes a usable backend capacity only after
+native verification and the gate's capacity check. `-p` / `--print` retains
+the synchronous actual-context path described above.
+
+## Generic local model registry
+
+`lib/local-model-profiles.js` reads schema-1 `models` entries from
+`CROUTER_LOCAL_MODELS_FILE` or
+`${XDG_CONFIG_HOME:-$HOME/.config}/crouter/local-models.json`. The registry is
+local configuration, not a discovery download or a model installer. It merges
+with built-in catalogs and binds each exact provider/ID to its own sealed
+source, backend, executable, ports and optional limits. A matching registry
+entry explicitly takes precedence over the built-in preset for future
+launches; absence of that entry preserves the original launcher and tuning.
+`--replace` is required to replace an existing registry entry. Exact
+registered IDs resolve before legacy aliases; registering Splash `inkling`
+explicitly therefore overrides alias interpretation for that selection. IDs
+cannot begin with `-` or contain empty/dot path segments. For generic Splash
+names needing normalization, private hashed engine IDs and official served-name
+aliases preserve the public name, including `@`, brackets or nested slashes.
+Built-in identity mappings remain unchanged.
+
+Generic backends are MLX-VLM, llama.cpp and Splash; Bonsai selects one of the
+first two as a family profile. This does not implement MLX-LM. Managed
+arguments bind local source, loopback ports and served identity, plus optional
+local draft/projector. Extra arguments cannot replace managed transport,
+source, model identity or credentials. MLX-VLM uses the existing adapter to
+map the public ID to the source and inherits defaults. llama.cpp also uses
+the existing compatibility adapter and omits forced context flags. Splash
+uses a local `--model-dir`. Backend imports and model resolution stay offline;
+missing required local assets fail rather than triggering downloads. MLX-VLM
+accepts a Python interpreter, not a binary override or separate GGUF projector;
+llama.cpp/Splash accept a binary, not a Python override. A llama.cpp draft
+requires an explicit installed-backend speculation policy. The lifecycle module
+does not read/store inference bodies; retained backend/adapter stderr logs are
+not guaranteed to be free of native error content.
+
+Unspecified context, output and effort remain unknown, with no guessed 1M
+window or max effort. Synchronous launch can consume actual context before
+starting Claude. Early interactive launch with unknown context leaves Claude's
+own unknown-model window unchanged; readiness does not dynamically update an
+already running client's window. Early interactive entry and synchronous
+print/override behavior apply to registry launches.
+Registered endpoints appear in unified route metadata, but `all` still does
+not acquire leases or cold-start models. Distinct concurrent profiles need
+distinct listener ports. See [generic local models](generic-local-models.md).
+
+## Interactive local startup ordering
+
+Direct interactive `mlx-vlm`, `llama-cpp` and `bonsai` launches use the same
+session wait transport as the Splash early-entry path, with a provider worker
+instead of Splash lease acquisition. The launcher seals the selected plan
+first. Its owned background worker invokes the original provider start hook
+and keeps that hook's native identity, context allocation, adapter health and
+source checks. Claude Code opens against an ephemeral HTTP loopback frontend
+while those checks and loading continue. Configured native and adapter ports
+stay unchanged behind it.
+
+The gate forwards a request only after the worker reports full readiness. It
+passes the existing Anthropic-facing bodies and streams unchanged, adds no
+request replay, and does not replace the providers' existing protocol adapter.
+A loading/error state is not proof of successful model inference. The worker
+owns its provider stop hook, so exit stops the session's gate and worker and
+runs the same cleanup contract: only session-started resources are stopped;
+compatible services reused without ownership remain running. Existing client
+sessions are not modified.
+
+`-p` / `--print` keeps the original synchronous start-before-client path.
+`CROUTER_LOCAL_WAIT_FOR_READY=1` selects that path for interactive launches of
+these three providers. Help, version, catalog, `--plan` and `--apply-only` do
+not load a backend. This ordering change preserves declared client limits and
+backend inference defaults; it does not add Splash's provisional-context
+mechanism to these providers. Ollama keeps its current service/relay checks
+and native lazy loading. Splash retains its separate
+`SPLASH_WAIT_FOR_READY=1` override and verified-context contract.
+
+See [local startup behavior](local-fast-entry.md). Offline worker/gate tests
+must be reported separately from real model-loading or interactive UI timing.
+
 ## Directory scope
 
-Directory snapshots bind a provider, canonical directory URLs, the inference endpoint and the billing surface to the credential digest for account-only catalogs. Model picking, launch limits, home inventory and unified model listings use the shared validator in `lib/catalog.js`. The home and plan can verify public or environment-bound snapshots without decrypting Keychain. The gateway compares authenticated directory scopes to its resolved candidates and advertises entries only when all candidates match. A stale same-scope snapshot remains available for offline browsing with a stale label. Declared model limits and the selected model are saved independently of catalog freshness.
+Directory snapshots bind a provider, canonical directory URLs, the inference endpoint and the billing surface to the credential digest for account-only catalogs. Model picking, launch limits, home inventory and unified model listings use the shared catalog API in `lib/catalog.js`. Pure model normalization, limits and pricing live in `lib/catalog-models.js`. The home and plan can verify public or environment-bound snapshots without decrypting Keychain. The gateway compares authenticated directory scopes to its resolved candidates and advertises entries only when all candidates match. A stale same-scope snapshot remains available for offline browsing with a stale label. Declared model limits and the selected model are saved independently of catalog freshness.
 
 ## Proxies and routing
 
@@ -39,10 +130,315 @@ Bonsai unified routes use the direct launcher’s side-effect-free model plan: t
 
 `crouter all` switches model traffic only and defaults to a strict empty MCP profile. Native Claude login, Bedrock/Vertex/Foundry and provider session assets require direct launches. `all --check` checks configured structure and credential discovery; it neither proves live entitlement nor starts local providers.
 
-The unified gateway forwards client cancellation to its upstream HTTP request and response and stops pending retry waits. A normal completed request body is not a cancellation. Once response headers are forwarded, an upstream body error or premature close terminates the client response without changing candidates or replaying the request. Cancellation is scoped to one request and preserves other concurrent requests.
+If the final allowed candidate returns HTTP 401/402/403/429, the unified gateway
+forwards that response's status, body and headers (including `Retry-After`)
+unchanged. Earlier rejected candidates still fail over before any response is
+committed to the client. If the final attempt instead fails at the transport
+layer without an HTTP response, a local 502 remains appropriate; earlier
+discarded errors are not replayed. Existing gateway processes must be recreated
+to load updated code.
+
+Both proxies share request lifetime and final-response handling in `lib/proxy-common.js`. Each forwards client cancellation to its upstream HTTP request and response and the gateway stops pending retry waits. The direct keypool proxy drains intermediate auth/quota errors without buffering, rotates after completion or interruption, and streams the final error unchanged. A normal completed request body is not a cancellation. Once response headers are forwarded, an upstream body error or premature close terminates the client response without changing candidates or replaying the request. Cancellation is scoped to one request and preserves other concurrent requests.
+
+## Model context metadata
+
+`bin/gateway` annotates `GET /v1/models` rows with `context_length` and
+`max_input_tokens` (an Anthropic-compatible alias of the same input-side
+bound), plus `max_output_tokens`, only when the route's model metadata holds
+a known, valid limit for that exact model — e.g. 1,048,576 or 262,144
+tokens. Unknown limits are omitted rather than guessed. Metadata is scoped
+per provider, endpoint, origin, surface and credential digest: a stale cache
+or another account's directory can never leak into this route's models.
+
+`lib/route-build.js` assembles the metadata from directory catalog metadata,
+account-live catalog metadata, and declared limits
+(`CONTEXT_TOKENS`, `MAX_OUTPUT_TOKENS`, `MODEL_CONTEXT_OVERRIDES`). For each
+exact model the effective context/output bound is the smaller of the declared
+limit and the catalog value — declaration and directory intersect at the
+minimum, and neither side is treated as statically dominant. The primary
+model's declared output cap is applied when set.
+`lib/unified.sh` forwards those declared limits into unified gateway route
+construction but still sets no global 1M window, so `crouter all` exposes
+per-model metadata without forcing every model to a 1M context window.
+
+Claude Code 2.1.316 gateway discovery reads only `id`, `display_name` and
+`description`; the extra context fields do not change any model's window in
+Claude Code. They are intended for HAPI and other integration consumers.
+Per-provider `MAX_CONTEXT` environment variables continue to apply as before;
+do not claim `crouter all` natively applies per-model windows.
 
 ## Ollama transport
 
 Current model defaults, effort and per-model window caps are defined in `providers/ollama.sh`; read that file instead of copying a dated model catalog into instructions. The session-owned relay in `lib/ollama-heartbeat-proxy.mjs` listens on port 11435 and sends transport-only SSE comments every 60 seconds during upstream silence. Preserve upstream response events and session-owned cleanup.
 
 DeepSeek request handling preserves the requested thinking/effort fields and reports effective local behavior without claiming unsupported budget control. Its text-only image fallback is deliberately model-scoped; other models retain their multimodal input. Changes here need focused offline coverage for model selection/caps, thinking pass-through, image scope, heartbeat interval, relay fidelity and cleanup.
+
+Ollama profiles bind declared client windows to exact IDs in
+`MODEL_CONTEXT_OVERRIDES` and pin tiers through `MODEL_SELF_ROUTE_MODELS`.
+`inkling-2-mini-unbound-v3` and its normalized `:latest` tag declare
+1,048,576 tokens. The Ollama model definition owns its `num_ctx`, batch size,
+and DFlash2 settings. The relay forwards requests to Ollama without injecting
+inference options. The original `inkling-2-mini` has a separate tuned `mlx-vlm` preset; a real
+installed Ollama model with that ID can also use the native Ollama route.
+Unknown installed Ollama IDs inherit their saved native defaults without a
+blanket medium/max effort, while exact known presets retain their overrides.
+
+Qwen3.8 reference-price naming is opt-in through
+`OLLAMA_QWEN38_PRICING_ALIASES=1` in the local `config.sh`; the default keeps
+legacy IDs unchanged. With the flag enabled, `MODEL_ID_ALIASES` resolves
+`qwen3.8-abliterated:27b-dflash` to `abliterated-dflash/qwen3.8-27b` and
+`qwen3.8:27b-dflash` to `dflash/qwen3.8-27b`. The two explicit new
+namespace aliases normalize `:latest` to the untagged form even without the
+opt-in, so choosing a native catalog entry preserves the same plan. Other
+tags remain distinct. These are native Ollama copies
+of the respective manifests, retaining their parameters and model identity.
+Both aliases declare a 262,144-token window, self-route every tier and use
+11435, never the bare `qwen3.8-27b` MLX route. The abliterated copy keeps
+medium effort; the standard copy joins the relay's exact DFlash allowlist
+and retains xhigh. The DFlash capability marker is
+`qwen38-dflash-named-effort-v2`, so a running relay that cannot handle the
+new standard alias is rejected for reuse without stopping its current work.
+Vibe's current provider-prefix matcher associates the untagged alias names
+with the standard `qwen3.8-27b` reference price. No Vibe CLI patch, raw
+transcript rewrite or historical upload migration is involved. Native copy
+creation and CLI `--plan` / `--apply-only` do not load models.
+
+The optional Ollama-to-Songe integration was retired in 0.7.28. Ollama Qwen
+DFlash selections use the direct relay, including their existing reference-price
+aliases. There was no standalone `songe` provider. The retired Songe-only
+`qwen3.6-hauhau:35b-a3b-mlx` selection and its `:latest` form are blocked by
+shared model validation. Direct launch reports `crouter splash --model qwen3.6`
+as the replacement; catalogs filter the IDs, and the unified gateway rejects
+them as unknown models. The Hauhau GGUF ID
+`qwen3.6-hauhau:35b-a3b-q4_k_p` still selects the Ollama relay. This change
+removes no Songe application, model files, data or running service.
+
+## Configured local model client budgets
+
+The Ollama model planner clears CLIENT_OUTPUT_TOKENS for each selection and
+sets128000 only for the configured standard/abliterated Qwen3.8 DFlash IDs and
+the Qwen3.6 Hauhau GGUF ID. Bonsai2.5 declares the same fallback.
+Aliases normalize first; unknown models and other Ollama routes keep their
+existing output policy. Model-output capability remains unknown; an explicit
+model/user output limit still wins. Native sampling/context/batch/drafting is
+not overridden. See [the exact scope](local-client-output.md).
+
+## Inkling Claude Code output budget
+
+Both Inkling providers declare a separate `CLIENT_OUTPUT_TOKENS=128000` fallback.
+For their real, unknown model IDs this selects Claude Code's documented software
+ceiling instead of its32000 default, without claiming a model-output capability.
+`MAX_OUTPUT_TOKENS` from an explicit model/user limit takes precedence. Launch
+plans retain unknown top-level `maxOutputTokens:null` and report the configured
+client budget/source under `client.outputBudgetTokens` / `outputBudgetSource`.
+Provider loading resets the fallback to prevent leakage. This only affects the
+Claude child environment, not native inference arguments or global settings.
+See [the complete contract](inkling-claude-output.md).
+
+## Inkling native transport
+
+`providers/mlx-vlm.sh` declares the independent `mlx-vlm` provider, default
+`inkling-2-mini:latest`, with `inkling-2-mini` also accepted. Without a registry
+override, its built-in preset uses `lib/inkling-runtime.sh`, adapter 11440 and
+native 8082; no Ollama discovery, readiness or inference endpoint is involved.
+Additional MLX-VLM entries come from the generic local registry. Real installed
+Ollama Inkling models remain independently selectable through Ollama;
+`OLLAMA_INKLING_MLX_VLM` is no longer used. Retired pseudo-MLX aliases remain
+blocked with a native-provider replacement command.
+
+The native directory is `INKLING_MLX_RUNTIME_DIR` or
+`$HOME/.local/share/local-llm/inkling-mlx-vlm`. crouter invokes its existing
+`start-server.sh` without inference arguments. Native sampling/APC/DSpark
+settings stay in the backend, and `MLX_INHERIT_DEFAULTS=1` prevents adapter
+sampler defaults from masking them while preserving explicit request fields.
+
+Before reuse or adapter startup, native `/health` must be healthy and not
+explicitly unready, and both `loaded_model` and a `/v1/models` ID must resolve
+to native `model` by realpath. Adapter health must match the exact selected
+ID, upstream, native model and inheritance mode. Conflicting or unverifiable
+listeners are rejected without replacement. Only PIDs created by this
+session are stopped; the native launcher's exec chain preserves that PID.
+Planning and save-only use pure model selection and never start a service.
+Both IDs keep the 1,048,576 client window and all tiers on the same ID.
+
+The local launcher reuses Bonsai-demo’s existing `.venv-vlm`, upgraded in
+place to official mlx-vlm 0.8.1; it has no separate Inkling venv. It uses
+original weights and bundled DSpark, and retains BF16 KV because the
+Inkling-specific Q8 path is incompatible. Offline fixtures verify transport
+and lifecycle, not actual model inference or cache hit performance. This
+startup path applies only to direct `crouter mlx-vlm` launches; interactive
+launches use the background worker and wait gate described above. `crouter all`
+does not implement per-model native startup.
+
+## Inkling Unbound llama.cpp transport
+
+`providers/llama-cpp.sh` is independent of Ollama and the original `mlx-vlm`
+provider. Its built-in preset is `inkling-2-mini-unbound-v3`, with
+`:latest` normalized to the same ID and all tiers self-routed. The configured
+window is 524,288 by default. `INKLING_UNBOUND_CONTEXT_TOKENS` also accepts
+1048576 when the native launcher declares 1M. Unknown selections fail before state is saved or services
+are started. `lib/llama-cpp-runtime.sh` consumes the sealed plan and uses
+adapter 11441 → native 8085. The native directory is
+`INKLING_UNBOUND_RUNTIME_DIR` or
+`$HOME/.local/share/local-llm/inkling-unbound-llama`.
+
+Only `PRE_START` executes native `start-server.sh --check`, whose JSON declares
+`model_path`, `alias` and `context_tokens`. The declaration must match the exact
+alias and the configured context. The declared model path must be absolute, native health
+must be `ok`, `/props.model_path` must match the declared file by realpath,
+the actual per-slot `n_ctx` must meet the declared window, and `/v1/models`
+must contain the alias. This verifies allocation and model identity. Compatible
+native listeners are reused.
+A native launch receives no crouter inference arguments, and the
+adapter uses `MLX_INHERIT_DEFAULTS=1`. Its health must match selected ID,
+upstream, upstream ID and inheritance mode. Conflicting listeners are rejected
+without replacement; cleanup stops only session-created PIDs. Planning,
+save-only and catalog operations remain offline. Interactive launch moves
+these same checks into the owned worker; synchronous print/override launches
+retain the original order. Unified mode does not add per-model startup.
+
+The shared Anthropic/OpenAI adapter translates explicit
+`output_config.effort` only for the exact native Bonsai 2.5 and Inkling IDs.
+Bonsai 2.5 accepts `low`, `medium`, `xhigh` (Claude high/max map to `xhigh`);
+Inkling preserves named levels, including `max` which its template maps to
+0.99. Both top-level `reasoning_effort` and template kwargs carry the same
+translated value. Missing effort preserves native defaults, explicit fields
+override legacy adapter defaults, invalid levels return 400 before an upstream
+request, and unrelated model IDs retain prior behavior. Budget and hard-disable
+semantics are not added by this translation.
+
+## Bonsai transport
+
+`crouter bonsai` dispatches to the independent `bonsai` provider. Its
+`ternary-bonsai-2.5-27b` model (alias `bonsai`) pins all model tiers and
+declares a 262,144-token client context. The session-owned Anthropic adapter
+listens on port 11439 and forwards to the native service on port 8081.
+`MLX_INHERIT_DEFAULTS=1` leaves output, sampler, cache, KV and MTP settings
+to the native backend.
+
+Only `PRE_START` performs native checks and startup. Under `$BONSAI_DEMO_DIR` (default sibling `Bonsai-demo`), an installed executable `scripts/start_bonsai25_agent_server.sh` is preferred when no compatible service exists. It is started without inference arguments; its no-model-load `--check` JSON declares the expected GGUF `model_path`. A GGUF listener must report `/health.status == "ok"`, `/props.model_path` with the same realpath, and `/v1/models` containing the exact `ternary-bonsai-2.5-27b` alias. The adapter forwards that friendly upstream ID.
+
+MLX reuse requires `/health.status == "healthy"` and matching realpaths for
+`/health.loaded_model`, a `/v1/models` ID and the
+`models/Ternary-Bonsai-2.5-27B-mlx-2bit` pack. The MLX identity check is
+self-contained. If the GGUF wrapper is unavailable and the port is free,
+startup uses `scripts/start_mlx_server.sh` with family `bonsai25`, size
+`27B` and port `8081`. Compatible listeners are reused without ownership,
+incompatible occupied ports are rejected, and `bonsai_stop` stops only
+session-started PIDs. Planning and save-only operations stay offline.
+`crouter bonsai` handles per-model startup on the direct provider path,
+using the owned worker and wait gate for interactive entry while preserving
+these readiness and cleanup checks.
+
+
+## Splash native transport
+
+`providers/splash.sh` selects the official Inkling 2 Mini checkpoint
+(`inkling-2-mini`), HauhauCS Qwen3.6 vision MLX
+(`hauhau/qwen3.6-35b-a3b`), EigenLabs Qwen3.8 27B original-weight 4bit MLX
+(`splash/qwen3.8-27b`), Huihui Qwen3.8 27B Abliterated 4bit MLX
+(`splash-huihui/qwen3.8-27b`) or Inkling 2 Mini Unbound v3 Q4_K_M GGUF
+(`inkling-2-mini-unbound-v3`). `MODEL_SETUP` resolves the model-specific source
+paths, loopback port and service name without I/O. The respective default
+ports are 11570, 11571, 11572, 11573 and 11574. All logical Claude tiers, subagents
+and the small/fast model route to the selected ID, and no provider-specific effort
+or output budget is declared. The native client environment sets
+`CLAUDE_CODE_AUTO_MODE_SERVER=0`; it does not modify user permission mode or
+global Claude settings.
+
+The old IDs `local/inkling2-mini-nvfp4` and `local/qwen36-vision` normalize to
+`inkling-2-mini` and `hauhau/qwen3.6-35b-a3b` before startup. Existing servers
+keep their original identity while their sessions remain active. A migration
+conflict is reported rather than renaming or stopping the active backend;
+after those sessions and the backend exit normally, the next launch records
+the readable ID. Source paths, ports and inference settings do not change.
+Historical Vibe Usage records are not rewritten. The current pricing table
+has no supported Inkling/Qwen3.6 reference price, so their estimates stay zero;
+Qwen3.8 IDs and price matching remain unchanged.
+
+`inkling-unbound` and `inkling-unbound-v3` select the readable
+`inkling-2-mini-unbound-v3` ID; `local/inkling-unbound-gguf` remains an alias.
+That kind alone accepts a GGUF file target and requires a vision projector
+GGUF file, with a directory for its matching official Inkling DFlash2 draft.
+Its sources are bound by `SPLASH_INKLING_UNBOUND_MODEL_FILE`,
+`SPLASH_INKLING_UNBOUND_MMPROJ_FILE` and `SPLASH_INKLING_UNBOUND_DRAFT_DIR`.
+The runtime validates those files and their owned process/source identity.
+Existing directory-based kinds and independent Ollama/llama.cpp Unbound routes
+retain their contracts. Unsupported Unbound reference pricing remains zero;
+its readable ID does not itself prove live usage ingestion.
+
+`lib/splash-runtime.sh` invokes `lib/splash-runtime.js` during `PRE_START`.
+The Node helper remains the process and lease registry. Interactive direct
+launch starts its acquisition in the background and gives Claude Code a
+per-session HTTP loopback wait gate on an ephemeral frontend port, leaving
+the native backend port unchanged. The gate holds requests until the registry has fully
+verified native readiness, then forwards native Messages request bodies and
+response streams unchanged. It performs no message translation or request
+replay. The helper
+starts `splash serve` with the engine model ID, local target, draft directory,
+required Unbound projector file and listener port. `--mmproj` is added only
+for the Unbound GGUF kind. The two bare public Inkling IDs use internal
+`splash/<public-ID>` engine names to meet Splash's owner/repository requirement,
+plus official `--served-model-name <public-ID>` and `--announce-served-name`
+API identity flags. `/status.instance.model` exposes the engine ID;
+`/v1/models` advertises the public ID first and the engine ID, while responses
+and usage records report the public ID. Slash-qualified Qwen IDs remain
+unchanged. The alias flags do not override sampling, thinking, memory/context
+planning, cache, concurrency or native precision/drafting policies; those
+remain Splash's responsibility.
+
+The registry serializes acquisition, tracks the server PID and process start
+identity, and verifies the native `/status` instance/engine model/real target
+path and `/v1/models` public and engine IDs before leasing a managed server. An unmanaged occupied
+port, another source configuration or changed server identity is rejected;
+matching a port or an API-reported PID alone is not ownership. Sessions for
+the same configuration share leases. `POST_STOP` releases that session's
+lease and stops only its own wait gate; when cleanup releases the last live
+lease, the existing registry stops only the verified managed process. Other
+sessions' gates and already running Claude clients are unchanged. Runtime
+records and logs are private to the state directory. Interrupted or
+unverifiable lock recovery reports the marker path and fails closed; inspect
+the state directory and process ownership before manual recovery. The helper
+does not delete ambiguous recovery markers or kill another service.
+
+A 250 ms startup grace period obtains the actual `maximum_context_tokens`
+when acquisition is already ready. That native value bounds the direct
+Claude client's runtime window, up to the declared planning ceilings of
+1,010,000 for official Inkling and Unbound, and 262,144 for Qwen3.6 and both
+Qwen3.8 variants. A cold client starts provisionally with the declared ceiling
+while the gate waits. If the eventual verified native capacity is smaller,
+the gate returns an explicit HTTP 503 with a selected-model command using
+`SPLASH_WAIT_FOR_READY=1` instead of forwarding an incompatible request.
+That override makes the next interactive launch wait synchronously for actual
+context; an ordinary cold re-entry could otherwise repeat the mismatch after
+last-lease shutdown. It introduces no context cache or backend keepalive. It never truncates input or
+changes the client context of an existing session. This grace period is a
+startup rule, not a measured model-loading speedup.
+`-p` / `--print` bypasses the early gate: the existing synchronous acquisition
+finishes before client launch, supplies the actual bounded context, and keeps
+the native backend URL. Those declarations do not add `--max-context` or
+`--max-memory` to Splash. Help, version, catalog reads, `--plan` and
+`--apply-only` execute no native startup or model loading.
+
+Unified routes use the exact model endpoint map so Qwen3.6 and Qwen3.8
+variants are not sent to the default Inkling listener. `crouter all` does not
+acquire Splash leases, start its backends, or apply a live per-model context to Claude Code. It can
+route to the selected model's native endpoint while that managed backend is
+already running. Existing gateway sessions retain their route snapshots.
+See [the Splash provider guide](splash-provider.md) for configuration and
+usage. This contract does not assert a live-client or tool-call test result.
+
+## Passive catalog observers
+
+`CROUTER_METADATA_PASSIVE=1` makes status metadata report command-based
+authentication as unknown without evaluating the credential command. It does
+not grant access or change normal launches. HAPI public catalog observers use
+this flag and `CR_ACCOUNT_LIVE_NETWORK=0`; missing authentication evidence must
+preserve prior public metadata instead of deleting configured model rows.
+
+Songe `root` metadata identifies the native learner separately from its public
+routing `id`. Resolve this binding only during `PRE_START`, retaining no-I/O
+`MODEL_SETUP` and planning. Catalog exports use the native identity; the private
+protocol adapter uses the public alias. Each runtime context ceiling is positive
+model metadata clamped to any smaller sealed context ceiling. Unknown metadata
+does not establish a context limit or trainability.

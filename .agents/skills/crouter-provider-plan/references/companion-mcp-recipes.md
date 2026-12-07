@@ -50,7 +50,7 @@ Used when vendors publish Python packages (e.g. MiniMax Coding Plan, OpenViking)
 ```javascript
 mcpServers['crouter-minimax-token-plan'] = {
   command: 'uvx',
-  args: ['minimax-coding-plan-mcp==0.0.4', '-y'],
+  args: ['minimax-coding-plan-mcp==0.0.5', '-y'],
   env: {
     MINIMAX_API_KEY: planToken,
     MINIMAX_API_HOST: 'https://api.minimaxi.com',

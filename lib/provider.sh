@@ -36,10 +36,17 @@ _load_provider_registry() {
     esac
   done < "$_lpr_file"
 }
+provider_disabled() {
+  case " ${CROUTER_DISABLED_PROVIDERS:-} " in
+    *" $1 "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 provider_names() {
   for f in "$PROVIDERS_DIR"/*.sh; do
     [ -f "$f" ] || continue
-    f=${f##*/}; printf '%s\n' "${f%.sh}"
+    f=${f##*/}; provider_disabled "${f%.sh}" && continue
+    printf '%s\n' "${f%.sh}"
   done
 }
 load_provider() {
@@ -47,12 +54,13 @@ load_provider() {
   case $_name in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) die "invalid provider name" ;; esac
   _file=$(provider_file "$_name")
   [ -f "$_file" ] || die "unknown provider '$_name' (try: crouter list)"
+  provider_disabled "$_name" && die "provider '$_name' is disabled in CROUTER_DISABLED_PROVIDERS"
   PROVIDER_NAME= PROVIDER_DESC= BASE_URL= MODEL=
   MODEL_OPUS= MODEL_SONNET= MODEL_HAIKU= MODEL_SUBAGENT= MODEL_ALIASES=
-  CONTEXT_TOKENS= MAX_OUTPUT_TOKENS= AUTO_COMPACT_TOKENS= MODEL_CONTEXT_OVERRIDES= MODEL_SELF_ROUTE_MODELS=
+  CONTEXT_TOKENS= MAX_OUTPUT_TOKENS= CLIENT_OUTPUT_TOKENS= AUTO_COMPACT_TOKENS= MODEL_CONTEXT_OVERRIDES= MODEL_SELF_ROUTE_MODELS= MODEL_ENDPOINT_OVERRIDES= RUNTIME_CONTEXT_TOKENS=
   MODELS_DISCOVERY= MODELS_API_URL= MODELS_API_AUTH= MODELS_API_SURFACE=
   MODELS_ACCOUNT_LIVE=
-  PLAN_MODELS= API_MODELS= MODEL_ID_ALIASES= MODEL_LABEL_ALIASES= MODEL_BLOCKED_IDS= MODEL_EFFORT_OVERRIDES=
+  PLAN_MODELS= API_MODELS= MODEL_ID_ALIASES= MODEL_LABEL_ALIASES= MODEL_BLOCKED_IDS= MODEL_BLOCKED_MESSAGE= MODEL_EFFORT_OVERRIDES=
   AUTH_MODE=none AUTH_REFERENCE= AUTH_KEYCHAIN_FALLBACK= _AUTH_SCHEME=
   EXTRA_ENV= PRE_START= POST_STOP= HEALTH_CHECK_URL= EFFORT= MODEL_SETUP= MODEL_SERVICE=
   AUTH_KEYS= PLUS_URL= PLUS_KEYS=
@@ -63,7 +71,16 @@ load_provider() {
   PROVIDER_MCP_CONFIG= PROVIDER_PLUGIN_DIRS= PROVIDER_ASSET_ENV= NATIVE_BACKEND= PASSTHROUGH_ENV=
   DEFAULT_URL= DEFAULT_AUTH_TYPE= DEFAULT_TOKEN_ENV= DEFAULT_TOKEN_ENV_FALLBACK=
   API_URL= API_AUTH_TYPE= API_KEY_ENV= API_KEY_REF=
+  _LOCAL_MODEL_PLAN= _LOCAL_LEGACY_MODEL_SETUP= _LOCAL_REGISTERED_IDS=
   . "$_file"
+  case $_name in
+    mlx-vlm|llama-cpp|splash|bonsai)
+      . "$ROOT_DIR/lib/local-models.sh"
+      _LOCAL_LEGACY_MODEL_SETUP=$MODEL_SETUP
+      MODEL_SETUP=local_model_plan
+      local_models_catalog || die 'Could not read local model catalog'
+      ;;
+  esac
   _load_provider_registry "$_name"
   # Runtime-owned catalog defaults for local/native backends. Do not replace
   # their installed model IDs with public-cloud marketing names.
@@ -90,8 +107,18 @@ load_provider() {
   MODEL_SUBAGENT=${MODEL_SUBAGENT:-$MODEL_HAIKU}
 }
 is_surface_provider() { [ "${AUTH_MODE:-}" = surfaces ]; }
+
+default_key_surface() {
+  if ! is_surface_provider; then printf '%s\n' main
+  elif [ -n "${PLAN_URL:-}" ]; then printf '%s\n' plan
+  else printf '%s\n' api
+  fi
+}
 resolve_model_id() {
   _rmi_model=$1
+  # A deliberately registered public ID takes precedence over migration
+  # aliases and retired preset names, without changing cloud resolution.
+  case " ${_LOCAL_REGISTERED_IDS:-} " in *" $1 "*) printf '%s' "$1"; return 0 ;; esac
   # Labels are exact newline-delimited records. Keep the original space-separated
   # format for aliases that are themselves valid model IDs.
   case $1 in
@@ -113,7 +140,7 @@ EOF
   case $_rmi_model in ''|*[!A-Za-z0-9._:/@_\[\]-]*) die 'invalid model ID' ;; esac
   [ "${#_rmi_model}" -le 512 ] || die 'invalid model ID'
   for _rmi_blocked in ${MODEL_BLOCKED_IDS:-}; do
-    [ "$_rmi_model" != "$_rmi_blocked" ] || die 'retired model ID; select a current model explicitly'
+    [ "$_rmi_model" != "$_rmi_blocked" ] || die "${MODEL_BLOCKED_MESSAGE:-retired model ID; select a current model explicitly}"
   done
   printf '%s' "$_rmi_model"
 }
@@ -199,6 +226,13 @@ EOF
   apply_model_effort_override "$LAUNCH_MODEL"
   apply_model_tier_settings "$LAUNCH_MODEL"
   apply_model_self_route "$LAUNCH_MODEL"
+  # A client request-budget fallback is separate from a model's output limit.
+  # It must never send a native backend's -1/unlimited sentinel to Claude Code.
+  case ${CLIENT_OUTPUT_TOKENS:-} in
+    '') ;;
+    0*|*[!0-9]*|??????????*) die 'invalid client output token budget' ;;
+    *) [ "$CLIENT_OUTPUT_TOKENS" -le 100000000 ] || die 'invalid client output token budget' ;;
+  esac
   # Unscoped values and inherited limits must not outlive the chosen model.
   for _lp_limit in "$CONTEXT_TOKENS" "$MAX_OUTPUT_TOKENS" "$AUTO_COMPACT_TOKENS"; do
     case $_lp_limit in ''|[1-9]|[1-9][0-9]*) ;; *) die 'invalid model token limit' ;; esac
@@ -224,7 +258,7 @@ EOF
 
   LAUNCH_SOURCE_URL=$BASE_URL
   [ -n "$MODEL_SERVICE" ] || [ -z "$PRE_START" ] || MODEL_SERVICE=$PROVIDER_NAME
-  readonly LAUNCH_MODEL LAUNCH_SOURCE_URL CONTEXT_TOKENS MAX_OUTPUT_TOKENS AUTO_COMPACT_TOKENS EFFORT
+  readonly LAUNCH_MODEL LAUNCH_SOURCE_URL CONTEXT_TOKENS MAX_OUTPUT_TOKENS CLIENT_OUTPUT_TOKENS AUTO_COMPACT_TOKENS EFFORT
   readonly LAUNCH_SAVED_CONTEXT LAUNCH_SAVED_OUTPUT LAUNCH_SELECTION_REVISION
   readonly MODEL MODEL_OPUS MODEL_SONNET MODEL_HAIKU MODEL_SUBAGENT MODEL_SERVICE
   readonly PLAN_MODEL PLAN_MODEL_OPUS PLAN_MODEL_SONNET PLAN_MODEL_HAIKU PLAN_MODEL_SUBAGENT
@@ -255,6 +289,7 @@ show_launch_plan() {
   LP_API_URL="$API_URL" LP_API_REFS="$API_KEY_ENV $API_KEY_REF $API_KEYS" \
   LP_DEFAULT_URL="$DEFAULT_URL" LP_DEFAULT_REFS="$DEFAULT_TOKEN_ENV $DEFAULT_TOKEN_ENV_FALLBACK" \
   LP_EFFORT="$_lp_effort" LP_EFFORT_SOURCE="$_lp_effort_source" LP_NATIVE="$NATIVE_BACKEND" LP_SERVICE="$MODEL_SERVICE" \
+  LP_CLIENT_OUTPUT_TOKENS="${CLIENT_OUTPUT_TOKENS:-}" \
   LP_ASSET_PROFILE="$ASSET_PROFILE" LP_PLUGINS="$ASSET_PLUGIN_DIRS" \
   LP_PLAN_PLUGINS="$ASSET_PLAN_PLUGIN_DIRS" LP_API_PLUGINS="$ASSET_API_PLUGIN_DIRS" \
   LP_ASSETS_ENABLED="${CROUTER_PROVIDER_ASSETS:-1}" LP_STRICT_MCP="${CROUTER_STRICT_PROVIDER_MCP:-1}" \

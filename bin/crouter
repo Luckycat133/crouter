@@ -3,7 +3,6 @@
 #
 # Usage:
 #   crouter                               Interactive home (TTY); selected target (pipes)
-#   crouter run [args...]                 Launch the selected target without a menu
 #   crouter use [<provider>|app/<name>]    Show or select a persistent target
 #   crouter use --clear                   Clear the persistent target
 #   crouter claude [args...]              Native Claude Code login/passthrough
@@ -15,6 +14,7 @@
 #   crouter <provider> --once            Launch without changing the default model
 #   crouter models <provider> [--list|--refresh|--set <id>]
 #                                         Read/select models without launching Claude
+#   crouter models --local-json           Credential-free local catalog as JSON
 #   crouter all [--check]                 Unified gateway / redacted route proof
 #   crouter list [--all]                  Configured providers / full catalog
 #   crouter list keys <provider>          Registered keys (never secret values)
@@ -63,15 +63,14 @@ if [ "${1:-}" = app ]; then
   native_app_dispatch "$@"
   exit $?
 fi
-# Bare crouter is interactive only when BOTH streams are terminals. Never eat
-# stdin belonging to a piped Claude prompt, and never change crouter run.
+# Bare crouter is interactive only when BOTH streams are terminals. Leave
+# stdin belonging to a piped Claude prompt for the selected target to read.
 if [ $# -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then set -- home; fi
 case ${1:-} in
-  use|run|'')
+  use|'')
     . "$LIB_DIR/native-apps.sh"
     . "$LIB_DIR/selection.sh"
     if [ "${1:-}" = use ]; then shift; selection_dispatch "$@"; exit $?; fi
-    [ "${1:-}" = run ] && shift
     selection_require || exit $?
     if [ "$CROUTER_SELECTION_KIND" = app ]; then native_app_run "$CROUTER_SELECTION_NAME" "$@"; exit $?; fi
     set -- "$CROUTER_SELECTION_NAME" "$@"
@@ -114,7 +113,15 @@ check_claude_binary() {
   _ccb_real=$(CDPATH= cd -- "$(dirname -- "$_ccb_path")" && pwd)/${_ccb_path##*/}
   [ "$_ccb_real" != "$BIN_DIR/crouter" ] || die 'CLAUDE_BIN resolves to crouter itself; set it to the real Claude executable'
 }
-run_pre_start() { [ -n "$PRE_START" ] || return 0; eval "$PRE_START" || die "PRE_START hook failed for '$PROVIDER_NAME'"; }
+run_pre_start() {
+  [ -n "$PRE_START" ] || return 0
+  if [ "${_LOCAL_DEFER_START:-0}" = 1 ]; then
+    . "$LIB_DIR/local-session.sh"
+    local_session_start
+  else
+    eval "$PRE_START" || die "PRE_START hook failed for '$PROVIDER_NAME'"
+  fi
+}
 cmd_claude() { check_claude_binary; exec "$CLAUDE_BIN" "$@"; }
 
 cmd_run() {
@@ -209,8 +216,33 @@ cmd_run() {
     trap '_crouter_prelaunch_cleanup; exit 130' INT
     trap '_crouter_prelaunch_cleanup; exit 143' TERM
     _main_model=$LAUNCH_MODEL
+    _local_adapter_url=
+    # Interactive Splash sessions can enter Claude while weights load. Print
+    # clients keep the synchronous path and its exact runtime context.
+    _SPLASH_DEFER_START=0
+    if [ "$PROVIDER_NAME" = splash ] && [ "${SPLASH_WAIT_FOR_READY:-0}" != 1 ]; then
+      _SPLASH_DEFER_START=1
+      for _splash_arg in "$@"; do
+        case $_splash_arg in -p|--print|--print=*) _SPLASH_DEFER_START=0 ;; esac
+      done
+    fi
+    _LOCAL_DEFER_START=0
+    case $PROVIDER_NAME in
+      mlx-vlm|llama-cpp|bonsai|songe)
+        if [ "${CROUTER_LOCAL_WAIT_FOR_READY:-0}" != 1 ]; then
+          _LOCAL_DEFER_START=1
+          for _local_arg in "$@"; do
+            case $_local_arg in -p|--print|--print=*) _LOCAL_DEFER_START=0 ;; esac
+          done
+        fi
+        ;;
+    esac
+    if [ "$PROVIDER_NAME" = splash ] && [ -n "${_LOCAL_MODEL_PLAN:-}" ] && [ "$_SPLASH_DEFER_START" -eq 1 ] && [ "${CROUTER_LOCAL_WAIT_FOR_READY:-0}" != 1 ]; then
+      _LOCAL_DEFER_START=1
+    fi
     run_pre_start
-    BASE_URL=$LAUNCH_SOURCE_URL
+    # A session-owned loopback adapter may bind its port at startup.
+    BASE_URL=${_local_adapter_url:-$LAUNCH_SOURCE_URL}
     if is_dual_source; then resolve_dual_source; start_dual_failover
     elif [ "${AUTH_MODE:-}" = surfaces ]; then start_surface_pool
     elif [ "${AUTH_MODE:-}" = keypool ]; then
@@ -243,8 +275,21 @@ case $cmd in
     exec "$NODE_BIN" "$LIB_DIR/home.js" "$ROOT_DIR" ;;
   _inventory) [ $# -eq 0 ] || die 'inventory does not accept arguments'; cmd_inventory ;;
   models)
-    case ${1:-} in ''|-h|--help) info 'usage: crouter models <provider> [--list|--list-free|--current|--set <id>] [--refresh]'; exit 0 ;; esac
-    load_provider "$1"; shift; catalog_run "$@" ;;
+    if [ "${1:-}" = --local-json ]; then
+      [ $# -eq 1 ] || die 'usage: crouter models --local-json'
+      . "$LIB_DIR/local-catalog.sh"
+      local_catalog_export
+      exit $?
+    fi
+    case ${1:-} in ''|-h|--help) info 'usage: crouter models --local-json'; info '       crouter models <provider> [--list|--list-free|--current|--set <id>] [--refresh]'; info '       crouter models <local-provider> --add-local <id> --source <path> [--python <path>|--binary <path>] [options]'; exit 0 ;; esac
+    _models_provider=$1; shift
+    if [ "${1:-}" = --add-local ]; then
+      shift
+      [ $# -ge 1 ] || die 'usage: crouter models <provider> --add-local <id> --source <path> [options]'
+      [ -n "$NODE_BIN" ] || die 'Registering a local model requires Node.js'
+      exec "$NODE_BIN" "$LIB_DIR/local-model-profiles.js" register "$_models_provider" "$@"
+    fi
+    load_provider "$_models_provider"; catalog_run "$@" ;;
   help|-h|--help) usage ;;
   version|-V|--version) info "crouter $VERSION"; exit 0 ;;
   list)

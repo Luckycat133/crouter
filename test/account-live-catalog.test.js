@@ -186,3 +186,28 @@ test('real CLI: inventory, models and unified honor account switch and failures;
   assert.equal(fs.existsSync(securityLog), false, 'no Keychain credential discovery');
   assert.equal(fs.readFileSync(cacheFile, 'utf8'), oldCache, 'live reads neither consume nor overwrite an old-account cache');
 });
+
+test('account-live: collapses redundant tier variants into bare family models with effort_levels', async (t) => {
+  const base = await fixtureServer(t, (_req, res) => {
+    res.end(JSON.stringify({data: [
+      {id: 'gemini-3.5-flash-lite', description: 'Gemini 3.5 Flash Lite'},
+      {id: 'gemini-3.8-flash-tiered', description: 'Gemini 3.8 Flash'},
+      {id: 'gemini-4-hydrogen', description: 'Gemini 4 Hydrogen'},
+      {id: 'gemini-4-hydrogen-low', description: 'Gemini 4 Hydrogen (Low)'},
+      {id: 'gemini-4-hydrogen-medium', description: 'Gemini 4 Hydrogen (Medium)'},
+      {id: 'gemini-4-hydrogen-tiered-high', description: 'Gemini 4 Hydrogen (High)'},
+      {id: 'gemini-4-hydrogen-xhigh', description: 'Gemini 4 Hydrogen (XHigh)'},
+      {id: 'claude-opus-5-5', description: 'Claude Opus 5.5'},
+      {id: 'claude-opus-5-5-low', description: 'Claude Opus 5.5 (Low)'},
+      {id: 'claude-opus-5-5-medium', description: 'Claude Opus 5.5 (Medium)'},
+      {id: 'claude-opus-5-5-high', description: 'Claude Opus 5.5 (High)'},
+    ]}));
+  });
+  const gemini = await loadAccountLiveCatalog(policy(base, 'antigravity'));
+  assert.deepEqual(gemini.models.map((m) => m.id), ['gemini-4-hydrogen']);
+  assert.deepEqual(gemini.models[0].effort_levels, ['low', 'medium', 'high', 'xhigh']);
+
+  const claude = await loadAccountLiveCatalog(policy(base, 'antigravity-claude'));
+  assert.deepEqual(claude.models.map((m) => m.id), ['claude-opus-5-5']);
+  assert.deepEqual(claude.models[0].effort_levels, ['low', 'medium', 'high']);
+});

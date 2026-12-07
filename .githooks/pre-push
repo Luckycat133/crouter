@@ -28,13 +28,7 @@ for _test in test/*.sh; do
 done
 
 if command -v node >/dev/null 2>&1; then
-  for _script in bin/gateway bin/keypool-proxy lib/*.js lib/*.mjs; do
-    [ -f "$_script" ] || continue
-    if ! node --check "$_script" >/dev/null 2>&1; then
-      printf 'FAIL  node --check %s\n' "$_script" >&2
-      fail=1
-    fi
-  done
+  sh scripts/check-node-syntax.sh --pre-push || fail=1
 fi
 
 if [ "$fail" -ne 0 ]; then

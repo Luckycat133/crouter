@@ -12,6 +12,11 @@ provider_auth_mode() {
 provider_status() {
   case ${NATIVE_BACKEND:-} in ?*) printf native; return 0 ;; esac
   case $AUTH_MODE in static|none) printf local; return 0 ;; esac
+  # Passive catalog observers must not execute credential-producing commands.
+  if [ "${CROUTER_METADATA_PASSIVE:-0}" = 1 ] && [ "$AUTH_MODE" = command ]; then
+    printf unknown
+    return 0
+  fi
   if check_auth; then printf ready; else printf no-key; fi
 }
 provider_scan() {
@@ -91,7 +96,7 @@ status_one() (
     keypool) _doctor_key_count=$(set -- ${AUTH_KEYS:-}; printf '%s' "$#"); if [ "$_doctor_key_count" -ne 1 ] || [ -n "${PLUS_KEYS:-}" ]; then _needs_node=1; fi ;;
   esac
   if [ "${CROUTER_PROVIDER_ASSETS:-1}" != 0 ] && [ -n "${ASSET_PROFILE:-}" ]; then _needs_node=1; fi
-  case $PROVIDER_NAME in ollama|bonsai|antigravity|antigravity-claude) _needs_node=1 ;; esac
+  case $PROVIDER_NAME in ollama|bonsai|mlx-vlm|llama-cpp|antigravity|antigravity-claude) _needs_node=1 ;; esac
   if [ "${2:-0}" -eq 1 ] && [ "$_needs_node" -eq 1 ]; then
     _doctor_node=$(command -v "$NODE_BIN" 2>/dev/null || true)
     if [ -z "$_doctor_node" ] || [ ! -f "$_doctor_node" ] || [ ! -x "$_doctor_node" ]; then
@@ -104,7 +109,7 @@ status_one() (
       if [ "${NATIVE_BACKEND:-}" = foundry ]; then
         info "next: set ANTHROPIC_FOUNDRY_AUTH_TOKEN or ANTHROPIC_FOUNDRY_API_KEY, or configure Azure SDK credentials, then retry crouter doctor '$1'"
       elif is_surface_provider; then
-        if [ -n "$PLAN_URL" ]; then _doctor_surface=plan; else _doctor_surface=api; fi
+        _doctor_surface=$(default_key_surface)
         info "next: run crouter add '$1' --surface $_doctor_surface to configure a credential"
       elif is_dual_source; then
         if [ -n "${API_KEY_REF:-}" ]; then info "next: run crouter add '$1' to configure an API credential"
@@ -289,9 +294,13 @@ cmd_uninstall() {
   done
   _dir=${INSTALL_DIR:-$HOME/.local/bin}
   if [ "$_yes" -eq 0 ]; then
-    printf 'remove crouter from %s? [y/N] ' "$_dir" >/dev/tty
-    _ans=; IFS= read -r _ans </dev/tty || _ans=
-    case $_ans in y|Y|yes|YES) ;; *) info aborted; return 0 ;; esac
+    if command -v _confirm_tty >/dev/null 2>&1; then
+      _confirm_tty "remove crouter from $_dir? [y/N] " || return 0
+    else
+      printf 'remove crouter from %s? [y/N] ' "$_dir" >/dev/tty
+      _ans=; IFS= read -r _ans </dev/tty || _ans=
+      case $_ans in y|Y|yes|YES) ;; *) info aborted; return 0 ;; esac
+    fi
   fi
   _shortcut=$_dir/crouter
   if [ -L "$_shortcut" ]; then

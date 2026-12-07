@@ -31,11 +31,10 @@ load_provider foundry
 for field in CLAUDE_CONFIG_DIR ANTHROPIC_FOUNDRY_RESOURCE ANTHROPIC_FOUNDRY_BASE_URL ANTHROPIC_FOUNDRY_API_KEY ANTHROPIC_FOUNDRY_AUTH_TOKEN AZURE_CONFIG_DIR AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_CLIENT_SECRET; do word foundry "$field" "$PASSTHROUGH_ENV"; done
 load_provider ollama
 [ "$BASE_URL" = http://127.0.0.1:11435 ] || die 'Ollama relay base changed'
-[ "$CONTEXT_TOKENS" = 65536 ] || die 'Ollama fallback cap changed'
-word ollama 'qwen3.8:27b-dflash=262144' "$MODEL_CONTEXT_OVERRIDES"
-word ollama 'qwen3.8:27b-dflash' "$MODEL_SELF_ROUTE_MODELS"
-for pattern in 'OLLAMA_HEARTBEAT_INTERVAL_MS=60000' 'MLX-VLM not reachable'; do printf '%s' "$PRE_START" | grep -Fq "$pattern" || die "missing local behavior: $pattern"; done
-(ollama_model_plan qwen3.8-27b; [ "$ASSET_PLUGIN_DIRS" = "$ROOT_DIR/assets/plugins/qwen-local-multimodal" ]) || die 'MLX plugin selection absent'
+[ "$CONTEXT_TOKENS" = 1048576 ] || die 'Ollama default context changed'
+word ollama 'qwen4-uncensored:35b-a3b-mlx=1048576' "$MODEL_CONTEXT_OVERRIDES"
+word ollama 'qwen4-uncensored:35b-a3b-mlx' "$MODEL_SELF_ROUTE_MODELS"
+printf '%s' "$PRE_START" | grep -Fq 'OLLAMA_HEARTBEAT_INTERVAL_MS=60000' || die 'missing local heartbeat interval'
 printf '%s' "$POST_STOP" | grep -q '_OLLAMA_HEARTBEAT_PROXY_PID' || die 'local cleanup absent'
 for pattern in 'ANTHROPIC_AUTH_TOKEN=ollama' 'ANTHROPIC_API_KEY=' 'API_TIMEOUT_MS=1800000' 'CLAUDE_STREAM_IDLE_TIMEOUT_MS=1800000'; do printf '%s\n' "$EXTRA_ENV" | grep -Fxq "$pattern" || die "local environment: $pattern"; done
 DASHSCOPE_API_URL=https://workspace-id.cn-beijing.maas.aliyuncs.com/apps/anthropic

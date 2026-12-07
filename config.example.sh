@@ -8,6 +8,11 @@
 # This file is sourced by bin/crouter after ROOT_DIR is set, so you
 # may reference $ROOT_DIR and $HOME.
 
+# Disable providers locally by exact name, separated by spaces. Default: empty.
+# Hides list/catalog entries and rejects new sessions; preserves model files,
+# tuned parameters and existing sessions. Remove a name to enable it again.
+#CROUTER_DISABLED_PROVIDERS='ollama'
+
 # Path to the Claude Code binary. Default: `command -v claude`.
 #CLAUDE_BIN="$HOME/.local/bin/claude"
 
@@ -15,7 +20,8 @@
 #LOG_DIR="$ROOT_DIR/logs"
 
 # Antigravity proxy checkout and listen port.
-# Defaults: $ROOT_DIR/antigravity-claude-proxy and 18080.
+# Default port: 18080. Directory: optional nested checkout, otherwise
+# ${XDG_DATA_HOME:-$HOME/.local/share}/crouter/antigravity-claude-proxy.
 #ANTIGRAVITY_PROXY_DIR="$ROOT_DIR/antigravity-claude-proxy"
 #ANTIGRAVITY_PORT=18080
 
@@ -25,6 +31,19 @@
 # use Ollama at 127.0.0.1:11434 and do not need these settings.
 #MLX_UPSTREAM_HOST=127.0.0.1
 #MLX_UPSTREAM_PORT=18080
+
+# Optional Qwen3.8 Vibe reference-price aliases. Default: 0 (off).
+# Create the native Ollama aliases documented in README before enabling.
+#OLLAMA_QWEN38_PRICING_ALIASES=1
+
+# Independent mlx-vlm provider: native launcher/model link and shared env.
+# Default model: inkling-2-mini:latest; see README.
+#INKLING_MLX_RUNTIME_DIR="$HOME/.local/share/local-llm/inkling-mlx-vlm"
+# Independent llama-cpp provider: configured Inkling Unbound v3 GGUF runtime.
+# Native wrapper owns inference defaults; crouter does not set KV/cache/drafting.
+#INKLING_UNBOUND_RUNTIME_DIR="$HOME/.local/share/local-llm/inkling-unbound-llama"
+# Match the native launcher's declared context. Default: 524288 (512K).
+#INKLING_UNBOUND_CONTEXT_TOKENS=1048576
 
 # Provider-owned MCPs and skills are activated only for the current crouter
 # session; crouter never edits ~/.claude.json or globally installs a plugin.
@@ -64,3 +83,24 @@
 # Default: 0 (off). Set to 1 to enable by default. SECURITY: grants Claude Code
 # unrestricted command execution for the session; only on trusted projects.
 #BYPASS_PERMISSIONS=0
+
+# Splash native Messages provider: local checkpoints and matching DFlash2 drafts.
+# Server sampling, memory/context planning, cache and drafting remain native defaults.
+#SPLASH_INKLING_MODEL_DIR='/path/to/Inkling-2-Mini'
+#SPLASH_INKLING_DRAFT_DIR='/path/to/Inkling-2-Mini-DFlash2'
+#SPLASH_INKLING_UNBOUND_MODEL_FILE='/path/to/Inkling-2-Mini-Unbound-v3-Q4_K_M.gguf'
+#SPLASH_INKLING_UNBOUND_MMPROJ_FILE='/path/to/mmproj.gguf'
+#SPLASH_INKLING_UNBOUND_DRAFT_DIR='/path/to/Inkling-2-Mini-DFlash2'
+#SPLASH_QWEN36_MODEL_DIR='/path/to/Qwen3.6-HauhauCS-Aggressive-oQ4-vision-MLX'
+#SPLASH_QWEN36_DRAFT_DIR='/path/to/Qwen3.6-35B-A3B-DFlash2'
+#SPLASH_QWEN38_MODEL_DIR='/path/to/Qwen3.8-27B-EigenLabs-4bit-mtp'
+#SPLASH_QWEN38_DRAFT_DIR='/path/to/Qwen3.8-27B-DFlash2'
+#SPLASH_QWEN38_HUIHUI_MODEL_DIR='/path/to/Qwen3.8-27B-Huihui-Abliterated-MLX-4bit/4bit'
+#SPLASH_QWEN38_HUIHUI_DRAFT_DIR='/path/to/Qwen3.8-27B-DFlash2'
+# Optional executable override and distinct loopback ports.
+#SPLASH_BIN='/path/to/splash'
+#SPLASH_INKLING_PORT=11570
+#SPLASH_INKLING_UNBOUND_PORT=11574
+#SPLASH_QWEN36_PORT=11571
+#SPLASH_QWEN38_PORT=11572
+#SPLASH_QWEN38_HUIHUI_PORT=11573

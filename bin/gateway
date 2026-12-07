@@ -31,19 +31,29 @@
 //       { "url": "...", "auth": {"type":"x-api-key","token":"<key>"},
 //         "model_map": {"logical model":"surface model"} }
 //     ],
-//     "models": ["claude-sonnet-4", ...] }
+//     "models": ["claude-sonnet-4", ...], "blockedModels": ["retired-model"] }
 
 'use strict';
 const http = require('http');
 const net = require('node:net');
 const https = require('https');
 const fs = require('fs');
-const { execFile } = require('node:child_process');
-const { URL } = require('url');
 const { setTimeout: delay } = require('timers/promises');
+const {
+  candidateModel,
+  handleModels,
+  ownsLocalPeer,
+  parseRoutes,
+  buildHeaders,
+  rejectUnauthorized,
+  routeByModel,
+  runCandidateChain,
+} = require('../lib/gateway-helpers.js');
 const {
   applyAuth,
   createCandidateCooldown,
+  createRequestScope,
+  pipeUpstreamResponse,
   forwardHeaders,
   isRetryableStatus,
   requestToken,
@@ -75,155 +85,16 @@ const PORT = Number(RAW_PORT);
 if (!/^\d+$/.test(RAW_PORT) || PORT > 65535) fail('CROUTER_GATEWAY_PORT invalid');
 const GATEWAY_TOKEN = process.env.CROUTER_GATEWAY_TOKEN || 'crouter';
 
-function rejectUnauthorized(res) {
-  res.writeHead(401, {
-    'content-type': 'application/json',
-    'www-authenticate': 'Bearer realm="crouter-gateway"',
-  });
-  res.end(JSON.stringify({error: {type: 'authentication_error', message: 'invalid local gateway token'}}));
-}
-
-// Attribute the server-side established socket, not a health response or a
-// racy check of whichever process happens to listen on the port now. Upstream
-// request headers and body stay queued locally until the peer UID matches ours.
-async function ownsLocalPeer(socket, port, signal) {
-  if (typeof process.getuid !== 'function' || socket.localAddress !== '127.0.0.1' ||
-      socket.remoteAddress !== '127.0.0.1' || !socket.localPort) return false;
-  const name = 'n127.0.0.1:' + port + '->127.0.0.1:' + socket.localPort;
-  for (let attempt = 0; attempt < 2 && !signal.aborted; attempt++) {
-    const rows = await new Promise(resolve => execFile('lsof',
-      ['-nP', '-i4TCP@127.0.0.1:' + port, '-sTCP:ESTABLISHED', '-Fpun'],
-      { encoding: 'utf8', timeout: 1000, maxBuffer: 128 * 1024, signal },
-      (error, stdout) => resolve(error ? '' : stdout)));
-    let owner;
-    let matches = 0;
-    let foreign = false;
-    for (const line of rows.split('\n')) {
-      if (line.startsWith('p')) owner = undefined;
-      else if (/^u[0-9]+$/.test(line)) owner = Number(line.slice(1));
-      else if (line === name) {
-        matches++;
-        foreign ||= owner !== process.getuid();
-      }
-    }
-    if (matches) return matches === 1 && !foreign;
-    if (attempt === 0 && !signal.aborted) await new Promise(resolve => setTimeout(resolve, 40));
-  }
-  return false;
-}
-
-// Pre-parse each candidate's target.
-for (const r of ROUTES) {
-  if (r.exact_models === true && !Array.isArray(r.models)) fail('invalid model-scoped route for ' + r.prefix);
-  if (!Array.isArray(r.candidates) || r.candidates.length === 0) {
-    fail('route ' + r.prefix + ' has no candidates');
-  }
-  for (const c of r.candidates) {
-    let u;
-    try {
-      u = new URL(c.url);
-    } catch (e) {
-      fail('bad candidate url for ' + r.prefix + ': ' + c.url);
-    }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') fail('only http/https: ' + c.url);
-    if (c.local_owner === true && (r.prefix !== 'bonsai' || u.href !== 'http://127.0.0.1:11439/')) {
-      fail('invalid local ownership guard for ' + r.prefix);
-    }
-    c._proto = u.protocol;
-    c._host = u.hostname;
-    c._port = u.port || (u.protocol === 'https:' ? 443 : 80);
-    c._pathBase = u.pathname.replace(/\/+$/, '');
-    c.auth = c.auth || { type: 'none', token: '' };
-  }
-  try {
-    r._candidateCooldown = createCandidateCooldown(
-      r.candidates.length,
-      process.env.CROUTER_CANDIDATE_COOLDOWN_MS,
-    );
-  } catch (error) {
-    fail(error.message);
-  }
-}
-
-function routeByModel(prefix, model) {
-  return ROUTES.find((r) => r.prefix === prefix && r.exact_models === true && r.models.includes(model)) ||
-    ROUTES.find((r) => r.prefix === prefix && r.exact_models !== true);
-}
+parseRoutes(ROUTES, createCandidateCooldown, process.env.CROUTER_CANDIDATE_COOLDOWN_MS, fail);
 
 function log(msg) {
   process.stderr.write('crouter-gateway: ' + msg + '\n');
 }
 
-function candidateModel(cand, requested) {
-  if (
-    cand.model_map &&
-    typeof cand.model_map === 'object' &&
-    Object.prototype.hasOwnProperty.call(cand.model_map, requested)
-  ) {
-    return cand.model_map[requested];
-  }
-  // Compatibility with route files emitted before per-tier maps existed.
-  return cand.model || requested;
-}
-
-// ---- header construction per candidate -----------------------------------
-function buildHeaders(cand, clientReq) {
-  const headers = forwardHeaders(clientReq.headers, true);
-  const a = cand.auth;
-  // `none` routes (Ollama) retain the documented dummy Bearer credential.
-  return applyAuth(headers, a.type, a.token, true);
-}
-
-// ---- GET /v1/models -------------------------------------------------------
-function handleModels(clientRes) {
-  const data = [];
-  for (const r of ROUTES) {
-    const catalogModels = new Set(r.catalogModels || []);
-    for (const m of r.models) {
-      const row = { id: r.prefix + '/' + m, type: 'model', object: 'model' };
-      if (catalogModels.has(m)) row.verification = 'catalog-only';
-      data.push(row);
-    }
-  }
-  const body = JSON.stringify({ object: 'list', data: data, has_more: false });
-  clientRes.writeHead(200, { 'content-type': 'application/json' });
-  clientRes.end(body);
-}
-
 // ---- POST /v1/messages ----------------------------------------------------
 function handleMessage(clientReq, clientRes) {
-  const controller = new AbortController();
-  const { signal } = controller;
-  const upstreamRequests = new Set();
-  const upstreamResponses = new Set();
-  function cancel() {
-    controller.abort();
-    for (const response of upstreamResponses) response.destroy();
-    for (const request of upstreamRequests) request.destroy();
-  }
-  function onClientClose() {
-    if (!clientRes.writableFinished) cancel();
-    cleanup();
-  }
-  function cleanup() {
-    clientReq.removeListener('aborted', cancel);
-    clientRes.removeListener('close', onClientClose);
-    clientRes.removeListener('finish', onClientFinish);
-  }
-  function onClientFinish() {
-    // Also release any discarded error response still draining after failover.
-    cancel();
-    cleanup();
-  }
-  function stopped() {
-    return signal.aborted || clientRes.destroyed || clientRes.writableEnded;
-  }
-  clientReq.once('aborted', cancel);
-  clientReq.on('error', cancel);
-  clientRes.once('close', onClientClose);
-  clientRes.once('finish', onClientFinish);
-  clientRes.on('error', cancel);
-  if (clientReq.aborted || clientRes.destroyed) cancel();
+  const scope = createRequestScope(clientReq, clientRes);
+  const {signal, upstreamRequests, upstreamResponses, cancel, stopped} = scope;
   const chunks = [];
   let size = 0;
   clientReq.on('data', (c) => {
@@ -240,6 +111,12 @@ function handleMessage(clientReq, clientRes) {
     } catch (e) {
       clientRes.writeHead(400, { 'content-type': 'application/json' });
       clientRes.end(JSON.stringify({ error: { type: 'invalid_request', message: 'body is not JSON' } }));
+      return;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+        (parsed.model !== undefined && typeof parsed.model !== 'string')) {
+      clientRes.writeHead(400, { 'content-type': 'application/json' });
+      clientRes.end(JSON.stringify({ error: { type: 'invalid_request', message: 'body must be an object with a string model' } }));
       return;
     }
     const model = parsed.model || '';
@@ -260,12 +137,19 @@ function handleMessage(clientReq, clientRes) {
     }
     const prefix = model.slice(0, slash);
     const realModel = model.slice(slash + 1);
-    const route = routeByModel(prefix, realModel);
+    const route = routeByModel(ROUTES, prefix, realModel);
     if (!route) {
       clientRes.writeHead(400, { 'content-type': 'application/json' });
       clientRes.end(
         JSON.stringify({ error: { type: 'unknown_provider', message: 'no such provider prefix: ' + prefix } })
       );
+      return;
+    }
+    if (route._blockedModels.has(realModel)) {
+      clientRes.writeHead(400, { 'content-type': 'application/json' });
+      clientRes.end(JSON.stringify({ error: {
+        type: 'unknown_model', message: 'model "' + model + '" is unavailable for this provider',
+      } }));
       return;
     }
     // Try candidates in order; fail over on auth/quota errors or upstream error.
@@ -278,7 +162,7 @@ function handleMessage(clientReq, clientRes) {
     const RETRY_BACKOFF_MS = 400;
     // Returns { kind: 'retry' } to retry same candidate, { kind: 'response', res }
     // for a final upstream response, or { kind: 'failover' } to try next candidate.
-    function attemptCand(candidateIndex, attempt) {
+    function attemptCand(candidateIndex, attempt, hasNextCandidate) {
       return new Promise((resolve) => {
         let settled = false;
         const onAbort = () => settle({ kind: 'cancelled' });
@@ -298,18 +182,22 @@ function handleMessage(clientReq, clientRes) {
         // route (for example a plan router versus a pay-as-you-go model ID).
         parsed.model = candidateModel(cand, realModel);
         const newBody = Buffer.from(JSON.stringify(parsed), 'utf8');
-        const headers = buildHeaders(cand, clientReq);
-        const path = cand._pathBase + (clientReq.url || '/');
+        const headers = buildHeaders(cand, clientReq, forwardHeaders, applyAuth);
+        // The model prefix rewrite changes the UTF-8 body length. Native
+        // Messages servers such as Splash reject chunked request bodies.
+        headers['content-length'] = String(newBody.length);
+        const target = route._modelEndpoints.get(realModel) || cand;
+        const path = target._pathBase + (clientReq.url || '/');
         const options = {
-          protocol: cand._proto,
-          host: cand._host,
-          port: cand._port,
+          protocol: target._proto,
+          host: target._host,
+          port: target._port,
           method: clientReq.method,
           path: path,
           headers: headers,
           signal: signal,
         };
-        const transport = cand._proto === 'https:' ? https : http;
+        const transport = target._proto === 'https:' ? https : http;
         function onUpstreamError(e) {
           if (stopped()) {
             settle({ kind: 'cancelled' });
@@ -338,8 +226,8 @@ function handleMessage(clientReq, clientRes) {
             const serverError = status >= 500 && status < 600;
             if (authFailure || serverError) route._candidateCooldown.fail(candidateIndex, upRes.headers);
             else route._candidateCooldown.clear(candidateIndex);
-            if (authFailure) {
-              // Exhausted candidate: fail over immediately, no retry.
+            if (authFailure && hasNextCandidate) {
+              // Preserve the final candidate's status, headers and error body.
               upRes.resume();
               settle({ kind: 'failover' });
               return;
@@ -396,62 +284,10 @@ function handleMessage(clientReq, clientRes) {
         });
       });
     }
-    async function tryCand(position) {
-      if (stopped() || clientRes.headersSent) return;
-      if (position >= candidateOrder.length) {
-        if (!clientRes.headersSent) {
-          clientRes.writeHead(502, { 'content-type': 'application/json' });
-          clientRes.end(
-            JSON.stringify({
-              error: { type: 'all_candidates_failed', message: 'all auth candidates for ' + prefix + ' failed' },
-            })
-          );
-        }
-        return;
-      }
-      const candidateIndex = candidateOrder[position];
-      for (let attempt = 0; attempt <= MAX_CANDIDATE_RETRIES; attempt++) {
-        if (stopped()) return;
-        const result = await attemptCand(candidateIndex, attempt);
-        if (stopped() || result.kind === 'cancelled') return;
-        if (result.kind === 'failover') {
-          return tryCand(position + 1);
-        }
-        if (result.kind === 'retry') {
-          if (attempt < MAX_CANDIDATE_RETRIES) {
-            if (result.delayMs) await delay(result.delayMs, undefined, { signal });
-            if (stopped()) return;
-            log('candidate ' + candidateIndex + ' on ' + prefix + ' transient, retry ' + (attempt + 1) + '/' + MAX_CANDIDATE_RETRIES);
-            continue;
-          }
-          // Exhausted retries on this candidate, fail over.
-          log('candidate ' + candidateIndex + ' on ' + prefix + ' exhausted retries -> failing over');
-          return tryCand(position + 1);
-        }
-        // Final upstream response: return it as-is.
-        const upRes = result.res;
-        function upstreamInterrupted() {
-          if (clientRes.writableFinished || stopped()) return;
-          // Never replay a response after its headers or events were committed.
-          if (clientRes.headersSent) clientRes.destroy();
-          else clientRes.writeHead(502, { 'content-type': 'application/json' }).end(
-            JSON.stringify({ error: { type: 'upstream_error', message: 'upstream response interrupted' } })
-          );
-          cancel();
-        }
-        upRes.once('error', upstreamInterrupted);
-        upRes.once('aborted', upstreamInterrupted);
-        upRes.once('close', () => { if (!upRes.complete) upstreamInterrupted(); });
-        if (upRes.destroyed || upRes.readableAborted) {
-          upstreamInterrupted();
-          return;
-        }
-        if (!clientRes.headersSent) clientRes.writeHead(upRes.statusCode, upRes.headers);
-        upRes.pipe(clientRes);
-        return;
-      }
-    }
-    tryCand(0).catch(() => {
+    runCandidateChain({
+      candidateOrder, maxRetries: MAX_CANDIDATE_RETRIES, stopped, clientRes, prefix,
+      signal, delay, log, attemptCand, pipeUpstreamResponse, scope,
+    }).catch(() => {
       if (stopped()) return;
       if (clientRes.headersSent) clientRes.destroy();
       else clientRes.writeHead(502, { 'content-type': 'application/json' }).end(
@@ -464,7 +300,7 @@ function handleMessage(clientReq, clientRes) {
 
 const server = http.createServer((req, res) => {
   if (req.method === 'GET' && req.url.split('?')[0] === '/v1/models') {
-    handleModels(res);
+    handleModels(ROUTES, res);
     return;
   }
   if (req.method === 'POST' && req.url.split('?')[0] === '/v1/messages') {

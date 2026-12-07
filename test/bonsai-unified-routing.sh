@@ -44,19 +44,17 @@ function sendWithExpect(url, headers, body) {
   const api = process.env.ANTHROPIC_BASE_URL;
   const headers = {authorization: 'Bearer ' + process.env.ANTHROPIC_AUTH_TOKEN, 'content-type': 'application/json'};
   const {data} = await (await fetch(api + '/v1/models', {headers})).json();
-  const modes = ['ternary-bonsai-2-27b', 'bonsai', 'ternary-bonsai-2.5-27b'];
-  assert.deepEqual(data.map(row => row.id).sort(), modes.map(name => 'bonsai/' + name).sort());
-  const dispatch = {};
-  for (const name of modes) {
-    const body = JSON.stringify({model: 'bonsai/' + name, max_tokens: 1, messages: [{role: 'user', content: 'fixture'}]});
-    if (name === modes[2] && existsSync(join(__dirname, 'expect-check'))) {
-      dispatch[name] = await sendWithExpect(api + '/v1/messages', headers, body);
-    } else {
-      const response = await fetch(api + '/v1/messages', {method: 'POST', headers, body});
-      dispatch[name] = {status: response.status, body: await response.json()};
-    }
+  const model = 'ternary-bonsai-2.5-27b';
+  assert.deepEqual(data.map(row => row.id), ['bonsai/' + model]);
+  const body = JSON.stringify({model: 'bonsai/' + model, max_tokens: 1, messages: [{role: 'user', content: 'fixture'}]});
+  let dispatched;
+  if (existsSync(join(__dirname, 'expect-check'))) {
+    dispatched = await sendWithExpect(api + '/v1/messages', headers, body);
+  } else {
+    const response = await fetch(api + '/v1/messages', {method: 'POST', headers, body});
+    dispatched = {status: response.status, body: await response.json()};
   }
-  process.stdout.write(JSON.stringify({defaultModel: process.env.ANTHROPIC_MODEL, dispatch}) + '\n');
+  process.stdout.write(JSON.stringify({defaultModel: process.env.ANTHROPIC_MODEL, dispatch: {[model]: dispatched}}) + '\n');
 })().catch(error => {console.error(error); process.exitCode = 1;});
 JS
 export TMP NODE_BIN TEST_SHELL
@@ -70,7 +68,7 @@ const path = require('node:path');
 const root = process.env.TMP;
 const provider = path.join(root, 'providers/bonsai.sh');
 const original = fs.readFileSync(provider, 'utf8');
-const ids = {legacy: 'ternary-bonsai-2-27b', alias: 'bonsai', modern: 'ternary-bonsai-2.5-27b'};
+const modernId = 'ternary-bonsai-2.5-27b';
 const log = [];
 let modernStatus = 200;
 function fixture(label) {
@@ -109,27 +107,17 @@ async function cli(...args) {
   return args.length ? stdout : JSON.parse(stdout.trim().split('\n').at(-1));
 }
 async function main() {
-  const legacy = fixture('legacy'), modern = fixture('modern'), override = fixture('overridden');
+  const modern = fixture('modern'), override = fixture('overridden');
   try {
-    await listen(legacy, 11438);
     await listen(modern, 11439);
     const overrideUrl = 'http://127.0.0.1:' + await listen(override, 0);
     const check = await cli('--check');
-    assert.match(check, /127\.0\.0\.1:11438/);
     assert.match(check, /127\.0\.0\.1:11439/);
     assert.equal(log.length, 0, 'all --check must not call any upstream');
     const use = await cli();
-    assert.equal(use.defaultModel, 'bonsai/' + ids.legacy);
-    for (const [model, label] of [[ids.legacy, 'legacy'], [ids.alias, 'legacy'], [ids.modern, 'modern']]) {
-      assert.deepEqual(use.dispatch[model], {status: 200, body: {label, model, path: '/v1/messages'}});
-    }
-    assert.equal(log.filter(e => e.label === 'legacy' && e.model === ids.modern).length, 0);
-    console.log('ok    crouter all advertises each ID once and sends exact 2.5 to 11439; old model/alias use 11438');
-
-    fs.writeFileSync(path.join(root, 'state/crouter/last-model-bonsai'), ids.modern + '\n');
-    const remembered = await cli();
-    assert.equal(remembered.defaultModel, 'bonsai/' + ids.modern);
-    assert.equal(remembered.dispatch[ids.legacy].body.label, 'legacy');
+    assert.equal(use.defaultModel, 'bonsai/' + modernId);
+    assert.deepEqual(use.dispatch[modernId], {status: 200, body: {label: 'modern', model: modernId, path: '/v1/messages'}});
+    console.log('ok    crouter all advertises Bonsai 2.5 and dispatches to 11439');
 
     const noLookup = path.join(root, 'unavailable');
     fs.mkdirSync(noLookup);
@@ -147,34 +135,29 @@ async function main() {
     modern.removeListener('checkContinue', countPrematureHeaders);
     fs.unlinkSync(expectFile);
     assert.equal(continueCount, 0, 'ownership gate must precede eager HTTP headers');
-    assert.equal(unverified.dispatch[ids.modern].status, 502);
-    assert.equal(unverified.dispatch[ids.legacy].status, 200);
+    assert.equal(unverified.dispatch[modernId].status, 502);
     assert(!log.slice(observed).some(event => event.label === 'modern'));
     console.log('ok    unified 2.5 sends no HTTP request where local peer ownership cannot be proved');
 
     modernStatus = 503;
     const failed = await cli();
-    assert.notEqual(failed.dispatch[ids.modern].status, 200);
-    assert.equal(log.filter(e => e.label === 'legacy' && e.model === ids.modern).length, 0);
-    assert.equal(failed.dispatch[ids.legacy].status, 200);
+    assert.equal(failed.dispatch[modernId].status, 503);
     modernStatus = 200;
-    console.log('ok    remembered 2.5 stays default; unavailable 2.5 never falls through to the old adapter');
+    console.log('ok    unavailable 2.5 preserves upstream 503 status');
 
     for (const setting of ['BASE_URL', 'API_URL', 'DEFAULT_URL']) {
       const auth = setting === 'DEFAULT_URL' ? '\nDEFAULT_TOKEN_ENV=BONSAI_FIXTURE_TOKEN' : '';
       fs.writeFileSync(provider, original + '\n' + setting + '="' + overrideUrl + '/' + setting.toLowerCase() + '"' + auth + '\n');
       const use = await cli();
-      for (const model of Object.values(ids)) {
-        assert.equal(use.dispatch[model].body.label, 'overridden');
-        assert.equal(use.dispatch[model].body.path, '/' + setting.toLowerCase() + '/v1/messages');
-      }
+      assert.equal(use.dispatch[modernId].body.label, 'overridden');
+      assert.equal(use.dispatch[modernId].body.path, '/' + setting.toLowerCase() + '/v1/messages');
     }
     const defaultCalls = log.filter(row => row.path.startsWith('/default_url/'));
-    assert.equal(defaultCalls.length, 3);
+    assert.equal(defaultCalls.length, 1);
     assert(defaultCalls.every(row => row.auth === 'Bearer fake-override-token'));
     console.log('ok    explicit BASE_URL, API_URL and authenticated DEFAULT_URL keep their bindings');
   } finally {
-    for (const server of [legacy, modern, override]) {
+    for (const server of [modern, override]) {
       server.close();
       server.closeAllConnections?.();
     }

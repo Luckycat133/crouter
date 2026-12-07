@@ -1,6 +1,6 @@
 ---
 name: crouter-provider-dev
-description: Audit, update and integrate crouter model sources for Claude Code: subscription/API surfaces, exact model IDs, authenticated catalogs, local App proxies, native cloud backends and session tools. Use for provider model/configuration updates and contract regressions. Never infer subscription credentials from generic API keys.
+description: "Audit, update and integrate crouter model sources for Claude Code: subscription/API surfaces, exact model IDs, authenticated catalogs, local App proxies, native cloud backends and session tools. Use for provider model/configuration updates and contract regressions. Never infer subscription credentials from generic API keys."
 ---
 
 # crouter Provider Development
@@ -24,6 +24,9 @@ MODEL / MODEL_OPUS / MODEL_SONNET / MODEL_HAIKU / MODEL_SUBAGENT describe logica
 Directory fields are MODELS_DISCOVERY (static/remote/auto/native), MODELS_API_URL, MODELS_API_AUTH (none/bearer/x-api-key/both), MODELS_API_SURFACE (public/api/plan/auth), PLAN_MODELS and API_MODELS. These lists are reviewed seeds, not proof of entitlement. Prefer documented endpoints; unverified probes need a static fallback and an honest note. Public lists get no inference token. Loader resets every optional field between providers.
 
 Keep context, maximum output, compaction and effort separate. Leave unknown limits unset; model-specific audited caps must not be expanded by a generic directory value. Window annotations are client syntax, not permission to guess upstream IDs. Respect local model adapter settings and explicit auxiliary-tier choices.
+
+- Expose each model family once and pass per-session reasoning effort via Claude Code's effort control (defaulting to `medium` when supported) rather than splitting one model into separate catalog entries per thinking level.
+- Retire obsolete, unusable, or unrequested model variants cleanly from provider catalogs instead of accumulating noisy version entries or convoluted hide/block workarounds.
 
 ## Runtime and tools
 

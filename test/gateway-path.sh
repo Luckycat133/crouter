@@ -108,6 +108,16 @@ UNAUTH_CODE=$(curl -sS -o "$TEST_DIR/unauthorized.body" -w '%{http_code}' \
   exit 1
 }
 
+# Valid JSON with the wrong shape must not crash the shared gateway.
+for invalid_body in 'null' '[]' 'true' '7' '"text"' '{"model":7}' '{"model":null}' '{"model":[]}' '{"model":{}}'; do
+  code=$(curl -sS --max-time 3 -o "$TEST_DIR/invalid.body" -w '%{http_code}' \
+    -X POST "http://127.0.0.1:$GATEWAY_PORT/v1/messages" \
+    -H 'authorization: Bearer gateway-secret' -H 'content-type: application/json' \
+    -d "$invalid_body")
+  [ "$code" = 400 ] || { printf 'FAIL  malformed shape returned %s\n' "$code"; exit 1; }
+  kill -0 "$GATEWAY_PID" || { printf 'FAIL  malformed shape killed gateway\n'; exit 1; }
+done
+
 curl -sS -X POST "http://127.0.0.1:$GATEWAY_PORT/v1/messages?beta=true" \
   -H 'anthropic-auth-token: gateway-secret' \
   -H 'content-type: application/json' \

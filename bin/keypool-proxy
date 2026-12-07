@@ -36,6 +36,8 @@ const { URL } = require('url');
 const {
   applyAuth,
   createCandidateCooldown,
+  createRequestScope,
+  pipeUpstreamResponse,
   forwardHeaders,
   isRetryableStatus,
   requestToken,
@@ -148,24 +150,24 @@ const server = http.createServer((clientReq, clientRes) => {
     clientRes.end(JSON.stringify({error: {type: 'authentication_error', message: 'invalid local keypool token'}}));
     return;
   }
+  const scope = createRequestScope(clientReq, clientRes);
   const chunks = [];
   let size = 0;
   clientReq.on('data', (c) => {
+    if (scope.stopped()) return;
     chunks.push(c);
     size += c.length;
   });
   clientReq.on('end', () => {
+    if (scope.stopped()) return;
     const body = Buffer.concat(chunks, size);
     const order = CANDIDATE_COOLDOWN.order();
-    attempt(order, 0, clientReq, clientRes, body, Math.min(MAX_RETRY, order.length));
-  });
-  clientReq.on('error', (e) => {
-    log('client req error: ' + e.message);
-    if (!clientRes.headersSent) clientRes.writeHead(400).end('client error');
+    attempt(order, 0, clientReq, clientRes, body, Math.min(MAX_RETRY, order.length), scope);
   });
 });
 
-function attempt(order, position, clientReq, clientRes, body, remaining) {
+function attempt(order, position, clientReq, clientRes, body, remaining, scope) {
+  if (scope.stopped()) return;
   if (position >= order.length || remaining <= 0) {
     clientRes.writeHead(502, { 'content-type': 'application/json' });
     clientRes.end(JSON.stringify({ error: { type: 'keypool_exhausted', message: 'all keys/retries exhausted' } }));
@@ -207,47 +209,55 @@ function attempt(order, position, clientReq, clientRes, body, remaining) {
     method: clientReq.method,
     path: path,
     headers: headers,
+    signal: scope.signal,
   };
 
   const transport = target.protocol === 'https:' ? https : http;
+  let settled = false;
+  const canRotate = remaining > 1 && position + 1 < order.length;
+  function rotate() {
+    if (settled || scope.stopped()) return;
+    settled = true;
+    attempt(order, position + 1, clientReq, clientRes, body, remaining - 1, scope);
+  }
+  function onError(error) {
+    if (settled || scope.stopped()) return;
+    log('upstream error (' + cand.label + '): ' + error.message);
+    CANDIDATE_COOLDOWN.fail(candidateIndex);
+    if (canRotate) rotate();
+    else {
+      settled = true;
+      clientRes.writeHead(502, { 'content-type': 'application/json' });
+      clientRes.end(JSON.stringify({ error: { type: 'keypool_upstream_error', message: error.message } }));
+    }
+  }
   const upstream = transport.request(options, (upRes) => {
+    scope.upstreamResponses.add(upRes);
+    upRes.once('close', () => scope.upstreamResponses.delete(upRes));
+    // A discarded response can still emit an error after a candidate switch.
+    upRes.on('error', onError);
+    if (scope.stopped()) { upRes.destroy(); return; }
     const status = upRes.statusCode;
     const transient = isRetryableStatus(status);
-    if (!transient) {
-      CANDIDATE_COOLDOWN.clear(candidateIndex);
-      // Success or non-retryable error: pipe straight through.
-      if (!clientRes.headersSent) clientRes.writeHead(status, upRes.headers);
-      upRes.pipe(clientRes);
+    if (transient) CANDIDATE_COOLDOWN.fail(candidateIndex, upRes.headers);
+    else CANDIDATE_COOLDOWN.clear(candidateIndex);
+    if (!transient || !canRotate) {
+      settled = true;
+      pipeUpstreamResponse(upRes, clientRes, scope);
       return;
     }
-    // Transient (quota / auth): read body, then rotate to next key.
-    const buf = [];
-    CANDIDATE_COOLDOWN.fail(candidateIndex, upRes.headers);
-    upRes.on('data', (c) => buf.push(c));
-    upRes.on('end', () => {
-      const nextRemaining = remaining - 1;
-      if (nextRemaining > 0 && position + 1 < order.length) {
-        log(cand.label + ' got ' + status + ' -> rotating (remaining=' + nextRemaining + ')');
-        attempt(order, position + 1, clientReq, clientRes, body, nextRemaining);
-      } else {
-        log(cand.label + ' got ' + status + ' -> exhausted');
-        if (!clientRes.headersSent) clientRes.writeHead(status, upRes.headers);
-        clientRes.end(Buffer.concat(buf));
-      }
+    // Drain discarded auth/quota errors without retaining their bodies.
+    // Preserve direct-proxy rotation after the response finishes.
+    upRes.once('end', () => {
+      log(cand.label + ' got ' + status + ' -> rotating (remaining=' + (remaining - 1) + ')');
+      rotate();
     });
+    upRes.once('aborted', () => onError(new Error('upstream response interrupted')));
+    upRes.resume();
   });
-
-  upstream.on('error', (e) => {
-    log('upstream error (' + cand.label + '): ' + e.message);
-    CANDIDATE_COOLDOWN.fail(candidateIndex);
-    const nextRemaining = remaining - 1;
-    if (nextRemaining > 0 && position + 1 < order.length) {
-      attempt(order, position + 1, clientReq, clientRes, body, nextRemaining);
-    } else {
-      clientRes.writeHead(502, { 'content-type': 'application/json' });
-      clientRes.end(JSON.stringify({ error: { type: 'keypool_upstream_error', message: e.message } }));
-    }
-  });
+  scope.upstreamRequests.add(upstream);
+  upstream.once('close', () => scope.upstreamRequests.delete(upstream));
+  upstream.on('error', onError);
 
   if (upstreamBody && upstreamBody.length) upstream.write(upstreamBody);
   upstream.end();

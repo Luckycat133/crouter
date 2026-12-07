@@ -6,20 +6,17 @@ ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 . "$ROOT_DIR/providers/ollama.sh"
 fail() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
 die() { fail "$*"; }
-assert_no_output_cap() {
-  case $EXTRA_ENV in
-    *CLAUDE_CODE_MAX_OUTPUT_TOKENS=*) fail 'profiles must not inject an output cap' ;;
-  esac
-}
-assert_no_output_cap
+case $EXTRA_ENV in
+  *CLAUDE_CODE_MAX_OUTPUT_TOKENS=*) fail 'profiles must not inject an output cap' ;;
+esac
 _base_extra_env=$EXTRA_ENV
-[ "$MODEL" = qwen3.8:27b-dflash ] || fail 'default must select DFlash2'
-[ "$EFFORT" = xhigh ] || fail 'default must request Qwen maximum xhigh'
+[ "$MODEL" = qwen4-uncensored:35b-a3b-mlx ] || fail 'default must select qwen4-uncensored:35b-a3b-mlx'
+[ "$EFFORT" = xhigh ] || fail 'default must request Qwen4 maximum xhigh'
 apply_model_context_override "$MODEL"
 apply_model_self_route "$MODEL"
-[ "$CONTEXT_TOKENS" = 262144 ] || fail 'DFlash2 client window must match Ollama allocation'
+[ "$CONTEXT_TOKENS" = 1048576 ] || fail 'Qwen4 client window must match 1M context'
 for _tier in "$MODEL_OPUS" "$MODEL_SONNET" "$MODEL_HAIKU" "$MODEL_SUBAGENT"; do
-  [ "$_tier" = "$MODEL" ] || fail 'all model tiers must use the selected DFlash2 model'
+  [ "$_tier" = "$MODEL" ] || fail 'all model tiers must use the selected Qwen4 model'
 done
 
 curl() {
@@ -29,13 +26,10 @@ curl() {
   done
   case $_stub_url in
     http://127.0.0.1:11434) printf 'Ollama running\n' ;;
+    http://127.0.0.1:11434/api/show) printf '{"template":"{{ .Prompt }}","renderer":"qwen4"}' ;;
     http://127.0.0.1:11435/health)
-      printf '{"service":"crouter-ollama-heartbeat","effort_cap":"%s","dflash_effort_rewrite":"%s"}' "$CROUTER_TEST_EFFORT_CAP" "${CROUTER_TEST_DFLASH_VERSION-qwen38-dflash-named-effort-v1}"
-      ;;
-    http://10.211.55.2:18080/v1/models) printf '{}\n' ;;
-    http://127.0.0.1:11436/health)
-      printf '{"service":"crouter-mlx-anthropic-adapter","upstream":"10.211.55.2:18080"}'
-      ;;
+      printf '{"service":"crouter-ollama-heartbeat","effort_cap":"%s","system_order_models":"%s"}' \
+        "${CROUTER_TEST_EFFORT_CAP:-}" "${CROUTER_TEST_SYSTEM_ORDER:-}" ;;
     *) fail "unexpected network endpoint: $_stub_url" ;;
   esac
 }
@@ -43,65 +37,27 @@ kill() { fail 'must reuse the matching relay without killing a process'; }
 nohup() { fail 'must not spawn a real process'; }
 lsof() { fail 'must not inspect real listeners'; }
 sleep() { fail 'must not wait on a real process'; }
-MLX_UPSTREAM_HOST=10.211.55.2 MLX_UPSTREAM_PORT=18080
 
-_main_model=qwen3.8:27b-dflash
-CROUTER_TEST_EFFORT_CAP=xhigh
+_main_model=qwen4-uncensored:35b-a3b-mlx
+CROUTER_TEST_EFFORT_CAP= CROUTER_TEST_SYSTEM_ORDER=qwen4-uncensored:35b-a3b-mlx
 ollama_model_plan "$_main_model"
 eval "$PRE_START"
-[ "$EFFORT" = xhigh ] || fail 'DFlash2 plan must select xhigh'
-[ "$BASE_URL" = http://127.0.0.1:11435 ] || fail 'DFlash2 must use the Ollama relay'
-assert_no_output_cap
+[ "$EFFORT" = xhigh ] || fail 'Qwen4 uncensored plan must select xhigh'
+[ "$BASE_URL" = http://127.0.0.1:11435 ] || fail 'Qwen4 uncensored must use the Ollama relay'
+[ "$CLIENT_OUTPUT_TOKENS" = 128000 ] || fail 'Qwen4 uncensored must set 128K client fallback'
 
-_relay_side_effects=$(mktemp)
-trap 'rm -f "$_relay_side_effects"' 0
-for _incompatible_relay in effort version; do
-  if _rejection_output=$({
-    die() { printf '%s\n' "$*" >&2; exit 37; }
-    lsof() { printf 'lsof\n' >>"$_relay_side_effects"; exit 88; }
-    kill() { printf 'kill\n' >>"$_relay_side_effects"; exit 88; }
-    CROUTER_TEST_EFFORT_CAP=xhigh
-    CROUTER_TEST_DFLASH_VERSION=qwen38-dflash-named-effort-v1
-    if [ "$_incompatible_relay" = effort ]; then
-      CROUTER_TEST_EFFORT_CAP=medium
-    else
-      CROUTER_TEST_DFLASH_VERSION=old-version
-    fi
-    ollama_model_plan "$_main_model"
-    eval "$PRE_START"
-  } 2>&1); then
-    fail 'DFlash2 must reject an incompatible existing relay'
-  else
-    [ "$?" = 37 ] || fail 'incompatible relay must stop via the profile diagnostic'
-  fi
-  [ ! -s "$_relay_side_effects" ] || fail 'DFlash2 must not inspect or kill an existing incompatible relay'
-  case $_rejection_output in
-    *'wait for its current task to finish, then restart the relay'*) : ;;
-    *) fail 'relay rejection must explain when to restart' ;;
-  esac
-done
-
-_main_model=qwen3.8:older-profile
+_main_model=inkling-2-mini-unbound-v3
 EXTRA_ENV=$_base_extra_env
-CROUTER_TEST_EFFORT_CAP=medium
+CROUTER_TEST_EFFORT_CAP= CROUTER_TEST_SYSTEM_ORDER=
 ollama_model_plan "$_main_model"
 eval "$PRE_START"
-[ "$EFFORT" = medium ] || fail 'legacy Qwen effort cap must remain medium'
-assert_no_output_cap
+[ "$EFFORT" = max ] || fail 'Inkling Unbound must select max effort'
+[ "$CLIENT_OUTPUT_TOKENS" = 128000 ] || fail 'Inkling Unbound must set 128K client fallback'
 
-_main_model=deepseek-v4-flash:q8
-EXTRA_ENV=$_base_extra_env
-CROUTER_TEST_EFFORT_CAP=
-ollama_model_plan "$_main_model"
-eval "$PRE_START"
-[ "$EFFORT" = max ] || fail 'DeepSeek effort default must remain max'
-assert_no_output_cap
-
-_main_model=qwen3.8-27b
+_main_model=unrelated:custom
 EXTRA_ENV=$_base_extra_env
 ollama_model_plan "$_main_model"
 eval "$PRE_START"
-[ "$EFFORT" = max ] || fail 'explicit legacy MLX selection must retain max'
-[ "$BASE_URL" = http://127.0.0.1:11436 ] || fail 'legacy MLX endpoint must remain unchanged'
-assert_no_output_cap
-printf 'ok    DFlash2 uses one model, native 256K, xhigh and no injected output cap; other profiles stay isolated\n'
+[ -z "$EFFORT" ] || fail 'unknown Ollama model must inherit backend effort default'
+[ -z "$CLIENT_OUTPUT_TOKENS" ] || fail 'unknown Ollama model must not inherit scoped client fallback'
+printf 'ok    Ollama active profiles (qwen4-uncensored, qwen4, inkling) preserve 1M context and effort isolation\n'

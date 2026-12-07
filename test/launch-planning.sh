@@ -8,7 +8,7 @@ REPO="$TMP_DIR/repo with spaces"
 mkdir -p "$REPO/bin" "$REPO/lib" "$REPO/providers" "$TMP_DIR/home"
 cp "$ROOT_DIR/bin/crouter" "$ROOT_DIR/bin/crouter-models" "$REPO/bin/"
 cp "$ROOT_DIR/lib/provider.sh" "$ROOT_DIR/lib/catalog.sh" "$ROOT_DIR/lib/commands.sh" "$ROOT_DIR/lib/unified.sh" "$REPO/lib/"
-cp "$ROOT_DIR/lib/catalog.js" "$ROOT_DIR/lib/model-state.js" "$ROOT_DIR/lib/account-live-catalog.js" "$REPO/lib/"
+cp "$ROOT_DIR/lib/catalog.js" "$ROOT_DIR/lib/catalog-models.js" "$ROOT_DIR/lib/model-state.js" "$ROOT_DIR/lib/account-live-catalog.js" "$REPO/lib/"
 printf 'test\n' > "$REPO/VERSION"
 : > "$REPO/lib/key-mgmt.sh"
 cat > "$REPO/lib/auth.sh" <<'AUTH'
@@ -48,7 +48,7 @@ cat > "$TMP_DIR/claude" <<'CLAUDE'
 printf 'native\n'
 CLAUDE
 chmod +x "$TMP_DIR/claude" "$REPO/bin/crouter"
-export HOME="$TMP_DIR/home" XDG_STATE_HOME="$TMP_DIR/state" SPY="$TMP_DIR/spy" CLAUDE_BIN="$TMP_DIR/claude"
+export HOME="$TMP_DIR/home" XDG_STATE_HOME="$TMP_DIR/state" SPY="$TMP_DIR/spy" CLAUDE_BIN="$TMP_DIR/claude" OLLAMA_QWEN38_PRICING_ALIASES=0
 export NODE_BIN
 NODE_BIN=$(command -v node)
 run() { "${TEST_SHELL:-sh}" "$REPO/bin/crouter" "$@"; }
@@ -171,53 +171,66 @@ cp "$ROOT_DIR/providers/ollama.sh" "$REPO/providers/"
 mkdir "$TMP_DIR/bin"
 cat > "$TMP_DIR/bin/curl" <<'CURL'
 #!/bin/sh
-for url do :; done
+url=
+for _arg do
+  case $_arg in http://*) url=$_arg ;; esac
+done
 printf 'curl:%s\n' "$url" >> "$SPY"
 case $url in
-  http://mlx.fixture.invalid:8080/v1/models) printf '{}\n' ;;
-  http://127.0.0.1:11436/health) printf '{"service":"crouter-mlx-anthropic-adapter","upstream":"mlx.fixture.invalid:8080"}\n' ;;
   http://127.0.0.1:11434) printf 'Ollama running\n' ;;
-  http://127.0.0.1:11435/health) printf '{"service":"crouter-ollama-heartbeat","effort_cap":"xhigh","dflash_effort_rewrite":"qwen38-dflash-named-effort-v1"}\n' ;;
+  http://127.0.0.1:11434/api/show) printf '{"template":"{{ .Prompt }}","renderer":"qwen4"}' ;;
+  http://127.0.0.1:11435/health) printf '{"service":"crouter-ollama-heartbeat","effort_cap":"","system_order_models":"qwen4-uncensored:35b-a3b-mlx"}' ;;
   *) exit 99 ;;
 esac
 CURL
 chmod +x "$TMP_DIR/bin/curl"
-export PATH="$TMP_DIR/bin:$PATH" MLX_UPSTREAM_HOST=mlx.fixture.invalid MLX_UPSTREAM_PORT=08080
-run ollama --model qwen3.8-27b --plan > "$TMP_DIR/mlx.json"
-run ollama --model qwen3.8-27b --apply-only > "$TMP_DIR/saved"
-run ollama --plan > "$TMP_DIR/remembered-mlx.json"
-cmp "$TMP_DIR/mlx.json" "$TMP_DIR/remembered-mlx.json"
+export PATH="$TMP_DIR/bin:$PATH"
+run ollama --model qwen4-uncensored --plan > "$TMP_DIR/q4.json"
+run ollama --model qwen4-uncensored --apply-only > "$TMP_DIR/saved"
+run ollama --plan > "$TMP_DIR/remembered-q4.json"
+cmp "$TMP_DIR/q4.json" "$TMP_DIR/remembered-q4.json"
 [ ! -e "$SPY" ] || fail 'local preview or save started a resource'
-"$NODE_BIN" - "$TMP_DIR/mlx.json" <<'NODE'
+"$NODE_BIN" - "$TMP_DIR/q4.json" <<'NODE'
 const assert = require('node:assert/strict');
 const plan = require(process.argv[2]);
 assert.equal(plan.schemaVersion, 1);
-assert.equal(plan.model, 'qwen3.8-27b');
-assert.equal(plan.source.origin, 'http://127.0.0.1:11436');
-assert.equal(plan.contextTokens, 262144);
+assert.equal(plan.model, 'qwen4-uncensored:35b-a3b-mlx');
+assert.equal(plan.source.origin, 'http://127.0.0.1:11435');
+assert.equal(plan.contextTokens, 1048576);
 assert.equal(plan.maxOutputTokens, null);
-assert.equal(plan.effort, 'max');
-assert.deepEqual(plan.services, ['mlx-anthropic-adapter']);
-assert.deepEqual(plan.assets.plugins, ['qwen-local-multimodal']);
-assert.deepEqual(Object.values(plan.tiers), Array(4).fill('qwen3.8-27b'));
+assert.equal(plan.effort, 'xhigh');
+assert.deepEqual(plan.services, ['ollama-heartbeat']);
+assert.deepEqual(plan.assets.plugins, []);
+assert.deepEqual(Object.values(plan.tiers), Array(4).fill('qwen4-uncensored:35b-a3b-mlx'));
 NODE
-run ollama > "$TMP_DIR/mlx.out"
-grep -Fxq 'base=http://127.0.0.1:11436' "$TMP_DIR/mlx.out" || fail 'planned endpoint did not reach Claude'
-grep -Fxq 'context=262144' "$TMP_DIR/mlx.out" || fail 'planned context did not reach Claude'
-grep -A 1 -Fx 'arg=--effort' "$TMP_DIR/mlx.out" | grep -Fxq 'arg=max' || fail 'planned effort did not reach Claude'
-grep -Fxq 'curl:http://mlx.fixture.invalid:8080/v1/models' "$SPY" || fail 'MLX hook did not use planned upstream'
-! grep -Fq ':11435' "$SPY" || fail 'MLX launch used the old relay'
+run ollama > "$TMP_DIR/q4.out"
+grep -Fxq 'model=qwen4-uncensored:35b-a3b-mlx' "$TMP_DIR/q4.out" || fail 'planned model did not reach Claude'
+grep -Fxq 'base=http://127.0.0.1:11435' "$TMP_DIR/q4.out" || fail 'planned endpoint did not reach Claude'
+grep -Fxq 'context=1048576' "$TMP_DIR/q4.out" || fail 'planned context did not reach Claude'
+grep -A 1 -Fx 'arg=--effort' "$TMP_DIR/q4.out" | grep -Fxq 'arg=xhigh' || fail 'planned effort did not reach Claude'
 rm "$SPY"
-run ollama --model qwen3.8:27b-dflash > "$TMP_DIR/ollama.out"
-grep -Fxq 'base=http://127.0.0.1:11435' "$TMP_DIR/ollama.out" || fail 'DFlash endpoint did not reach Claude'
-grep -A 1 -Fx 'arg=--effort' "$TMP_DIR/ollama.out" | grep -Fxq 'arg=xhigh' || fail 'DFlash effort did not reach Claude'
-! grep -Fq ':11436' "$SPY" || fail 'DFlash launch used the old adapter'
-rm "$SPY"
-if (MLX_UPSTREAM_PORT=invalid run ollama --model qwen3.8-27b --apply-only) >"$TMP_DIR/bad.out" 2>&1; then
-  fail 'invalid local adapter configuration was saved'
-fi
-[ ! -e "$SPY" ] || fail 'invalid local plan reached an external boundary'
-[ "$(cat "$selection_dir/last-model-ollama")" = qwen3.8:27b-dflash ] || fail 'failed apply-only changed the saved local plan'
+
+for alias_pair in qwen4=qwen4:35b-a3b-mlx inkling-unbound=inkling-2-mini-unbound-v3; do
+  req_id=${alias_pair%=*}
+  canon_id=${alias_pair#*=}
+  run ollama --model "$canon_id:latest" --plan > "$TMP_DIR/tagged.json"
+  run ollama --model "$req_id" --apply-only > "$TMP_DIR/applied"
+  run ollama --plan > "$TMP_DIR/saved.json"
+  "$NODE_BIN" - "$TMP_DIR/tagged.json" "$TMP_DIR/saved.json" "$canon_id" <<'NODE'
+const assert = require('node:assert/strict');
+const [taggedFile, savedFile, expected] = process.argv.slice(2);
+for (const file of [taggedFile, savedFile]) {
+  const plan = require(file);
+  assert.equal(plan.model, expected);
+  assert.equal(plan.contextTokens, 1048576);
+  assert.equal(plan.source.origin, 'http://127.0.0.1:11435');
+  assert.deepEqual(plan.services, ['ollama-heartbeat']);
+  assert.deepEqual(Object.values(plan.tiers), Array(4).fill(expected));
+}
+NODE
+  [ "$(cat "$selection_dir/last-model-ollama")" = "$canon_id" ] || fail 'canonical ID was not persisted'
+done
+[ ! -e "$SPY" ] || fail 'alias preview or save started a resource'
 
 run demo large > "$TMP_DIR/large.out"
 grep -Fxq 'output=8192' "$TMP_DIR/large.out" || fail 'configured output cap not sent to Claude'

@@ -1,0 +1,134 @@
+#!/bin/sh
+# Shared helpers for the local Gemini Web HTTP gateway provider.
+
+gemini_web_port() {
+  _port=${GEMINI_WEB_API_PORT:-18090}
+  case $_port in
+    ''|0*|*[!0-9]*|??????*) _port=18090 ;;
+  esac
+  if [ "$_port" -le 0 ] || [ "$_port" -gt 65535 ]; then
+    _port=18090
+  fi
+  printf '%s' "$_port"
+}
+
+gemini_web_base_url() { printf 'http://127.0.0.1:%s' "$(gemini_web_port)"; }
+
+gemini_web_cli_bin() {
+  if [ -n "${GEMINI_WEB_CLI_BIN:-}" ] && [ -x "$GEMINI_WEB_CLI_BIN" ]; then
+    printf '%s' "$GEMINI_WEB_CLI_BIN"
+  elif [ -x "${HOME:-}/.local/bin/gemini-web-cli" ]; then
+    printf '%s' "${HOME}/.local/bin/gemini-web-cli"
+  else
+    command -v gemini-web-cli 2>/dev/null || true
+  fi
+}
+
+gemini_web_gateway_running() {
+  curl -fsS --max-time 2 "$(gemini_web_base_url)/health" 2>/dev/null | grep -Fq '"service":"gemini-web-api"'
+}
+
+gemini_web_ensure_gateway() {
+  if gemini_web_gateway_running; then
+    if [ "${GEMINI_WEB_GATEWAY_OWNED:-0}" != 1 ]; then
+      GEMINI_WEB_GATEWAY_OWNED=0
+      GEMINI_WEB_GATEWAY_PID=""
+      GEMINI_WEB_GATEWAY_PID_FILE=""
+    fi
+    return 0
+  fi
+
+  GEMINI_WEB_GATEWAY_OWNED=0
+  GEMINI_WEB_GATEWAY_PID=""
+  GEMINI_WEB_GATEWAY_PID_FILE=""
+
+  _cli=$(gemini_web_cli_bin)
+  [ -n "$_cli" ] && [ -x "$_cli" ] || {
+    echo "gemini-web-cli not found; install gemini-web-mcp first or set GEMINI_WEB_CLI_BIN" >&2
+    return 1
+  }
+
+  _log_dir=${LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/crouter/logs}
+  mkdir -p "$_log_dir"
+  _port=$(gemini_web_port)
+  _pid_file="$_log_dir/gemini-web-api-$_port.pid"
+  rm -f "$_pid_file"
+  echo "Starting Gemini Web API gateway on 127.0.0.1:$_port ..."
+  # Launch in a detached subshell so the parent shell's job table never owns it
+  # and does not emit "Terminated: 15" when POST_STOP stops it.
+  (
+    nohup env \
+      GEMINI_BROWSER_AUTO_LOAD="${GEMINI_BROWSER_AUTO_LOAD:-true}" \
+      GEMINI_AUTO_REFRESH="false" \
+      GEMINI_COOKIE_PATH="${GEMINI_COOKIE_PATH:-$HOME/.local/state/gemini-web-mcp/cookies}" \
+      GEMINI_OPERATION_DB_PATH="${GEMINI_OPERATION_DB_PATH:-$HOME/.local/state/gemini-web-mcp/dsh/operations.sqlite3}" \
+      GEMINI_CLEANUP_DB_PATH="${GEMINI_CLEANUP_DB_PATH:-$HOME/.local/state/gemini-web-mcp/dsh/cleanup.sqlite3}" \
+      GEMINI_CHAT_RETENTION_SECONDS="${GEMINI_CHAT_RETENTION_SECONDS:-0}" \
+      "$_cli" serve --host 127.0.0.1 --port "$_port" --log-level warning \
+      </dev/null >> "$_log_dir/gemini-web-api.log" 2>&1 &
+    printf '%s\n' "$!" > "$_pid_file"
+  )
+  [ -s "$_pid_file" ] && IFS= read -r GEMINI_WEB_GATEWAY_PID < "$_pid_file" || true
+  GEMINI_WEB_GATEWAY_PID_FILE=$_pid_file
+
+  _i=0
+  while [ "$_i" -lt 40 ]; do
+    if gemini_web_gateway_running; then
+      if command -v lsof >/dev/null 2>&1; then
+        _listener_pid=$(lsof -t -a -iTCP:"$_port" -sTCP:LISTEN 2>/dev/null | head -n 1)
+        if [ -n "$_listener_pid" ]; then
+          GEMINI_WEB_GATEWAY_PID=$_listener_pid
+          printf '%s\n' "$_listener_pid" > "$_pid_file"
+        fi
+      fi
+      GEMINI_WEB_GATEWAY_OWNED=1
+      echo "Gemini Web API gateway is up."
+      return 0
+    fi
+    sleep 0.25
+    _i=$((_i + 1))
+  done
+  [ -n "${GEMINI_WEB_GATEWAY_PID:-}" ] && kill "${GEMINI_WEB_GATEWAY_PID}" 2>/dev/null || true
+  rm -f "$_pid_file"
+  GEMINI_WEB_GATEWAY_PID=""
+  GEMINI_WEB_GATEWAY_PID_FILE=""
+  echo "Gemini Web API gateway failed to become healthy; see $_log_dir/gemini-web-api.log" >&2
+  return 1
+}
+
+gemini_web_stop_gateway() {
+  if [ "${GEMINI_WEB_GATEWAY_OWNED:-0}" != 1 ]; then
+    return 0
+  fi
+  _pid=${GEMINI_WEB_GATEWAY_PID:-}
+  _pid_file=${GEMINI_WEB_GATEWAY_PID_FILE:-}
+  _port=$(gemini_web_port)
+  if [ -z "$_pid" ]; then
+    rm -f "$_pid_file"
+    GEMINI_WEB_GATEWAY_OWNED=0
+    GEMINI_WEB_GATEWAY_PID_FILE=""
+    return 0
+  fi
+  if command -v lsof >/dev/null 2>&1; then
+    _listener_pid=$(lsof -t -a -iTCP:"$_port" -sTCP:LISTEN 2>/dev/null | head -n 1)
+    if [ -n "$_listener_pid" ] && [ "$_listener_pid" != "$_pid" ]; then
+      rm -f "$_pid_file"
+      GEMINI_WEB_GATEWAY_OWNED=0
+      GEMINI_WEB_GATEWAY_PID=""
+      GEMINI_WEB_GATEWAY_PID_FILE=""
+      return 0
+    fi
+  fi
+  kill -TERM "$_pid" 2>/dev/null || true
+  _i=0
+  while [ "$_i" -lt 20 ]; do
+    kill -0 "$_pid" 2>/dev/null || break
+    sleep 0.25
+    _i=$((_i + 1))
+  done
+  kill -0 "$_pid" 2>/dev/null && kill -KILL "$_pid" 2>/dev/null || true
+  rm -f "$_pid_file"
+  GEMINI_WEB_GATEWAY_OWNED=0
+  GEMINI_WEB_GATEWAY_PID=""
+  GEMINI_WEB_GATEWAY_PID_FILE=""
+}

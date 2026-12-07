@@ -3,6 +3,9 @@
 _emit_all_route_candidates() {
   CR_ACCOUNT_LIVE_NETWORK="$_route_catalog_network" \
   CR_PREFIX="$PROVIDER_NAME" CR_MODELS="$1" CR_KEYPOOL_KEYS= CR_EXACT_MODELS="$3" CR_BONSAI_LOCAL_GUARD="${4:-}" \
+  CR_PRIMARY_MODEL="$MODEL" CR_CONTEXT_TOKENS="$CONTEXT_TOKENS" CR_MAX_OUTPUT_TOKENS="$MAX_OUTPUT_TOKENS" \
+  CR_MODEL_CONTEXT_OVERRIDES="$MODEL_CONTEXT_OVERRIDES" \
+  CR_MODEL_ENDPOINT_OVERRIDES="$MODEL_ENDPOINT_OVERRIDES" \
   CR_SURFACE_CANDIDATES="$_surface_candidates" \
   CR_DEFAULT_URL="${DEFAULT_URL:-$2}" CR_DEFAULT_TYPE="${DEFAULT_AUTH_TYPE:-}" CR_DEFAULT_TOKEN="$_def_token" \
   CR_API_URL="${API_URL:-$2}" CR_API_TYPE="${API_AUTH_TYPE:-}" CR_API_KEY="$_api_key" \
@@ -15,40 +18,11 @@ _emit_all_route_candidates() {
 # Partition this local provider before building credential/URL candidates. A
 # failed 2.5 adapter must never fall through to the legacy model's endpoint.
 _build_bonsai_all_routes() {
-  _br_legacy_url=$(bonsai_model_plan ternary-bonsai-2-27b && printf '%s' "$BASE_URL") || return 1
-  _br_legacy_models= _br_exact_models= _br_exact_url= _br_order='legacy exact'
-  for _br_model in $_models; do
-    _br_url=$(bonsai_model_plan "$_br_model" && printf '%s' "$BASE_URL") || return 1
-    if [ "$_br_url" = "$_br_legacy_url" ]; then
-      _br_legacy_models="${_br_legacy_models:+$_br_legacy_models }$_br_model"
-    else
-      # Bonsai currently has one model-specific adapter group.
-      [ -z "$_br_exact_url" ] || [ "$_br_url" = "$_br_exact_url" ] || return 1
-      _br_exact_url=$_br_url
-      _br_exact_models="${_br_exact_models:+$_br_exact_models }$_br_model"
-      [ "$_br_model" != "$MODEL" ] || _br_order='exact legacy'
-    fi
-  done
-  for _br_group in $_br_order; do
-    case $_br_group in
-      legacy)
-        [ -n "$_br_legacy_models" ] || continue
-        _emit_all_route_candidates "$_br_legacy_models" "$BASE_URL" 0 || return 1
-        ;;
-      exact)
-        [ -n "$_br_exact_models" ] || continue
-        # An operator-supplied provider endpoint is intentional. Explicit
-        # API_URL / DEFAULT_URL still take precedence for their own candidate.
-        _br_local_guard=
-        if [ "$BASE_URL" = "$_br_legacy_url" ]; then
-          _br_local_guard=1
-        else
-          _br_exact_url=$BASE_URL
-        fi
-        _emit_all_route_candidates "$_br_exact_models" "$_br_exact_url" 1 "$_br_local_guard" || return 1
-        ;;
-    esac
-  done
+  _br_local_guard=
+  if [ "$BASE_URL" = "http://127.0.0.1:11439" ]; then
+    _br_local_guard=1
+  fi
+  _emit_all_route_candidates "$_models" "$BASE_URL" 1 "$_br_local_guard" || return 1
 }
 build_all_routes() {
   _routes_dest=$1 _rt=$2 _route_catalog_network=${3:-0}
@@ -61,36 +35,15 @@ build_all_routes() {
       if is_surface_provider; then
         resolve_surface_tokens 1
         _surface_candidates=$(build_surface_candidates) || exit 1
-      fi
-      if [ "$AUTH_MODE" = keypool ]; then
-        _plus_pool=
-        for _ref in ${PLUS_KEYS:-}; do
-          _t=$(kc_get "$_ref")
-          [ -z "$_t" ] || _plus_pool="${_plus_pool:+$_plus_pool }$_t"
-        done
-        _main_pool=
-        for _ref in ${AUTH_KEYS:-}; do
-          _t=$(kc_get "$_ref")
-          [ -z "$_t" ] || _main_pool="${_main_pool:+$_main_pool }$_t"
-        done
+      elif [ "$AUTH_MODE" = keypool ]; then
+        resolve_keypool_tokens 1
         _surface_candidates=$(build_legacy_keypool_candidates) || exit 1
       fi
-      _api_key=
-      if [ -n "${API_KEY_ENV:-}" ] && [ -n "$(printenv "$API_KEY_ENV" 2>/dev/null)" ]; then _api_key=$(printenv "$API_KEY_ENV")
-      elif [ -n "${API_KEY_REF:-}" ]; then _api_key=$(kc_get "$API_KEY_REF")
-      else
-        case $AUTH_MODE in
-          keychain) [ -z "$AUTH_REFERENCE" ] || _api_key=$(kc_get "$AUTH_REFERENCE") ;;
-          env)
-            [ -z "$AUTH_REFERENCE" ] || _api_key=$(printenv "$AUTH_REFERENCE" 2>/dev/null)
-            if [ -z "$_api_key" ] && [ -n "$AUTH_KEYCHAIN_FALLBACK" ]; then _api_key=$(kc_get "$AUTH_KEYCHAIN_FALLBACK"); fi ;;
-          command) [ -z "$AUTH_REFERENCE" ] || _api_key=$(eval "$AUTH_REFERENCE" 2>/dev/null) ;;
-          static) _api_key=$AUTH_REFERENCE ;;
-        esac
+      _api_key=$(resolve_explicit_api_token)
+      if [ -z "$_api_key" ] && [ -z "${API_KEY_REF:-}" ]; then
+        _api_key=$(resolve_mode_token)
       fi
-      _def_token=
-      if [ -n "${DEFAULT_TOKEN_ENV:-}" ] && [ -n "$(printenv "$DEFAULT_TOKEN_ENV" 2>/dev/null)" ]; then _def_token=$(printenv "$DEFAULT_TOKEN_ENV")
-      elif [ -n "${DEFAULT_TOKEN_ENV_FALLBACK:-}" ] && [ -n "$(printenv "$DEFAULT_TOKEN_ENV_FALLBACK" 2>/dev/null)" ]; then _def_token=$(printenv "$DEFAULT_TOKEN_ENV_FALLBACK"); fi
+      _def_token=$(resolve_default_account_token)
       _te=
       if [ "$AUTH_MODE" = none ]; then
         _ifs=$IFS; IFS='
@@ -102,7 +55,7 @@ build_all_routes() {
       fi
       _models="$MODEL $MODEL_OPUS $MODEL_SONNET $MODEL_HAIKU $MODEL_SUBAGENT $MODEL_ALIASES"
       if [ "$PROVIDER_NAME" = ollama ] && command -v ollama >/dev/null 2>&1; then _models="$_models $(ollama list 2>/dev/null | awk 'NR>1{print $1}')"; fi
-      if [ "$PROVIDER_NAME" = bonsai ] && [ "$MODEL_SETUP" = bonsai_model_plan ]; then
+      if [ "$PROVIDER_NAME" = bonsai ] && { [ "$MODEL_SETUP" = bonsai_model_plan ] || [ "${_LOCAL_LEGACY_MODEL_SETUP:-}" = bonsai_model_plan ]; }; then
         _build_bonsai_all_routes
       else
         _emit_all_route_candidates "$_models" "$BASE_URL" 0
@@ -144,13 +97,13 @@ cmd_all() {
   fi
   check_claude_binary
   _out=$(mktemp "${TMPDIR:-/tmp}/call-gw.XXXXXX") || die 'failed to create unified gateway output file'
-  _gateway_token=$("$NODE_BIN" -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))") || die 'failed to generate a local gateway token'
+  _gateway_token=$(_new_local_proxy_token) || die 'failed to generate a local gateway token'
   CROUTER_ROUTES_FILE="$_routes_file" CROUTER_GATEWAY_PORT="${CROUTER_GATEWAY_PORT:-18799}" \
   CROUTER_GATEWAY_TOKEN="$_gateway_token" CROUTER_CANDIDATE_COOLDOWN_MS="${CROUTER_CANDIDATE_COOLDOWN_MS:-300000}" \
     "$NODE_BIN" "$BIN_DIR/gateway" > "$_out" 2>/dev/null &
   _gwpid=$! _port= _i=0
   while [ "$_i" -lt 50 ]; do
-    _port=$(grep -m1 '^CROUTER_GATEWAY_LISTENING_PORT=' "$_out" 2>/dev/null | cut -d= -f2)
+    _port=$(grep -m1 '^CROUTER_GATEWAY_LISTENING_PORT=' "$_out" 2>/dev/null | cut -d= -f2 || true)
     [ -n "$_port" ] && break
     kill -0 "$_gwpid" 2>/dev/null || break
     sleep 0.1; _i=$((_i + 1))
@@ -159,7 +112,7 @@ cmd_all() {
   rm -f "$_out"; _out=
   info "crouter all: unified gateway on http://127.0.0.1:$_port — switch providers with /model <provider>/<model>"
   GATEWAY_PID=$_gwpid
-  POST_STOP='kill "$GATEWAY_PID" 2>/dev/null; rm -f "$_routes_file" 2>/dev/null'
+  POST_STOP='kill "${GATEWAY_PID:-}" 2>/dev/null || true; wait "${GATEWAY_PID:-}" 2>/dev/null || true; rm -f "${_routes_file:-}" 2>/dev/null || true'
   _def=$(_default_namespaced_model "$_routes_file")
   BASE_URL="http://127.0.0.1:$_port"
   MODEL=$_def MODEL_OPUS=$_def MODEL_SONNET=$_def MODEL_HAIKU=$_def MODEL_SUBAGENT=$_def

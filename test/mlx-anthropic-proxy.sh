@@ -30,7 +30,10 @@ http.createServer((request, response) => {
 NODE
 UPSTREAM_PID=$!
 
-MLX_PROXY_PORT="$PROXY_PORT" MLX_UPSTREAM_HOST=127.0.0.1 MLX_UPSTREAM_PORT="$UPSTREAM_PORT" \
+# Retired Songe adapter flags must not override the independent MLX route.
+OLLAMA_SONGE_ADAPTER=1 OLLAMA_SONGE_HUIHUI_MODEL=songe/retired-huihui-fixture \
+  OLLAMA_SONGE_HAUHAU_MODEL=songe/retired-hauhau-fixture \
+  MLX_PROXY_PORT="$PROXY_PORT" MLX_UPSTREAM_HOST=127.0.0.1 MLX_UPSTREAM_PORT="$UPSTREAM_PORT" \
   MLX_MODEL=qwen3.8-27b "$NODE_BIN" "$ROOT_DIR/lib/anthropic-openai-proxy.mjs" >"$TMP_DIR/proxy.log" 2>&1 &
 PROXY_PID=$!
 

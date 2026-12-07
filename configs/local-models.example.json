@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "models": [
+    {
+      "provider": "mlx-vlm",
+      "id": "my-local-mlx",
+      "source": "${MODEL_LIBRARY_ROOT}/my-local-mlx"
+    },
+    {
+      "provider": "llama-cpp",
+      "id": "my-local-gguf",
+      "source": "${MODEL_LIBRARY_ROOT}/my-local-gguf/model.gguf",
+      "mmproj": "${MODEL_LIBRARY_ROOT}/my-local-gguf/mmproj.gguf"
+    },
+    {
+      "provider": "splash",
+      "id": "example/model",
+      "source": "${MODEL_LIBRARY_ROOT}/my-splash-model",
+      "draft": "${MODEL_LIBRARY_ROOT}/my-splash-draft"
+    },
+    {
+      "provider": "bonsai",
+      "backend": "llama-cpp",
+      "id": "my-bonsai-gguf",
+      "source": "${MODEL_LIBRARY_ROOT}/my-bonsai-gguf/model.gguf",
+      "binary": "${PRISM_BIN_ROOT}/llama-server"
+    }
+  ]
+}

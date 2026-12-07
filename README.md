@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.7.3-blue)
+![Version](https://img.shields.io/badge/version-0.8.7-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -10,6 +10,9 @@ keys, pay-as-you-go API keys, endpoints, auth headers, and model mappings as
 separate routing surfaces. It fails over on HTTP 401/402/403/429 without
 restarting Claude Code and temporarily cools down an exhausted candidate so
 the next request does not immediately spend another retry on it.
+When every allowed candidate rejects a request, the unified gateway preserves
+the final upstream HTTP status, error body and `Retry-After` header. A daily
+quota error remains 429 rather than becoming a misleading local 502.
 
 The original catalog was checked against vendor documentation on 2026-08-08,
 updated on 2026-09-26, and refreshed across all 36 provider contracts on
@@ -19,9 +22,13 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` remains 0.5.3; subsequent milestones (`0.6.0`–`0.7.2`) and in-progress
-changes are recorded in [CHANGELOG.md](CHANGELOG.md). The current checkout passes the
-offline contract suite under POSIX `sh` and `dash`. Live catalog access,
+Malformed gateway JSON shapes now return HTTP 400 without interrupting other requests.
+
+`VERSION` is 0.8.7. Release history and in-progress changes are recorded in
+[CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
+the `crouter-development` skill routing validator and its 24 isolated fixture
+checks pass under both `sh` and `dash` (package structure only; live-client and
+LLM evaluations were not executed). Live catalog access,
 remaining quota, and account entitlement still require the account owner's
 credentials and may incur provider charges.
 
@@ -65,6 +72,18 @@ Requirements:
 
 `config.sh` is optional and gitignored. Copy `config.example.sh` when local
 overrides are needed.
+
+To disable a provider locally, add its exact name to the space-separated list in
+`config.sh`:
+
+```sh
+CROUTER_DISABLED_PROVIDERS='ollama'
+```
+
+Disabled providers are hidden from lists and catalogs and cannot start new
+sessions. `models --local-json` skips their network discovery and reports an
+authoritative empty catalog for them. Model files, tuned parameters and existing
+sessions are preserved. Remove a name from the list to enable it again.
 
 ## Move to another computer
 
@@ -192,8 +211,7 @@ crouter app list                   # installed coding-agent CLIs
 crouter app codex --help           # run Codex with its own login and flags
 crouter app muse                   # run Muse Code with its own login
 crouter use app/codex              # select Codex for future launches
-crouter                            # open the interactive home, or run the saved target from a pipe
-crouter run --help                 # forward arguments to the selected target
+crouter                            # open the interactive home, or launch the saved target with redirected I/O
 crouter use                       # show the selected target
 crouter use minimax               # select a Claude Code provider instead
 crouter use --clear               # remove the selection
@@ -213,6 +231,7 @@ crouter <provider> --model <id> --set-default  # save the model and the default 
 crouter <provider> --model <id> --once         # launch once without changing the saved default model
 crouter models <provider> --list               # inspect cached/live provider models without launching Claude
 crouter models <provider> --refresh            # refresh the provider model directory cache
+crouter models --local-json                    # credential-free local model metadata for integrations
 crouter openrouter --browse                    # pick from the current OpenRouter catalog
 crouter openrouter --model <id>                # launch any OpenRouter model with its settings applied
 
@@ -238,13 +257,12 @@ For provider launches, the first bare argument before any flag is a
 primary-model override. Remaining arguments are forwarded to Claude Code.
 
 `crouter use <provider>` selects a provider from `crouter list --all`, while
-`crouter use app/<name>` selects a native CLI from `crouter app list`. The
-selection affects future bare `crouter` and `crouter run [args...]` launches;
-it does not change an already running client. Direct `crouter <provider>` and
-`crouter app <name>` launches remain available and do not change the selection.
-For example, `crouter use minimax` followed by `crouter run -p 'hello'` uses
-the MiniMax provider through Claude Code, while `crouter use app/gemini`
-followed by `crouter run --help` invokes Gemini with its own account.
+`crouter use app/<name>` selects a native CLI from `crouter app list`. Bare
+`crouter` opens the interactive home when stdin and stdout are terminals. With
+either stream redirected, it launches the saved target and passes stdin through.
+To pass arguments in a script, select the target on the command line, such as
+`crouter minimax -p 'hello'` or `crouter app gemini --help`. These direct launches
+leave the saved selection in place.
 
 The selected target is stored as a single mode-600 file at
 `${XDG_STATE_HOME:-$HOME/.local/state}/crouter/selection`. If it is missing,
@@ -311,9 +329,13 @@ limit; the selected vendor model or native backend remains authoritative.
 | `aihubmix` | API | `coding-glm-5.1-free` | — | API MCP |
 | `anthropic` | Console API key | `claude-sonnet-5-5` | — | — |
 | `antigravity` | local proxy | `gemini-3.8-flash` | 1,048,576 | — |
-| `antigravity-claude` | local proxy | `claude-opus-5-5-medium` | 200,000 | — |
+| `antigravity-claude` | local proxy | `claude-opus-5-5` (Medium) | 1,000,000 | — |
 | `bedrock` | native AWS credentials | `sonnet` alias | — | — |
-| `bonsai` | local MLX 2-bit | `ternary-bonsai-2-27b` | 262,144 | — |
+| `bonsai` | local MLX / GGUF | `ternary-bonsai-2.5-27b` | 262,144 | — |
+| `mlx-vlm` | local official MLX-VLM | `inkling-2-mini:latest` | 1,048,576 | native APC / DSpark defaults |
+| `splash` | local native Splash Messages | `inkling-2-mini` | automatic, up to 1,010,000 for Inkling / 262,144 for Qwen | native Splash defaults |
+| `songe` | local Songe learning proxy | `hauhau/qwen3.6-35b-a3b` | 262,144 for this Qwen binding | native backend defaults; Songe Quick Dream |
+| `llama-cpp` | local llama.cpp GGUF | `inkling-2-mini-unbound-v3` | 524,288 by default, configurable to 1,048,576 | native cache / drafting defaults |
 | `codex` | local ChatGPT subscription proxy | `gpt-5.6-sol` | 1,050,000 | — |
 | `dashscope` | Token Plan + API | `qwen3.8-max` | 983,616 | Plan media skill + API WebSearch MCP |
 | `dashscope-coding` | Coding Plan | `qwen3.7-plus` | — | — |
@@ -490,7 +512,7 @@ skills are namespaced, so provider skills do not collide. Set
 
 Current profiles:
 
-- MiniMax plan: `minimax-coding-plan-mcp==0.0.4` through `uvx`, plus the
+- MiniMax plan: `minimax-coding-plan-mcp==0.0.5` through `uvx`, plus the
   session-only `minimax-cli` skill using `mmx-cli@1.0.19`.
 - Z.AI: `@z_ai/mcp-server@0.1.4` vision plus the official remote web search,
   web reader, and zread MCP endpoints.
@@ -549,8 +571,9 @@ Its `/v1/messages` route requires a random
 per-session local token. Native Bedrock/Vertex/Foundry routes are excluded because their
 SDK signers live inside Claude Code.
 
-Disconnecting or cancelling a request closes the gateway's upstream request
-and response, and cancels any pending retry wait. After forwarding response
+Disconnecting or cancelling a request closes either proxy's upstream request
+and response, and cancels any pending gateway retry wait. The direct keypool
+proxy streams the final auth/quota error without buffering its body. After forwarding response
 headers, an upstream interruption closes the client response without replaying
 the request on another candidate. This also forwards cancellation to local
 proxies such as Antigravity when they support cancelling their own upstream.
@@ -658,6 +681,15 @@ Argon follows the account's live directory and is not globally blocked. Thinking
 `xhigh` and `max` are preserved as returned, without adding tiers that the
 account does not offer. Account detection uses metadata, never a test prompt.
 
+With an effort-aware proxy, launch a Gemini family such as
+`crouter antigravity --model gemini-4-hydrogen` and use `/effort` inside Claude
+Code to switch between levels available to your account. An explicit tier ID
+such as `gemini-4-hydrogen-medium` pins the level.
+
+`crouter antigravity-claude` starts Opus 5.5 at Medium. To switch effort in
+Claude Code, use `/effort` with an effort-aware proxy. To start Sonnet 5.5,
+run `crouter antigravity-claude --model claude-sonnet-5-5`.
+
 Ollama exposes its native Anthropic compatibility endpoint at
 `http://127.0.0.1:11434`. The local crouter profile defaults to
 `qwen3.8:27b-dflash` through the Ollama relay at port 11435 with `xhigh` effort
@@ -672,14 +704,293 @@ precedence. An explicit `thinking.type=disabled` remains off. Anthropic
 `budget_tokens` is not enforced by Ollama and is removed when converting an
 enabled request to adaptive; effort does not change `max_tokens`.
 
-This DFlash2 profile does not inject `CLAUDE_CODE_MAX_OUTPUT_TOKENS`.
-Claude Code and Ollama retain their own output limits; crouter adds no
-per-response token cap. The reasoning effort remains `xhigh`. Configure the
+This DFlash2 profile sets the Claude client request fallback to128,000 tokens,
+the documented unknown-model software ceiling; an explicit model/user output
+limit still wins. This is separate from native model output capability; see
+[the local client contract](docs/local-client-output.md). The reasoning effort remains `xhigh`. Configure the
 Ollama model with `num_ctx=262144` to match the advertised native window.
+
+The **`splash` provider** connects Claude Code to Splash's native
+Anthropic Messages API. It provides the official Inkling 2 Mini checkpoint,
+Inkling 2 Mini Unbound v3 Q4_K_M GGUF and the selected HauhauCS Qwen3.6
+vision MLX checkpoint, plus Qwen3.8 27B
+EigenLabs original-weight and Huihui Abliterated 4bit MLX variants, independently
+of Ollama and without the Anthropic-to-OpenAI adapter:
+
+```sh
+crouter splash --model inkling
+crouter splash --model inkling-unbound
+crouter splash --model qwen3.6
+crouter splash --model qwen3.8
+crouter splash --model qwen3.8-huihui
+crouter splash --model qwen4
+crouter splash --model inkling --plan
+crouter models splash --list
+```
+
+New Inkling and Hauhau Qwen3.6 usage records use the readable model names
+`inkling-2-mini` and `hauhau/qwen3.6-35b-a3b`. The short commands above and
+previous full model IDs remain accepted. Existing backends keep their old
+identity until their sessions exit normally; the next launch uses the new
+name. Existing Vibe Usage history is not renamed. Its current pricing table
+has no supported estimate for these two models, so their reference cost
+remains zero; Qwen3.8 pricing identities are unchanged.
+
+Install [Splash](https://github.com/incoai/splash) and configure the existing
+local model sources and matching DFlash2 draft directories in ignored `config.sh`.
+An interactive direct launch opens Claude Code while the selected backend
+loads in the background. A session-owned loopback gate holds requests until the existing
+native identity and readiness checks pass, then forwards native bodies and
+streams unchanged without replay. A ready backend gets a 250 ms grace period
+to supply its actual context; a cold client uses the declared ceiling
+provisionally. If the eventual capacity is smaller, the gate returns a clear
+503 with a recovery command using `SPLASH_WAIT_FOR_READY=1` to wait for the
+actual context on the next launch; it never truncates input. Sampling,
+reasoning, memory, context allocation, cache, concurrency and drafting
+settings remain Splash's defaults. `-p` / `--print` scripts keep synchronous
+readiness, actual context and the direct native URL. Help, version, `--plan`
+and `--apply-only` do not start a backend. `crouter all` records distinct native endpoints
+for all five models, but does not cold-start their backends. See
+[the Splash provider guide](docs/splash-provider.md) for paths, ports,
+shared-session ownership and this unified-route limitation.
+
+The Splash Unbound selection binds an existing GGUF model file, required
+vision projector and matching official Inkling DFlash2 draft through
+`SPLASH_INKLING_UNBOUND_MODEL_FILE`, `SPLASH_INKLING_UNBOUND_MMPROJ_FILE`
+and `SPLASH_INKLING_UNBOUND_DRAFT_DIR`. It reports the readable usage ID
+`inkling-2-mini-unbound-v3`; unsupported reference pricing remains zero.
+Its separate listener defaults to port 11574. `qwen4` (`splash/qwen4-35b-a3b`,
+port 11577) accepts either a local MLX checkpoint directory
+(`SPLASH_QWEN4_MODEL_DIR`) or a GGUF file (`SPLASH_QWEN4_MODEL_FILE` /
+`SPLASH_QWEN4_MODEL_DIR`) with an optional vision projector
+(`SPLASH_QWEN4_MMPROJ_FILE`) and `SPLASH_QWEN4_DRAFT_DIR`. The independent Ollama and
+llama.cpp Unbound routes remain available.
+
+Local providers also accept user-registered model profiles. Registration
+validates local configuration without downloading, loading a model or
+changing the default selection:
+
+```sh
+crouter models mlx-vlm --add-local my-vision-mlx --source /absolute/models/MyVisionMLX --python /absolute/venvs/mlx/bin/python3 --native-port 8090 --adapter-port 11450
+crouter models llama-cpp --add-local my-text-gguf --source /absolute/models/MyText/model.gguf --binary /absolute/bin/llama-server --native-port 8091 --adapter-port 11451
+crouter mlx-vlm --model my-vision-mlx
+```
+
+Install the compatible backend and weights yourself; model requirements and
+custom binary forks still matter. `splash` and `bonsai` accept the same
+registration flow, with `--backend mlx-vlm` or `--backend llama-cpp` required
+for Bonsai. Unknown limits and effort stay unspecified. Existing tuned
+Inkling, Unbound and Bonsai presets remain in force unless explicitly
+overridden by a same-ID registry profile. See [generic local models](docs/generic-local-models.md)
+for optional arguments, configuration and override rules.
+
+Integrations can read the current local catalog without starting a backend:
+
+```sh
+crouter models --local-json
+```
+
+The schema-1 JSON object contains `version`, an ISO `generatedAt` timestamp,
+and `models`. Each model has a canonical provider-prefixed `id` (for example,
+`splash/splash/qwen3.8-27b`), `provider` and readable `label`. Optional
+`context_length`, `max_output_tokens`, `effort` and `input_modalities` are
+included only when exact model settings or local metadata establish them;
+`effort` is a configured setting, not a list of supported reasoning levels.
+Client output fallback budgets are not reported as model capacities.
+
+The export includes declared and registered models from `splash`, `llama-cpp`,
+`mlx-vlm`, `bonsai`, `ollama` and the configured `songe` proxy; registered model
+files need not be mounted.
+Ollama discovery uses only loopback `/api/tags` and `/api/show` metadata with
+a four-second total network budget. It does not load models, start services,
+download weights or resolve credentials. If the tag inventory is unavailable,
+malformed or truncated, `incompleteProviders: ["ollama"]` tells consumers to
+retain previous Ollama IDs missing from this snapshot. A successful empty
+inventory is complete; individual capability lookup failures merely omit
+unknown metadata. Native inference defaults and tuned model presets remain
+unchanged.
+
+Interactive direct launches for `mlx-vlm`, `llama-cpp` and `bonsai` open
+Claude Code while their existing startup checks and model loading run in an
+owned background worker. A per-session loopback gate holds requests until
+the selected native service and adapter pass their original checks, then
+forwards the existing transport unchanged without replay. Native inference
+defaults, model identity and configured service ports remain unchanged.
+`-p` / `--print` stays synchronous; use `CROUTER_LOCAL_WAIT_FOR_READY=1`
+for the same behavior interactively, for example:
+
+```sh
+CROUTER_LOCAL_WAIT_FOR_READY=1 crouter mlx-vlm
+```
+
+Exit stops only that session's gate and worker; the worker runs the original
+provider cleanup and preserves reusable services it did not start. See
+[local startup behavior](docs/local-fast-entry.md). Ollama retains its
+existing service/relay checks and native lazy model loading. Splash keeps
+its separate [wait-gate and context contract](docs/splash-provider.md).
+
+Inkling 2 Mini also has an independent **`mlx-vlm` provider**:
+
+```sh
+crouter mlx-vlm
+# Or choose the exact model ID explicitly:
+crouter mlx-vlm --model inkling-2-mini:latest
+```
+
+The default is `inkling-2-mini:latest`; `inkling-2-mini` is also accepted.
+Both keep a 1,048,576-token client window and all tiers on the selected ID.
+The provider uses the Anthropic adapter on 11440 → native service on 8082,
+with the built-in model source and no Ollama API dependency. Additional
+models come from the local registry. A real installed Ollama
+`inkling-2-mini:latest` model can also be selected independently;
+`OLLAMA_INKLING_MLX_VLM` is no longer used.
+
+The native launcher is
+`$HOME/.local/share/local-llm/inkling-mlx-vlm/start-server.sh`; override its
+directory with `INKLING_MLX_RUNTIME_DIR`. Its `model` link identifies the
+original local Inkling checkpoint. The local launcher uses Bonsai-demo’s
+existing `.venv-vlm`, upgraded in place to official mlx-vlm 0.8.1; there is
+no separate Inkling venv. crouter does not download weights or install Python
+packages.
+
+Sampling, cache and draft defaults belong to that native backend. The local
+setup reuses the original weights and bundled DSpark (block 6: one anchor
+plus five proposals), and saves APC enabled with 4 GiB memory, disk caching
+disabled and two exact checkpoints. Its model sampling defaults are
+temperature1 with explicit top_p1/top_k0, matching the base sampling
+documented by the DFlash2 author. **Inkling Q8 KV is incompatible with
+this official version; this backend retains BF16 KV.**
+`start-server.sh --check` inspects native defaults without loading a model.
+Selecting, planning or saving the crouter profile also starts no services;
+an interactive direct launch opens Claude while a session-owned worker
+starts the native backend only when needed. Requests wait for verified
+readiness, and cleanup stops only session-owned processes. A local Claude Code smoke test passed a real
+Read tool call, its tool result and an exact nonce answer; the backend reported
+3,573 reused prefix tokens. This does not verify quality with a 1M-token input
+or a speed comparison against the previous backend. `crouter all` does not
+start this backend.
+
+The configured Qwen3.8 DFlash variants, Qwen3.6 Hauhau and Bonsai2.5 now use
+Claude Code's supported128,000-token unknown-model client budget too. This is
+scoped to their exact IDs/aliases; the Ollama selections use the direct relay
+and other Ollama models keep their existing policy. Native Ollama sampling, batch,
+context and drafting defaults are inherited, not copied into crouter. See
+[the local-model client contract](docs/local-client-output.md).
+
+For the configured Inkling model IDs, crouter sets a Claude Code-specific
+output request budget of 128,000 tokens. Claude Code 2.1.332 treats these IDs as
+unknown: its default is32,000 and its documented software ceiling is128,000.
+This uses that supported ceiling; it does not claim an Inkling model-output
+cap or unlimited generation. An explicit model/user `MAX_OUTPUT_TOKENS` wins.
+`--plan` keeps unknown model `maxOutputTokens` null and reports the effective
+setting separately in `client.outputBudgetTokens` and `client.outputBudgetSource`.
+Native model defaults remain independent; explicit client budgets still apply.
+See [the client-budget contract](docs/inkling-claude-output.md).
+
+With **Inkling 2 Mini Unbound v3 GGUF** installed in Ollama, launch it with:
+
+```sh
+crouter ollama inkling-2-mini-unbound-v3
+```
+
+The `:latest` tag selects the same model. crouter declares a 1,048,576-token
+window for this ID. The Ollama model owns the inference parameters. Ollama
+0.40.19 passed a short Anthropic Messages request with `num_ctx 1048576`,
+`num_batch 32`, Q8 KV and the DFlash2 draft at `draft_num_predict 5`.
+
+The separately configured native `llama-cpp` profile remains available:
+
+```sh
+crouter llama-cpp
+crouter llama-cpp --model inkling-2-mini-unbound-v3
+```
+
+`inkling-2-mini-unbound-v3:latest` also normalizes to the untagged ID. The
+built-in catalog contains this configured model, with every tier on the
+same ID; registry profiles can add other GGUF models. The Anthropic adapter uses 11441 → native llama.cpp on 8085;
+there is no Ollama dependency, and `mlx-vlm` keeps the original Inkling model.
+The native entry point is
+`$HOME/.local/share/local-llm/inkling-unbound-llama/start-server.sh`, or
+`$INKLING_UNBOUND_RUNTIME_DIR/start-server.sh`. Its pure `--check` JSON declares
+the model file, alias and context. crouter starts it without inference arguments
+and inherits its sampler, KV, cache and drafting defaults. Interactive Claude
+startup precedes readiness through the session wait gate; `-p` / `--print`
+and `CROUTER_LOCAL_WAIT_FOR_READY=1` retain synchronous startup.
+
+The native route defaults to 524,288 tokens. For a native launcher configured
+to allocate 1,048,576 tokens, set `INKLING_UNBOUND_CONTEXT_TOKENS=1048576` in
+local `config.sh`. A 64 GiB M5 Pro verified the 1M allocation and short
+generation with llama.cpp b12823, batch 512 / microbatch 64 and Q8 KV.
+Startup requires the
+native server's actual per-slot allocation to meet that declaration, health
+`ok`, an absolute declared model path whose realpath matches `/props.model_path`,
+and the exact friendly alias in `/v1/models`. The check verifies allocation
+and identity. Correct existing native/adapter services can be
+reused without ownership; incompatible occupied ports are rejected. Only
+session-started PIDs are stopped on exit. Catalog reads, `--plan` and
+`--apply-only` never execute the launcher or load a model. `crouter all` does
+not perform per-model native startup for this provider.
+
+For these exact native Inkling IDs and Bonsai 2.5, explicit Claude Code
+`output_config.effort` is translated to the model template. Bonsai 2.5 keeps
+`low`/`medium` and maps `high`/`xhigh`/`max` to `xhigh`; Inkling preserves the
+named level (`max` is 0.99 in its template). An omitted field keeps native
+defaults, and explicit levels override legacy adapter environment defaults.
+Invalid levels return 400 before contacting the native server. This does not
+add hard thinking-budget enforcement or guarantee that thinking can be disabled.
+
+Two more exact IDs are registered:
+`qwen3.8-abliterated:27b-dflash` (declared 262,144-token client window) and
+`qwen3.6-hauhau:35b-a3b-q4_k_p` (declared 262,144-token client window);
+tiers pin to the selected ID and crouter adds no sampler/cache or MTP
+settings beyond what the model stores. Select models with
+`crouter ollama --model <id>`.
+
+For Qwen3.8 reference-cost tracking in Vibe Usage, optional native Ollama
+aliases keep the variant in the namespace and the standard model basename:
+
+```sh
+ollama cp qwen3.8-abliterated:27b-dflash abliterated-dflash/qwen3.8-27b
+ollama cp qwen3.8:27b-dflash dflash/qwen3.8-27b
+```
+
+After creating both local aliases, set `OLLAMA_QWEN38_PRICING_ALIASES=1` in
+this checkout's gitignored `config.sh`. The default is off, so other installs
+keep their existing IDs. When enabled, the old IDs resolve to these aliases,
+with all tiers pinned to the selected variant and a 262,144-token window.
+The two new aliases also normalize their directory-listed `:latest` forms
+to the untagged names; other tags are not rewritten.
+The Abliterated variant defaults to medium effort, and the standard DFlash
+variant defaults to xhigh. The direct Ollama relay uses port 11435.
+
+Vibe's current pricing matcher recognizes the aliases **without `:latest`**
+as `qwen3.8-27b`. These are reference API-cost estimates for local use;
+creating an alias does not incur an API charge. Historical Vibe rows are not
+rewritten. `ollama cp` shares the source manifest/blobs and preserves its
+saved parameters; repeat the copy commands after replacing a source model
+or changing its saved defaults to refresh the corresponding alias. Creating,
+previewing or saving these aliases does not load a model. Actual inference
+and subsequent Vibe cloud ingestion must be checked during normal use.
 
 ```sh
 crouter ollama qwen3.8:27b-dflash
 ```
+
+The optional Ollama-to-Songe integration was retired in 0.7.28. Version 0.8.2
+adds a separate `songe` provider, described below. Qwen DFlash variants keep
+the direct Ollama relay.
+For Hauhau Qwen3.6 MLX, select the native Splash provider:
+
+```sh
+crouter splash --model qwen3.6
+```
+
+Direct launch rejects the retired `qwen3.6-hauhau:35b-a3b-mlx` Ollama
+selection and its `:latest` form with the replacement command above.
+Catalogs filter these IDs, and the unified gateway rejects requests for them.
+Use `qwen3.6-hauhau:35b-a3b-q4_k_p` for the direct Ollama GGUF route.
+Removing this crouter integration does not uninstall the Songe application
+or remove its models or data.
 
 An explicitly selected `qwen3.8-27b` retains the MLX adapter at port 11436,
 `max` effort and its 262,144-token cap. That preset expects an OpenAI-compatible MLX
@@ -723,8 +1034,97 @@ The 373,760-token cap applies only to the exact `deepseek-v4-flash:q8` and
 Ollama models retain the conservative 65,536-token fallback unless another
 exact override is added to `MODEL_CONTEXT_OVERRIDES`.
 
+`crouter bonsai` is an independent provider for `ternary-bonsai-2.5-27b`
+(model alias `bonsai`). It uses a session-owned Anthropic adapter on port
+11439 with the native service on port 8081. The declared client context is
+262,144 tokens, and the native backend controls the output limit.
+When a native service is needed, crouter prefers the installed executable
+`$BONSAI_DEMO_DIR/scripts/start_bonsai25_agent_server.sh` (default sibling
+`Bonsai-demo`). This native wrapper owns the Bonsai 2.5 GGUF backend and its
+persisted sampler, cache, MTP and context defaults. Its `--check` output declares
+the expected `model_path` without loading a model. GGUF identity requires
+`/health` status `ok`, `/props.model_path` matching that file by realpath, and
+`/v1/models` containing the exact `ternary-bonsai-2.5-27b` alias.
+
+Without that wrapper, startup falls back to `scripts/start_mlx_server.sh` with
+family `bonsai25`, size `27B` and port `8081`. An existing correct MLX service
+also remains reusable after installing the wrapper: `/health.loaded_model` and
+`/v1/models` must identify `models/Ternary-Bonsai-2.5-27B-mlx-2bit` by realpath.
+Compatible native listeners are reused without ownership; incompatible occupied
+ports are rejected, and only session-started processes are stopped at exit.
+The adapter runs with `MLX_INHERIT_DEFAULTS=1`, keeping the selected model ID
+and leaving inference defaults to the native backend.
+Launch with `crouter bonsai`. Local service startup belongs to the direct
+provider launch; interactive requests wait at the session gate while it
+loads. `-p` / `--print` and `CROUTER_LOCAL_WAIT_FOR_READY=1` wait before
+Claude starts. Unified mode expects a running endpoint.
+
 Codex requires `icebear0828/codex-proxy` on port 19000 and a completed ChatGPT
 OAuth PKCE login. Its available catalog remains account-dependent.
+
+### Songe learning proxy
+
+```sh
+crouter songe --model hauhau/qwen3.6-35b-a3b
+crouter models songe --list
+crouter models --local-json
+```
+
+[Songe](https://github.com/sous-labs/songe) exposes an OpenAI-compatible
+learning proxy. crouter starts a session-owned Anthropic adapter in front of
+it, preserving the selected Claude model ID and outward usage model name.
+The internal Songe alias is a routing detail; it does not rename the model
+shown to Claude or usage consumers.
+
+Use the direct `crouter songe` entry (or HAPI's direct local route). Its
+adapter has a private session port; `crouter all` does not run that lifecycle.
+Keep `songe` in `CROUTER_ALL_EXCLUDE_PROVIDERS` when using the unified gateway.
+
+Configure `SONGE_URL` (default `http://127.0.0.1:7613`) and `SONGE_MODEL` in
+your local `config.sh`. Songe catalogs may publish an internal `id` together
+with its native learner `root` and positive `context_length`. crouter resolves
+that binding at startup, keeps the native model name in Claude usage, and
+uses that model's context limit without increasing a smaller planned limit.
+Planning and save-only operations do not contact or load Songe. Ambiguous or
+conflicting bindings fail instead of selecting a different model. The legacy
+`SONGE_UPSTREAM_MODEL` remains available for a configured default alias.
+
+For native Deep Dream, configure Songe's own supported training and adapter
+serving backend, leaving `SONGE_SPLASH_MODEL` empty. Each learner owns its base,
+calibration, lessons, practice, versions and adapter; crouter neither copies
+LoRA between models nor bypasses the quality gate. A recorded conversation,
+a trainable calibration, an optimizer test and an accepted learned version
+are separate results. A native MLX adapter server can apply a learned adapter;
+this does not imply the direct Splash route applies that adapter too.
+
+For the optional **serve-only Splash binding**, set `SONGE_SPLASH_MODEL` to the
+native model and bind `SONGE_UPSTREAM_MODEL` to its alias in Songe. The launcher
+verifies that binding before acquiring a Splash lease. `SONGE_PYTHON` and
+`SONGE_CONFIG_FILE` select the checker. crouter does not install or globally
+reconfigure Songe, change other agents' providers, or take over an unrelated
+model server.
+
+This Splash binding uses **Quick Dream**: Songe records conversations,
+reads user corrections and lasting preferences in idle periods, and adds
+published lessons to the system prompt of new sessions. An existing session
+keeps its initial lesson block. The default learning thresholds remain
+Songe's own; inference settings remain the backend's defaults and existing
+model-bound ceilings.
+
+**Deep Dream adapter training and serving through Splash are not enabled by
+this binding.** Songe's existing adapter deployment interfaces do not establish
+that a trained adapter can be used by the current Splash/DFlash2 server.
+This is a serving integration limit, not a claim that the Qwen3.6 architecture
+cannot train. Tool errors alone do not become Quick Dream prompt rules;
+Songe publishes suitable user corrections and preferences. Recording traffic
+does not prove that a lesson has been learned or that later behavior improved.
+
+The contract was checked against [Songe 0.1.0a15](https://pypi.org/project/songe/0.1.0a15/)
+and the official [proxy](https://github.com/sous-labs/songe/blob/main/src/songe/proxy.py),
+[Quick Dream](https://github.com/sous-labs/songe/blob/main/src/songe/quick.py),
+and [upstream](https://github.com/sous-labs/songe/tree/main/src/songe/upstream)
+sources on 2026-11-29. Verify capture, lesson publication, real client routing
+and usage ingestion separately on your installation.
 
 ## Adding a provider
 

@@ -1,5 +1,5 @@
 'use strict';
-// Real gateway processes and loopback HTTP transports only. No account access.
+// Real proxy processes and loopback HTTP transports only. No account access.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -10,6 +10,7 @@ const {spawn} = require('node:child_process');
 
 const ROOT = path.resolve(process.env.ROOT_DIR || path.join(__dirname, '..'));
 const GATEWAY = path.resolve(process.env.CROUTER_TEST_GATEWAY_PATH || path.join(ROOT, 'bin/gateway'));
+const KEYPOOL = process.env.CROUTER_TEST_PROXY === 'keypool';
 const LOCAL_TOKEN = 'fixture-local-gateway-token';
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function waitFor(predicate, message, timeout = 800) {
@@ -100,10 +101,13 @@ async function fixture(t, handler) {
     ],
   }]), {mode: 0o600});
   assert.equal(fs.statSync(routesFile).mode & 0o777, 0o600);
-  child = spawn(process.execPath, [GATEWAY], {
+  const keypoolEnv = KEYPOOL ? {KEYPOOL_PORT: '0', KEYPOOL_CLIENT_TOKEN: LOCAL_TOKEN,
+    KEYPOOL_CANDIDATES: JSON.stringify(JSON.parse(fs.readFileSync(routesFile))[0].candidates.map(
+      ({url, auth, model_map}) => ({url, ...auth, model_map}))) } : {};
+  child = spawn(process.execPath, [KEYPOOL ? path.join(ROOT, 'bin/keypool-proxy') : GATEWAY], {
     env: {PATH: process.env.PATH || '', LANG: 'C', HOME: home,
       XDG_CONFIG_HOME: path.join(home, '.config'), XDG_STATE_HOME: path.join(home, '.state'),
-      CROUTER_ROUTES_FILE: routesFile, CROUTER_GATEWAY_PORT: '0', CROUTER_GATEWAY_TOKEN: LOCAL_TOKEN},
+      CROUTER_ROUTES_FILE: routesFile, CROUTER_GATEWAY_PORT: '0', CROUTER_GATEWAY_TOKEN: LOCAL_TOKEN, ...keypoolEnv},
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   child.on('exit', () => { childExited = true; });
@@ -112,15 +116,15 @@ async function fixture(t, handler) {
   let stdout = '';
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk) => { stdout += chunk; });
-  await waitFor(() => /CROUTER_GATEWAY_LISTENING_PORT=(\d+)/.test(stdout) || childExited,
+  await waitFor(() => /(?:CROUTER_GATEWAY|KEYPOOL)_LISTENING_PORT=(\d+)/.test(stdout) || childExited,
     'gateway must start on a fixture port', 1500);
   assert.ok(!childExited, 'gateway exited before readiness: ' + stderr);
-  const port = Number(stdout.match(/CROUTER_GATEWAY_LISTENING_PORT=(\d+)/)[1]);
+  const port = Number(stdout.match(/(?:CROUTER_GATEWAY|KEYPOOL)_LISTENING_PORT=(\d+)/)[1]);
 
   function client({stream = true, id = 'fixture-request', partialUpload = false, headers = {}} = {}) {
     const state = {text: '', status: null, response: null, ended: false, closed: false,
       aborted: false, requestFinished: false};
-    const body = JSON.stringify({model: 'fixture/logical-model', stream, max_tokens: 42,
+    const body = JSON.stringify({model: KEYPOOL ? 'logical-model' : 'fixture/logical-model', stream, max_tokens: 42,
       messages: [{role: 'user', content: id}]});
     state.request = http.request({hostname: '127.0.0.1', port, path: '/v1/messages', method: 'POST',
       headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + LOCAL_TOKEN,
@@ -148,7 +152,7 @@ async function fixture(t, handler) {
     diagnostics: () => stderr, assertNoErrors: () => assert.deepEqual(errors, [])};
 }
 
-test('gateway: disconnect before upstream headers closes the upstream request', {timeout: 5000}, async (t) => {
+test((KEYPOOL ? 'keypool' : 'gateway') + ': disconnect before upstream headers closes the upstream request', {timeout: 5000}, async (t) => {
   const f = await fixture(t, () => {});
   const c = f.client();
   await waitFor(() => f.calls[0]?.body, 'upstream must receive the request');
@@ -160,7 +164,7 @@ test('gateway: disconnect before upstream headers closes the upstream request', 
   f.assertNoErrors();
 });
 
-test('gateway: SSE client cancellation closes the streaming upstream', {timeout: 5000}, async (t) => {
+test((KEYPOOL ? 'keypool' : 'gateway') + ': SSE client cancellation closes the streaming upstream', {timeout: 5000}, async (t) => {
   const f = await fixture(t, ({response}) => {
     response.writeHead(200, {'Content-Type': 'text/event-stream'});
     response.write(FIRST_EVENT);
@@ -173,7 +177,7 @@ test('gateway: SSE client cancellation closes the streaming upstream', {timeout:
   assert.ok(f.healthy(), f.diagnostics());
 });
 
-test('gateway: JSON-body client cancellation closes the unfinished upstream', {timeout: 5000}, async (t) => {
+test((KEYPOOL ? 'keypool' : 'gateway') + ': JSON-body client cancellation closes the unfinished upstream', {timeout: 5000}, async (t) => {
   const f = await fixture(t, ({response}) => {
     response.writeHead(200, {'Content-Type': 'application/json'});
     response.write('{"content":[');
@@ -186,7 +190,7 @@ test('gateway: JSON-body client cancellation closes the unfinished upstream', {t
   assert.ok(f.healthy(), f.diagnostics());
 });
 
-test('gateway: cancelling a 5xx backoff prevents retry and candidate failover', {timeout: 5000}, async (t) => {
+if (!KEYPOOL) test('gateway: cancelling a 5xx backoff prevents retry and candidate failover', {timeout: 5000}, async (t) => {
   const f = await fixture(t, ({response}) => {
     response.writeHead(503, {'Content-Type': 'application/json'});
     response.end('{"error":"fixture unavailable"}');
@@ -200,7 +204,7 @@ test('gateway: cancelling a 5xx backoff prevents retry and candidate failover', 
   assert.ok(f.healthy(), f.diagnostics());
 });
 
-test('gateway: an incomplete client upload never starts an upstream request', {timeout: 5000}, async (t) => {
+test((KEYPOOL ? 'keypool' : 'gateway') + ': an incomplete client upload never starts an upstream request', {timeout: 5000}, async (t) => {
   const f = await fixture(t, ({response}) => response.end('{}'));
   const c = f.client({partialUpload: true});
   await pause(35);
@@ -211,7 +215,7 @@ test('gateway: an incomplete client upload never starts an upstream request', {t
   assert.ok(f.healthy(), f.diagnostics());
 });
 
-test('gateway: an interrupted partial upstream response terminates the client without replay', {timeout: 5000}, async (t) => {
+test((KEYPOOL ? 'keypool' : 'gateway') + ': an interrupted partial upstream response terminates the client without replay', {timeout: 5000}, async (t) => {
   const f = await fixture(t, ({response}, {later}) => {
     response.writeHead(200, {'Content-Type': 'text/event-stream'});
     response.write(FIRST_EVENT);
@@ -225,7 +229,7 @@ test('gateway: an interrupted partial upstream response terminates the client wi
   assert.ok(f.healthy(), 'upstream disconnect must not crash gateway: ' + f.diagnostics());
 });
 
-test('gateway: normal request end/close does not cancel a delayed successful response', {timeout: 5000}, async (t) => {
+test((KEYPOOL ? 'keypool' : 'gateway') + ': normal request end/close does not cancel a delayed successful response', {timeout: 5000}, async (t) => {
   const f = await fixture(t, ({request, response}, {later}) => {
     assert.ok(request.complete);
     later(() => {
@@ -243,7 +247,7 @@ test('gateway: normal request end/close does not cancel a delayed successful res
   f.assertNoErrors();
 });
 
-test('gateway: cancelling one concurrent stream leaves the other running', {timeout: 5000}, async (t) => {
+test((KEYPOOL ? 'keypool' : 'gateway') + ': cancelling one concurrent stream leaves the other running', {timeout: 5000}, async (t) => {
   const f = await fixture(t, ({body, response}, {later}) => {
     response.writeHead(200, {'Content-Type': 'text/event-stream'});
     response.write(FIRST_EVENT);
@@ -263,7 +267,7 @@ test('gateway: cancelling one concurrent stream leaves the other running', {time
   assert.ok(f.healthy(), f.diagnostics());
 });
 
-test('gateway: normal SSE text/tool/usage, route auth, model mapping and headers remain intact', {timeout: 5000}, async (t) => {
+test((KEYPOOL ? 'keypool' : 'gateway') + ': normal SSE text/tool/usage, route auth, model mapping and headers remain intact', {timeout: 5000}, async (t) => {
   const expected = FIRST_EVENT +
     event('content_block_start', {index: 0, content_block: {type: 'text', text: ''}}) +
     event('content_block_delta', {index: 0, delta: {type: 'text_delta', text: 'ready'}}) +
@@ -292,7 +296,7 @@ test('gateway: normal SSE text/tool/usage, route auth, model mapping and headers
   f.assertNoErrors();
 });
 
-test('gateway: an ordinary pre-response auth failure still uses the next candidate credentials and map', {timeout: 5000}, async (t) => {
+test((KEYPOOL ? 'keypool' : 'gateway') + ': an ordinary pre-response auth failure still uses the next candidate credentials and map', {timeout: 5000}, async (t) => {
   const f = await fixture(t, ({headers, path: requestPath, body, response}) => {
     if (requestPath.startsWith('/first/')) {
       assert.equal(headers.authorization, 'Bearer fixture-plan-token');
@@ -314,3 +318,100 @@ test('gateway: an ordinary pre-response auth failure still uses the next candida
   assert.equal(f.calls.length, 2);
   f.assertNoErrors();
 });
+
+for (const status of [401, 402, 403, 429]) {
+  test(`${KEYPOOL ? 'keypool' : 'gateway'}: exhausted HTTP ${status} preserves the final upstream error and Retry-After`, {timeout: 5000}, async (t) => {
+    const bodies = [
+      JSON.stringify({error: {type: 'first_error', message: 'first candidate rejected'}}),
+      JSON.stringify({error: {type: 'rate_limit_error', message: 'Rate limit exceeded: free-models-per-day-high-balance.'}}),
+    ];
+    const f = await fixture(t, ({request, response}) => {
+      const index = request.url.startsWith('/first/') ? 0 : 1;
+      response.writeHead(index === 0 ? 401 : status, {'Content-Type': 'application/json', 'Retry-After': '3600', 'X-Upstream-Fixture': String(index)});
+      response.end(bodies[index]);
+    });
+    // A streaming inference request must still receive an ordinary HTTP error,
+    // not a fabricated SSE response or a generic local 502.
+    const c = f.client({stream: true});
+    await waitFor(() => c.ended, 'final upstream error must finish', 2000);
+    assert.equal(c.status, status);
+    assert.equal(c.text, bodies[1]);
+    assert.equal(c.response.headers['retry-after'], '3600');
+    assert.equal(c.response.headers['x-upstream-fixture'], '1');
+    assert.equal(f.calls.length, 2, 'auth/quota failures rotate once without same-candidate retries');
+    assert.equal(f.calls[0].body.model, 'upstream-first');
+    assert.equal(f.calls[1].body.model, 'upstream-second');
+    assert.equal(f.calls[0].headers.authorization, 'Bearer fixture-plan-token');
+    assert.equal(f.calls[1].headers['x-api-key'], 'fixture-api-token');
+    f.assertNoErrors();
+  });
+}
+
+test((KEYPOOL ? 'keypool' : 'gateway') + ': quota failure does not prevent the next allowed candidate succeeding', {timeout: 5000}, async (t) => {
+  const body = JSON.stringify({id: 'fixture-success', content: [{type: 'text', text: 'OK'}]});
+  const f = await fixture(t, ({request, response}) => {
+    if (request.url.startsWith('/first/')) {
+      response.writeHead(429, {'Content-Type': 'application/json', 'Retry-After': '60'});
+      response.end(JSON.stringify({error: {message: 'first quota exhausted'}}));
+    } else {
+      response.writeHead(200, {'Content-Type': 'application/json'});
+      response.end(body);
+    }
+  });
+  const c = f.client({stream: false});
+  await waitFor(() => c.ended, 'allowed second candidate must complete');
+  assert.equal(c.status, 200);
+  assert.equal(c.text, body);
+  assert.equal(c.response.headers['retry-after'], undefined, 'discarded candidate headers must not leak');
+  assert.equal(f.calls.length, 2);
+  f.assertNoErrors();
+});
+
+test((KEYPOOL ? 'keypool' : 'gateway') + ': final quota response streams without buffering and cancellation stops it', {timeout: 5000}, async (t) => {
+  const f = await fixture(t, ({request, response}) => {
+    response.writeHead(429, {'Content-Type': 'application/json', 'Retry-After': '10'});
+    if (request.url.startsWith('/first/')) response.end('{"error":{"message":"first rejected"}}');
+    else response.write('{"error":{"message":"slow final error');
+  });
+  const c = f.client();
+  await waitFor(() => c.text.includes('slow final error'), 'final error headers and body must reach the client');
+  assert.equal(c.status, 429);
+  c.destroy();
+  await waitFor(() => f.calls[1].closedBeforeFinish, 'cancel must close the final error response');
+  assert.equal(f.calls.length, 2, 'a partly delivered error must not be replayed');
+  assert.ok(f.healthy(), f.diagnostics());
+  f.assertNoErrors();
+});
+
+if (KEYPOOL) {
+  test('keypool: cancelling a draining auth error prevents failover', {timeout: 5000}, async (t) => {
+    const f = await fixture(t, ({response}) => {
+      response.writeHead(401, {'Content-Type': 'application/json'});
+      response.write('{"error":"unfinished');
+    });
+    const c = f.client();
+    await waitFor(() => f.calls[0]?.body, 'first candidate must receive request');
+    await pause(30);
+    c.destroy();
+    await waitFor(() => f.calls[0].closedBeforeFinish, 'discarded error stream must close');
+    await pause(100);
+    assert.equal(f.calls.length, 1);
+    assert.ok(f.healthy(), f.diagnostics());
+  });
+
+  test('keypool: a truncated discarded auth error rotates exactly once', {timeout: 5000}, async (t) => {
+    const f = await fixture(t, ({request, response}, {later}) => {
+      if (request.url.startsWith('/first/')) {
+        response.writeHead(401, {'Content-Type': 'application/json'});
+        response.write('{"error":"unfinished');
+        later(() => response.socket?.destroy(), 25);
+      } else response.end('{"ok":true}');
+    });
+    const c = f.client();
+    await waitFor(() => c.ended, 'second candidate must complete');
+    assert.equal(c.status, 200);
+    assert.equal(c.text, '{"ok":true}');
+    assert.equal(f.calls.length, 2);
+    assert.ok(f.healthy(), f.diagnostics());
+  });
+}

@@ -388,10 +388,17 @@ still fails for definite missing local tools or configured health failures.
   is exposed by the session skill through pinned `mmx-cli@1.0.19`.
 
 Decision: both billing surfaces use the China Anthropic prefix but keep
-independent credential pools. The MCP uses pinned PyPI release `0.0.4` and is
+independent credential pools. The MCP uses pinned PyPI release `0.0.5` and is
 activated only when a plan credential is present. The active prefix is
 `https://api.minimax.cn/anthropic`, and both maximum context and automatic
 compaction are set to 1,000,000 tokens.
+
+- [PyPI `minimax-coding-plan-mcp`](https://pypi.org/project/minimax-coding-plan-mcp/)
+  release `0.0.5` (2026-08-21) declares `mcp[cli]<3,>=2.0.0`. Release `0.0.4`
+  declared only `mcp[cli]>=1.6.0`, so an unpinned upper bound resolved MCP SDK
+  2.x, where `FastMCP` was renamed to `MCPServer`; the pinned server then
+  aborted at import and the session MCP closed the connection. The pin is
+  verified against `initialize` and `tools/list` over stdio.
 
 ### Kimi Code
 

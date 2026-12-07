@@ -230,7 +230,7 @@ if ROOT_DIR="$FAKE_ROOT" PROVIDERS_DIR="$FAKE_ROOT/providers" sh <<'EOF'
 die() { printf '%s\n' "$*" >&2; exit 1; }
 . "$ROOT_DIR/lib/provider.sh"
 load_provider antigravity
-[ "$MODEL_ALIASES" = 'gemini-4-neon-low gemini-4-neon-medium gemini-4-neon-high gemini-4-neon-xhigh gemini-4-carbon-low gemini-4-carbon-medium gemini-4-carbon-high gemini-4-argon-low gemini-4-argon-medium gemini-4-argon-high gemini-4-hydrogen-low gemini-4-hydrogen-medium gemini-4-hydrogen-high gemini-4-hydrogen-xhigh gemini-3.8-flash-low gemini-3.8-flash-medium gemini-3.8-flash-high gemini-3.8-flash-tiered gemini-3.7-flash gemini-3.7-flash-tiered gemini-3.5-flash-medium gemini-3.1-pro-low' ] || exit 1
+[ "$MODEL_ALIASES" = 'gemini-4-hydrogen gemini-4-neon gemini-4-carbon' ] || exit 1
 load_provider zz-demo
 [ -z "${MODEL_ALIASES:-}" ]
 EOF
