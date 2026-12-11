@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.8.5-blue)
+![Version](https://img.shields.io/badge/version-0.8.8-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -22,13 +22,19 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-`VERSION` is 0.8.5. Release history and in-progress changes are recorded in
+`VERSION` is 0.8.8. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
 the `crouter-development` skill routing validator and its 24 isolated fixture
 checks pass under both `sh` and `dash` (package structure only; live-client and
 LLM evaluations were not executed). Live catalog access,
 remaining quota, and account entitlement still require the account owner's
 credentials and may incur provider charges.
+
+Gemini Web launches (`crouter gemini-web`) reuse an existing localhost gateway
+without taking ownership. A temporary health-check failure waits for that
+listener; it does not authorize stopping the shared process when Claude exits.
+Concurrent starters keep separate PID handoff files, and cleanup can stop only
+the session's own verified launch PID.
 
 ## Table of contents
 

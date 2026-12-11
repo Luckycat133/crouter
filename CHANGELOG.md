@@ -2,6 +2,15 @@
 
 All notable changes to this local setup are documented in this file.
 
+## [Unreleased]
+
+## [0.8.8] - 2026-12-11
+
+### Fixed
+
+- Preserve an existing Gemini Web gateway when a health check temporarily fails. A session may stop only its own verified launch PID, never an unrelated listener discovered during startup.
+- Use a private per-session PID handoff file so concurrent launches cannot overwrite or delete another session's ownership record.
+
 ## [0.8.7] - 2026-12-06
 
 ### Changed
