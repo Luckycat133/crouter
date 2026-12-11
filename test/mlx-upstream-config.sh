@@ -1,92 +1,13 @@
 #!/bin/sh
-# The MLX probe, spawned adapter, and reused adapter must agree on one upstream.
+# The direct MLX adapter must preserve its configured upstream and port.
 set -eu
 
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 NODE_BIN=${NODE_BIN:-$(command -v node 2>/dev/null || true)}
 TEST_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t crouter-mlx-upstream)
 trap 'rm -rf "$TEST_DIR"' EXIT INT TERM
-mkdir "$TEST_DIR/bin"
-PROBE_FILE=$TEST_DIR/probe
-NODE_ENV_FILE=$TEST_DIR/node-env
-export PROBE_FILE NODE_ENV_FILE
-
-cat > "$TEST_DIR/bin/curl" <<'SH'
-#!/bin/sh
-for arg do url=$arg; done
-case $url in
-  */v1/models) printf '%s\n' "$url" >> "$PROBE_FILE" ;;
-  */health)
-    [ -f "$NODE_ENV_FILE" ] || exit 7
-    IFS='|' read -r host port model < "$NODE_ENV_FILE"
-    printf '{"service":"crouter-mlx-anthropic-adapter","upstream":"%s:%s","model":"%s"}\n' "$host" "$port" "$model"
-    ;;
-  *) exit 8 ;;
-esac
-SH
-cat > "$TEST_DIR/bin/node" <<'SH'
-#!/bin/sh
-printf '%s|%s|%s\n' "$MLX_UPSTREAM_HOST" "$MLX_UPSTREAM_PORT" "$MLX_MODEL" > "$NODE_ENV_FILE"
-exec sleep 30
-SH
-chmod +x "$TEST_DIR/bin/curl" "$TEST_DIR/bin/node"
-PATH=$TEST_DIR/bin:$PATH
-export PATH
-
-# This suite explicitly exercises the MLX route, independent of the default.
-die() { printf '%s\n' "$*" >&2; exit 1; }
-. "$ROOT_DIR/providers/ollama.sh"
-_main_model=qwen3.8-27b
-
-check_upstream() (
-  expected_host=$1 expected_port=$2
-  rm -f "$PROBE_FILE" "$NODE_ENV_FILE"
-  # PRE_START and POST_STOP are repository-owned shell hook strings.
-  # shellcheck disable=SC2090
-  trap 'eval "$POST_STOP"' EXIT
-  ollama_model_plan "$_main_model"
-  eval "$PRE_START"
-  [ "$BASE_URL" = http://127.0.0.1:11436 ] || die 'Qwen did not select the MLX adapter'
-  [ "$(cat "$PROBE_FILE")" = "http://$expected_host:$expected_port/v1/models" ] || die 'MLX probe used another endpoint'
-  [ "$(cat "$NODE_ENV_FILE")" = "$expected_host|$expected_port|qwen3.8-27b" ] || die 'MLX adapter received another endpoint'
-)
-
-(
-  unset MLX_UPSTREAM_HOST MLX_UPSTREAM_PORT
-  check_upstream 10.211.55.2 18080
-)
-(
-  MLX_UPSTREAM_HOST=127.0.0.1 MLX_UPSTREAM_PORT=08080
-  export MLX_UPSTREAM_HOST MLX_UPSTREAM_PORT
-  check_upstream 127.0.0.1 8080
-)
-cat > "$TEST_DIR/config.sh" <<'SH'
-MLX_UPSTREAM_HOST=mlx.internal.example
-MLX_UPSTREAM_PORT=12345
-SH
-(
-  unset MLX_UPSTREAM_HOST MLX_UPSTREAM_PORT
-  . "$TEST_DIR/config.sh"
-  check_upstream mlx.internal.example 12345
-)
-
-for invalid_port in 0 65536 abc 1.5 '80/path' -1; do
-  rm -f "$PROBE_FILE" "$NODE_ENV_FILE"
-  if (MLX_UPSTREAM_PORT=$invalid_port; ollama_model_plan "$_main_model") 2>"$TEST_DIR/error"; then
-    die "accepted invalid MLX port: $invalid_port"
-  fi
-  grep -q 'MLX_UPSTREAM_PORT must be an integer from 1 to 65535' "$TEST_DIR/error" || die 'invalid MLX port gave an unclear error'
-  [ ! -e "$PROBE_FILE" ] || die 'invalid MLX port reached the network probe'
-done
-
-printf '%s|%s|%s\n' stale.example 18080 qwen3.8-27b > "$NODE_ENV_FILE"
-MLX_UPSTREAM_HOST=127.0.0.1 MLX_UPSTREAM_PORT=8080
-if (ollama_model_plan "$_main_model"; eval "$PRE_START") 2>"$TEST_DIR/error"; then
-  die 'reused an adapter connected to another upstream'
-fi
-grep -q 'uses another upstream' "$TEST_DIR/error" || die 'stale adapter gave an unclear error'
-[ "$(cat "$NODE_ENV_FILE")" = 'stale.example|18080|qwen3.8-27b' ] || die 'stale adapter was replaced'
-
+# Ollama's retired MLX preset no longer owns this adapter. Verify the
+# supported direct adapter endpoint contract without restoring that route.
 if [ -n "$NODE_BIN" ]; then
   CROUTER_TEST_ROOT=$ROOT_DIR "$NODE_BIN" --input-type=module <<'NODE'
 import assert from 'node:assert/strict';
@@ -128,7 +49,7 @@ try {
   await new Promise(resolve => reservation.close(resolve));
 
   child = spawn(process.execPath, [path], {
-    env: { ...process.env, MLX_PROXY_PORT: String(adapterPort), MLX_UPSTREAM_HOST: '127.0.0.1', MLX_UPSTREAM_PORT: String(upstreamPort) },
+    env: { ...process.env, MLX_PROXY_PORT: String(adapterPort), MLX_UPSTREAM_HOST: '127.0.0.1', MLX_UPSTREAM_PORT: `0${upstreamPort}` },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let error = '';
@@ -169,4 +90,4 @@ try {
 NODE
 fi
 
-printf 'ok    MLX override, probe, adapter upstream and port validation\n'
+printf 'ok    direct MLX adapter upstream and port validation\n'

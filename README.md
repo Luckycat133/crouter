@@ -1,7 +1,7 @@
 # crouter
 
 [![CI](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml/badge.svg)](https://github.com/Luckycat133/crouter/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.8.5-blue)
+![Version](https://img.shields.io/badge/version-0.8.8-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `crouter` launches Claude Code against audited Anthropic-compatible providers
@@ -989,14 +989,9 @@ Use `qwen3.6-hauhau:35b-a3b-q4_k_p` for the direct Ollama GGUF route.
 Removing this crouter integration does not uninstall the Songe application
 or remove its models or data.
 
-An explicitly selected `qwen3.8-27b` retains the MLX adapter at port 11436,
-`max` effort and its 262,144-token cap. That preset expects an OpenAI-compatible MLX
-server at `10.211.55.2:18080` by default (the existing local VM setup). Set
-`MLX_UPSTREAM_HOST` and `MLX_UPSTREAM_PORT` in `config.sh` or your environment
-to point it at another server, for example `127.0.0.1:18080`. crouter probes
-the selected MLX endpoint before launch and passes that same address to the
-adapter. An already running adapter must use the selected upstream; if it
-does not, stop it before relaunching.
+The former bare `qwen3.8-27b` MLX shortcut is retired. Ollama selections use
+their exact installed Ollama model IDs. Local MLX model setup is documented
+under the `mlx-vlm` provider.
 
 For a model installed in Ollama, select its exact installed ID explicitly. This
 uses Ollama at `127.0.0.1:11434` and does not require the MLX server:

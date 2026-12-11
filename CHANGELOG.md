@@ -2,6 +2,19 @@
 
 All notable changes to this local setup are documented in this file.
 
+## [Unreleased]
+
+## [0.8.8] - 2026-12-11
+
+### Fixed
+
+- Handle Anthropic token-count requests locally instead of sending them to
+  chat generation. Text and tool input counts are marked estimates; unsupported
+  media counting returns an explicit error without loading a model.
+- Match Messages endpoint paths exactly while retaining query parameters.
+- Keep direct MLX adapter endpoint checks independent of the retired Ollama
+  MLX shortcut and remove its outdated setup instructions.
+
 ## [0.8.7] - 2026-12-06
 
 ### Changed

@@ -165,6 +165,21 @@ Claude Code. They are intended for HAPI and other integration consumers.
 Per-provider `MAX_CONTEXT` environment variables continue to apply as before;
 do not claim `crouter all` natively applies per-model windows.
 
+## Local OpenAI adapter token counting
+
+`lib/anthropic-openai-proxy.mjs` handles `POST /v1/messages/count_tokens`
+locally. It estimates converted system/messages, tool definitions and tool
+choice without a model tokenizer, and marks successful responses with
+`x-crouter-token-count: estimate`. Output limits and streaming controls do not
+affect the estimate. Image, video and document input (including nested tool
+results) returns HTTP 400 rather than counting encoded media as text. Normal
+media generation requests retain their existing forwarding behavior.
+
+Counting sends no upstream request, loads no model and cannot generate a
+response. Both Messages paths match exact pathnames and allow query parameters;
+arbitrary suffixes return 404. Actual generation usage and cache-read accounting
+continue to come from the upstream response, independently of this estimate.
+
 ## Ollama transport
 
 Current model defaults, effort and per-model window caps are defined in `providers/ollama.sh`; read that file instead of copying a dated model catalog into instructions. The session-owned relay in `lib/ollama-heartbeat-proxy.mjs` listens on port 11435 and sends transport-only SSE comments every 60 seconds during upstream silence. Preserve upstream response events and session-owned cleanup.
