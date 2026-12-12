@@ -4,6 +4,10 @@ All notable changes to this local setup are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Refresh all 41 provider declarations and reviewed fixture (`test/fixtures/provider-config-2026-12-11.json`) against 2026-12-11 primary documentation and public catalogs (updating 24 remote providers including Claude Fable 5.2 across `anthropic`/`302ai`/`requesty`/`vercel`/`nagaai`, `glm-5.4[1m]` + `max` effort on `z-ai`, `MiniMax-M4[1m]` on `minimax`, `step-5` GA on `stepfun`, `qwen4-max` + `glm-5.4` on `dashscope`, `muse-ember-1.1` Haiku/Subagent on `meta`, `minimax/minimax-m4` on `ppio`, `glm-5.3` / `ernie-5.5-flash-preview` on `qianfan`/`qianfan-team`, 6 new Token Plan models and 3 retired removals on `tencent`, and `MAX_OUTPUT_TOKENS=262144` on `longcat`). See `docs/provider-refresh-2026-12-11.md`.
+
 ## [0.8.8] - 2026-12-11
 
 ### Fixed

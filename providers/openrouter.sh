@@ -1,5 +1,5 @@
 #!/bin/sh
-# Reviewed 2026-11-07 against https://openrouter.ai/api/v1/models.
+# Reviewed 2026-12-11 against https://openrouter.ai/api/v1/models.
 # Static seeds are not the complete catalog or account-entitlement proof.
 # Default endpoint output limit verified 2026-11-27 on the model product page.
 PROVIDER_NAME="openrouter"
@@ -14,9 +14,9 @@ MODEL_OPUS="$MODEL"
 MODEL_SONNET="$MODEL"
 MODEL_HAIKU="$MODEL"
 MODEL_SUBAGENT="$MODEL"
-MODEL_ALIASES="nvidia/nemotron-3.5-super-vl:free nvidia/nemotron-3-ultra-550b-a55b:free qwen/qwen3.8-27b google/gemma-4-31b-it:free liquid/lfm-3-1.7b:free"
+MODEL_ALIASES="nvidia/nemotron-3.5-super-vl:free nvidia/nemotron-3-ultra-550b-a55b:free meta/muse-ember-1.1:free nvidia/nemotron-3.5-lightning:free qwen/qwen3.8-27b google/gemma-4-31b-it:free liquid/lfm-3-1.7b:free"
 # Effective endpoint cap can be smaller than the model's advertised maximum.
-MODEL_CONTEXT_OVERRIDES="nvidia/nemotron-3.5-super-vl:free=1000000 nvidia/nemotron-3-ultra-550b-a55b:free=1000000 qwen/qwen3.8-27b=262144 google/gemma-4-31b-it:free=262144 liquid/lfm-3-1.7b:free=262144"
+MODEL_CONTEXT_OVERRIDES="nvidia/nemotron-3.5-super-vl:free=1000000 nvidia/nemotron-3-ultra-550b-a55b:free=1000000 meta/muse-ember-1.1:free=1048576 nvidia/nemotron-3.5-lightning:free=1000000 qwen/qwen3.8-27b=262144 google/gemma-4-31b-it:free=262144 liquid/lfm-3-1.7b:free=262144"
 MODEL_EFFORT_OVERRIDES='nvidia/nemotron-3-ultra-550b-a55b:free=high qwen/qwen3.8-27b=xhigh'
 MODEL_SELF_ROUTE_MODELS='*'
 AUTH_MODE="env"

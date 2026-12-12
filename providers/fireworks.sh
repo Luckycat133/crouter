@@ -1,5 +1,5 @@
 #!/bin/sh
-# Catalog/config review: 2026-11-07. See docs/provider-refresh-2026-11-07.md.
+# Catalog/config review: 2026-12-11. See docs/provider-refresh-2026-12-11.md.
 # https://docs.fireworks.ai/getting-started/quickstart
 # Credentials are explicitly assigned to billing surfaces; never infer a plan key.
 PROVIDER_NAME='fireworks'
@@ -11,7 +11,7 @@ MODEL_OPUS='accounts/fireworks/models/glm-5p3-flash'
 MODEL_SONNET='accounts/fireworks/models/glm-5p3-flash'
 MODEL_HAIKU='accounts/fireworks/models/glm-5p3-flash'
 MODEL_SUBAGENT='accounts/fireworks/models/glm-5p3-flash'
-MODEL_ALIASES='accounts/fireworks/models/kimi-k3'
+MODEL_ALIASES='accounts/fireworks/models/glm-5p3-flash accounts/fireworks/models/glm-5p3 accounts/fireworks/models/kimi-k3p1-pro accounts/fireworks/models/deepseek-v4p1-flash-1017 accounts/fireworks/models/kimi-k3'
 EFFORT=''
 AUTH_MODE='surfaces'
 API_URL='https://api.fireworks.ai/inference'
@@ -19,12 +19,13 @@ API_AUTH_TYPE='bearer'
 API_KEY_ENV='FIREWORKS_API_KEY'
 API_KEYS='fireworks-api-key'
 API_MODEL='accounts/fireworks/models/glm-5p3-flash'
-EXTRA_ENV='CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1'
+EXTRA_ENV='CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+ENABLE_TOOL_SEARCH=true'
 PRE_START=''
 POST_STOP=''
 HEALTH_CHECK_URL=''
 MODELS_DISCOVERY='static'
-API_MODELS='accounts/fireworks/models/glm-5p3-flash accounts/fireworks/models/kimi-k3'
+API_MODELS='accounts/fireworks/models/glm-5p3-flash accounts/fireworks/models/glm-5p3 accounts/fireworks/models/kimi-k3p1-pro accounts/fireworks/models/deepseek-v4p1-flash-1017 accounts/fireworks/models/kimi-k3'
 API_MODEL_OPUS='accounts/fireworks/models/glm-5p3-flash'
 API_MODEL_SONNET='accounts/fireworks/models/glm-5p3-flash'
 API_MODEL_HAIKU='accounts/fireworks/models/glm-5p3-flash'

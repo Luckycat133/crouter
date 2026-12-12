@@ -5,7 +5,7 @@ const path = require('node:path');
 const {spawnSync} = require('node:child_process');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
-const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/provider-config-2026-11-07.json'), 'utf8'));
+const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/provider-config-2026-12-11.json'), 'utf8'));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crouter-provider-config-'));
 try {
   const env = {PATH: process.env.PATH, HOME: tmp, XDG_STATE_HOME: tmp, ROOT_DIR: root, PROVIDERS_DIR: path.join(root, 'providers'), STATE_DIR: ''};

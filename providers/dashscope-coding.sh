@@ -1,5 +1,5 @@
 #!/bin/sh
-# Catalog/config review: 2026-11-07. See docs/provider-refresh-2026-11-07.md.
+# Catalog/config review: 2026-12-11. See docs/provider-refresh-2026-12-11.md.
 # https://help.aliyun.com/zh/model-studio/claude-code
 # Credentials are explicitly assigned to billing surfaces; never infer a plan key.
 PROVIDER_NAME='dashscope-coding'
@@ -12,7 +12,7 @@ MODEL_OPUS='qwen3.7-plus'
 MODEL_SONNET='qwen3.7-plus'
 MODEL_HAIKU='qwen3.7-plus'
 MODEL_SUBAGENT='qwen3.7-plus'
-MODEL_ALIASES='qwen3.7-plus'
+MODEL_ALIASES='qwen3.7-plus qwen3.6-plus qwen3.5-plus kimi-k2.5 glm-5 MiniMax-M2.5'
 EFFORT='high'
 AUTH_MODE='surfaces'
 PLAN_URL='https://coding.dashscope.aliyuncs.com/apps/anthropic'
@@ -30,4 +30,4 @@ PRE_START=''
 POST_STOP=''
 HEALTH_CHECK_URL=''
 MODELS_DISCOVERY='static'
-PLAN_MODELS='qwen3.7-plus'
+PLAN_MODELS='qwen3.7-plus qwen3.6-plus qwen3.5-plus kimi-k2.5 glm-5 MiniMax-M2.5'

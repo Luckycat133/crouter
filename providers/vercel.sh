@@ -1,5 +1,5 @@
 #!/bin/sh
-# Catalog/config review: 2026-11-07. See docs/provider-refresh-2026-11-07.md.
+# Catalog/config review: 2026-12-11. See docs/provider-refresh-2026-12-11.md.
 # https://ai-gateway.vercel.sh/v1/models
 # Credentials are explicitly assigned to billing surfaces; never infer a plan key.
 PROVIDER_NAME='vercel'
@@ -11,7 +11,7 @@ MODEL_OPUS='anthropic/claude-opus-5.5'
 MODEL_SONNET='anthropic/claude-sonnet-5.5'
 MODEL_HAIKU='anthropic/claude-haiku-5.5'
 MODEL_SUBAGENT='anthropic/claude-haiku-5.5'
-MODEL_ALIASES='anthropic/claude-fable-5.1 anthropic/claude-opus-5.5 anthropic/claude-sonnet-5.5 anthropic/claude-haiku-5.5'
+MODEL_ALIASES='anthropic/claude-fable-5.2 anthropic/claude-opus-5.5 anthropic/claude-sonnet-5.5 anthropic/claude-haiku-5.5'
 EFFORT=''
 AUTH_MODE='surfaces'
 API_URL='https://ai-gateway.vercel.sh'
@@ -31,4 +31,4 @@ MODELS_DISCOVERY='remote'
 MODELS_API_URL='https://ai-gateway.vercel.sh/v1/models'
 MODELS_API_AUTH='none'
 MODELS_API_SURFACE='public'
-API_MODELS='anthropic/claude-sonnet-5.5 anthropic/claude-opus-5.5 anthropic/claude-haiku-5.5 anthropic/claude-fable-5.1'
+API_MODELS='anthropic/claude-sonnet-5.5 anthropic/claude-opus-5.5 anthropic/claude-haiku-5.5 anthropic/claude-fable-5.2'

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Catalog/config review: 2026-11-07. See docs/provider-refresh-2026-11-07.md.
+# Catalog/config review: 2026-12-11. See docs/provider-refresh-2026-12-11.md.
 # https://api-docs.deepseek.com/quick_start/pricing
 # Credentials are explicitly assigned to billing surfaces; never infer a plan key.
 PROVIDER_NAME='deepseek'
@@ -12,7 +12,7 @@ MODEL_OPUS='deepseek-flash[1m]'
 MODEL_SONNET='deepseek-flash[1m]'
 MODEL_HAIKU='deepseek-flash'
 MODEL_SUBAGENT='deepseek-flash'
-MODEL_ALIASES='deepseek-flash deepseek-v4-pro deepseek-v4-flash deepseek-v4-flash-vision-exp'
+MODEL_ALIASES='deepseek-flash deepseek-v4-pro'
 EFFORT='max'
 AUTH_MODE='surfaces'
 API_URL='https://api.deepseek.com/anthropic'
@@ -32,4 +32,4 @@ MODELS_DISCOVERY='remote'
 MODELS_API_URL='https://api.deepseek.com/models'
 MODELS_API_AUTH='bearer'
 MODELS_API_SURFACE='api'
-API_MODELS='deepseek-flash deepseek-v4-pro deepseek-v4-flash deepseek-v4-flash-vision-exp'
+API_MODELS='deepseek-flash deepseek-v4-pro'

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Catalog/config review: 2026-11-07. See docs/provider-refresh-2026-11-07.md.
+# Catalog/config review: 2026-12-11. See docs/provider-refresh-2026-12-11.md.
 # https://docs.infini-ai.com/shared/gen-studio/coding-tools/gs-use-claude-code.html
 # Credentials are explicitly assigned to billing surfaces; never infer a plan key.
 PROVIDER_NAME='infini'
@@ -11,7 +11,7 @@ MODEL_OPUS='glm-5.1'
 MODEL_SONNET='glm-5.1'
 MODEL_HAIKU='glm-5.1'
 MODEL_SUBAGENT='glm-5.1'
-MODEL_ALIASES=''
+MODEL_ALIASES='glm-5.1 kimi-k2.7-code'
 EFFORT=''
 AUTH_MODE='surfaces'
 API_URL='https://cloud.infini-ai.com/maas'
@@ -28,7 +28,7 @@ MODELS_DISCOVERY='remote'
 MODELS_API_URL='https://cloud.infini-ai.com/maas/v1/models'
 MODELS_API_AUTH='bearer'
 MODELS_API_SURFACE='api'
-API_MODELS='glm-5.1'
+API_MODELS='glm-5.1 kimi-k2.7-code'
 API_MODEL_OPUS='glm-5.1'
 API_MODEL_SONNET='glm-5.1'
 API_MODEL_HAIKU='glm-5.1'

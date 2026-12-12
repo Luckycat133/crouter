@@ -1,5 +1,5 @@
 #!/bin/sh
-# Catalog/config review: 2026-11-07. See docs/provider-refresh-2026-11-07.md.
+# Catalog/config review: 2026-12-11. See docs/provider-refresh-2026-12-11.md.
 # https://dev.meta.ai/docs/models
 # Credentials are explicitly assigned to billing surfaces; never infer a plan key.
 PROVIDER_NAME='meta'
@@ -9,9 +9,9 @@ MODEL='muse-spark-1.3'
 CONTEXT_TOKENS='1048576'
 MODEL_OPUS='muse-wonder-1.0'
 MODEL_SONNET='muse-spark-1.3'
-MODEL_HAIKU='muse-spark-1.3'
-MODEL_SUBAGENT='muse-spark-1.3'
-MODEL_ALIASES='muse-wonder-1.0 muse-spark-1.3 muse-spark-1.2 muse-spark-1.1'
+MODEL_HAIKU='muse-ember-1.1'
+MODEL_SUBAGENT='muse-ember-1.1'
+MODEL_ALIASES='muse-wonder-1.0 muse-spark-1.3 muse-ember-1.1 muse-spark-1.2 muse-spark-1.1'
 EFFORT=''
 AUTH_MODE='surfaces'
 API_URL='https://api.meta.ai'
@@ -26,7 +26,7 @@ POST_STOP=''
 HEALTH_CHECK_URL=''
 API_MODEL_OPUS='muse-wonder-1.0'
 API_MODEL_SONNET='muse-spark-1.3'
-API_MODEL_HAIKU='muse-spark-1.3'
-API_MODEL_SUBAGENT='muse-spark-1.3'
+API_MODEL_HAIKU='muse-ember-1.1'
+API_MODEL_SUBAGENT='muse-ember-1.1'
 MODELS_DISCOVERY='static'
-API_MODELS='muse-spark-1.3 muse-wonder-1.0 muse-spark-1.2 muse-spark-1.1'
+API_MODELS='muse-spark-1.3 muse-wonder-1.0 muse-ember-1.1 muse-spark-1.2 muse-spark-1.1'

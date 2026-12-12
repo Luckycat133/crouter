@@ -1,5 +1,5 @@
 #!/bin/sh
-# Catalog/config review: 2026-11-07. See docs/provider-refresh-2026-11-07.md.
+# Catalog/config review: 2026-12-11. See docs/provider-refresh-2026-12-11.md.
 # https://platform.claude.com/docs/en/models/overview
 # Credentials are explicitly assigned to billing surfaces; never infer a plan key.
 PROVIDER_NAME='anthropic'
@@ -11,7 +11,7 @@ MODEL_OPUS='claude-opus-5-5'
 MODEL_SONNET='claude-sonnet-5-5'
 MODEL_HAIKU='claude-haiku-5-5'
 MODEL_SUBAGENT='claude-sonnet-5-5'
-MODEL_ALIASES='claude-fable-5-1 claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5'
+MODEL_ALIASES='claude-fable-5-2 claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5'
 EFFORT=''
 AUTH_MODE='env'
 EXTRA_ENV='CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1'

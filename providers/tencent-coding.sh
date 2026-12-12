@@ -1,5 +1,5 @@
 #!/bin/sh
-# Catalog/config review: 2026-11-07. See docs/provider-refresh-2026-11-07.md.
+# Catalog/config review: 2026-12-11. See docs/provider-refresh-2026-12-11.md.
 # https://cloud.tencent.com/document/product/1823/130092
 # Credentials are explicitly assigned to billing surfaces; never infer a plan key.
 PROVIDER_NAME='tencent-coding'

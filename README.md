@@ -15,9 +15,9 @@ the final upstream HTTP status, error body and `Retry-After` header. A daily
 quota error remains 429 rather than becoming a misleading local 502.
 
 The original catalog was checked against vendor documentation on 2026-08-08,
-updated on 2026-09-26, and refreshed across all 36 provider contracts on
-2026-11-07. See [docs/provider-audit.md](docs/provider-audit.md),
-[docs/provider-refresh-2026-11-07.md](docs/provider-refresh-2026-11-07.md), and
+updated on 2026-09-26, refreshed on 2026-11-07, and refreshed across all 41
+provider contracts on 2026-12-11. See [docs/provider-audit.md](docs/provider-audit.md),
+[docs/provider-refresh-2026-12-11.md](docs/provider-refresh-2026-12-11.md), and
 the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
@@ -51,6 +51,7 @@ the session's own verified launch PID.
 - [Adding a provider](#adding-a-provider)
 - [Security](#security)
 - [Development](#development)
+- [Community verification and co-creation](#community-verification-and-co-creation)
 - [Maintenance and license](#maintenance-and-license)
 
 ## Install
@@ -330,9 +331,9 @@ limit; the selected vendor model or native backend remains authoritative.
 | Provider | Billing surfaces | Default model | Context | Managed assets |
 | --- | --- | --- | ---: | --- |
 | `302ai` | API | `claude-sonnet-5-5` | 1,000,000 | — |
-| `aihubmix` | API | `coding-glm-5.1-free` | — | API MCP |
+| `aihubmix` | API | `coding-glm-5.3-free` | — | API MCP |
 | `anthropic` | Console API key | `claude-sonnet-5-5` | — | — |
-| `antigravity` | local proxy | `gemini-3.8-flash` | 1,048,576 | — |
+| `antigravity` | local proxy | `gemini-4-hydrogen` | 1,048,576 | — |
 | `antigravity-claude` | local proxy | `claude-opus-5-5` (Medium) | 1,000,000 | — |
 | `bedrock` | native AWS credentials | `sonnet` alias | — | — |
 | `bonsai` | local MLX / GGUF | `ternary-bonsai-2.5-27b` | 262,144 | — |
@@ -341,34 +342,35 @@ limit; the selected vendor model or native backend remains authoritative.
 | `songe` | local Songe learning proxy | `hauhau/qwen3.6-35b-a3b` | 262,144 for this Qwen binding | native backend defaults; Songe Quick Dream |
 | `llama-cpp` | local llama.cpp GGUF | `inkling-2-mini-unbound-v3` | 524,288 by default, configurable to 1,048,576 | native cache / drafting defaults |
 | `codex` | local ChatGPT subscription proxy | `gpt-5.6-sol` | 1,050,000 | — |
-| `dashscope` | Token Plan + API | `qwen3.8-max` | 983,616 | Plan media skill + API WebSearch MCP |
-| `dashscope-coding` | Coding Plan | `qwen3.7-plus` | — | — |
+| `dashscope` | Token Plan + API | `qwen4-max` | 983,616 | Plan media skill + API WebSearch MCP |
+| `dashscope-coding` | Coding Plan | `qwen3.7-plus` | — | Plan WebSearch MCP |
 | `deepseek` | API | `deepseek-flash[1m]` | 1,000,000 | native web search |
 | `fireworks` | API | `accounts/fireworks/models/glm-5p3-flash` | — | — |
 | `foundry` | native Azure credentials, Bearer token, or Foundry API key | `sonnet` alias | — | — |
+| `gemini-web` | local Gemini Web gateway | `gemini-4-neon` | 1,048,576 | — |
 | `huawei` | Token Plan + API | `glm-5.3` | 262,144 | — |
 | `infini` | GenStudio API | `glm-5.1` | — | — |
 | `longcat` | Token Pack + pay-as-you-go on one API key | `LongCat-2.5` | 1,000,000 | — |
 | `meta` | Model API key | `muse-spark-1.3` | 1,048,576 | — |
-| `minimax` | Token Plan + API | `MiniMax-M3.1-Flash` | 1,000,000 | Plan MCP + CLI skill |
+| `minimax` | Token Plan + API | `MiniMax-M4[1m]` | 1,000,000 | Plan MCP + CLI skill |
 | `moonshot` | Kimi Code membership | `k3.1-pro` | 262,144 | — |
-| `nagaai` | API | `claude-sonnet-5` | — | — |
-| `ollama` | local Ollama/MLX | `qwen3.8:27b-dflash` | 262,144 for DFlash2; explicit legacy profiles retain their caps | 60s SSE heartbeat |
+| `nagaai` | API | `anthropic/claude-sonnet-5.5` | — | — |
+| `ollama` | local Ollama/MLX | `qwen4-uncensored:35b-a3b-mlx` | 1,048,576 (262,144 for DFlash2; legacy profiles retain their caps) | 60s SSE heartbeat |
 | `openrouter` | API | `nvidia/nemotron-3.5-super-vl:free` | 1,000,000 | — |
-| `ppio` | API | `minimax/minimax-m3.1-flash` | 1,000,000 | cloud OAuth MCP |
-| `qianfan` | personal Token Plan + API | `deepseek-v4-pro` | 262,144 | — |
-| `qianfan-team` | team Token Plan | `deepseek-v4.1-flash` | 262,144 | — |
+| `ppio` | API | `minimax/minimax-m4` | 1,000,000 | cloud OAuth MCP |
+| `qianfan` | personal Token Plan + API | `glm-5.3` | 262,144 | — |
+| `qianfan-team` | team Token Plan | `deepseek-v4.1-flash-1017` | 262,144 | — |
 | `qianfan-coding` | legacy Coding Plan | `qianfan-code-latest` | 262,144 | — |
 | `qiniu` | enterprise subscription + API | `deepseek/deepseek-v4.1-flash` | — | optional managed MCPs |
 | `requesty` | API | `anthropic/claude-sonnet-5-5` | — | — |
 | `siliconflow` | API | `Pro/moonshotai/Kimi-K2.7-Code` | — | — |
-| `stepfun` | Step Plan + API | `step-5-preview` | 1,000,000 | StepSearch MCP + skill |
+| `stepfun` | Step Plan + API | `step-5` | 1,000,000 | StepSearch MCP + skill |
 | `tencent` | personal Token Plan + TokenHub API | `tc-code-latest` | 262,144 | optional WebSearch MCP |
 | `tencent-coding` | Coding Plan | `tc-code-latest` | 262,144 | — |
 | `vercel` | AI Gateway API key | `anthropic/claude-sonnet-5.5` | — | — |
 | `vertex` | native Google ADC | `sonnet` alias | — | — |
 | `xiaomi` | Token Plan + API | `mimo-v2.6-pro[1m]` | 1,048,576 | — |
-| `z-ai` | Coding Plan + API | `glm-5.3[1m]` | 1,000,000 | vision/search/reader/zread MCPs |
+| `z-ai` | Coding Plan + API | `glm-5.4[1m]` | 1,000,000 | vision/search/reader/zread MCPs |
 
 DeepSeek additionally follows its official 786,432-token automatic compaction
 threshold; this is kept separate from its 1M maximum context.
@@ -1234,6 +1236,34 @@ Yes. `crouter` includes pre-audited provider declarations for 30+ providers, inc
 
 ### How does cooldown work during rate limits (429)?
 When a provider returns HTTP 429 or 402, `crouter` immediately fails over to the next candidate provider in your configured fallback chain and applies a temporary exponential backoff cooldown to the exhausted key, preventing wasted retries on subsequent requests.
+
+## Community verification and co-creation
+
+`crouter` tracks 41 providers, and offline refreshes verify vendor documentation
+and public `/v1/models` catalogs without using paid keys or live inference. If
+you have an active paid subscription or Token Plan, your live-session feedback
+is welcome to keep upstream IDs, headers, context caps, and plan MCPs accurate:
+
+- **High-priority paid plans for live verification**: `z-ai` (Coding Plan
+  `glm-5.4[1m]` + `max` effort + vision/search/reader/zread MCPs), `minimax`
+  (M Plan `MiniMax-M4[1m]` -> upstream `MiniMax-M4` + `minimax-coding-plan-mcp`),
+  `dashscope` / `dashscope-coding` (`qwen4-max`, `glm-5.4`, Plan skills/MCP),
+  `tencent` (new Token Plan models: `glm-5.4`, `minimax-m4`, `kimi-k3.1-pro`,
+  `step-5`, `hy4-flash`), `stepfun` (`step-5` GA + `step-router-v1`), `moonshot`
+  (`k3.1-pro[1m]` on Pro+/Allegretto+), `qianfan` / `qianfan-team` (`glm-5.3`,
+  `ernie-5.5-flash-preview`), `huawei`, `xiaomi` (`mimo-v2.6-pro-ultraspeed`),
+  `longcat` (`MAX_OUTPUT_TOKENS=262144`), `ppio`, `fireworks`, `302ai`,
+  `requesty`, `vercel`, `nagaai`, and `meta`.
+- **Minimal safe check** (redact all keys, tokens, and account IDs before
+  posting):
+  1. Run `crouter doctor <provider>` and `crouter models <provider>` to verify
+     surface routing and model discovery.
+  2. Run a short Claude Code session (`crouter <provider>`) testing one plain
+     turn, one tool call, and (if applicable) a managed MCP tool or `/model`
+     switch.
+  3. Open an issue or PR with the provider name, billing surface (`plan` vs
+     `api`), exact model ID, observed HTTP status / error body (if any), and
+     the date tested.
 
 ## Maintenance and license
 

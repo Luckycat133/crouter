@@ -1,5 +1,5 @@
 #!/bin/sh
-# Catalog/config review: 2026-11-07. See docs/provider-refresh-2026-11-07.md.
+# Catalog/config review: 2026-12-11. See docs/provider-refresh-2026-12-11.md.
 # https://mimo.mi.com/docs/zh-CN/quick-start/summary/model
 # Credentials are explicitly assigned to billing surfaces; never infer a plan key.
 PROVIDER_NAME='xiaomi'
@@ -12,7 +12,7 @@ MODEL_OPUS='mimo-v2.6-pro[1m]'
 MODEL_SONNET='mimo-v2.6-pro[1m]'
 MODEL_HAIKU='mimo-v2.6-pro[1m]'
 MODEL_SUBAGENT='mimo-v2.6-pro[1m]'
-MODEL_ALIASES='mimo-v2.6-pro mimo-v2.6-flash'
+MODEL_ALIASES='mimo-v2.6-pro mimo-v2.6-pro-ultraspeed mimo-v2.6-flash'
 EFFORT='high'
 AUTH_MODE='surfaces'
 PLAN_URL='https://token-plan-cn.xiaomimimo.com/anthropic'
@@ -30,7 +30,7 @@ PRE_START=''
 POST_STOP=''
 HEALTH_CHECK_URL=''
 MODELS_DISCOVERY='static'
-PLAN_MODELS='mimo-v2.6-pro mimo-v2.6-flash'
+PLAN_MODELS='mimo-v2.6-pro mimo-v2.6-pro-ultraspeed mimo-v2.6-flash'
 API_MODELS='mimo-v2.6-pro'
 PLAN_MODEL_OPUS='mimo-v2.6-pro'
 PLAN_MODEL_SONNET='mimo-v2.6-pro'

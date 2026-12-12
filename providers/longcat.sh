@@ -1,5 +1,5 @@
 #!/bin/sh
-# Catalog/config review: 2026-11-07. See docs/provider-refresh-2026-11-07.md.
+# Catalog/config review: 2026-12-11. See docs/provider-refresh-2026-12-11.md.
 # https://longcat.chat/platform/docs/ClaudeCode.html
 # Credentials are explicitly assigned to billing surfaces; never infer a plan key.
 PROVIDER_NAME='longcat'
@@ -7,6 +7,7 @@ PROVIDER_DESC='LongCat API Platform Anthropic Messages'
 BASE_URL='https://api.longcat.chat/anthropic'
 MODEL='LongCat-2.5'
 CONTEXT_TOKENS='1000000'
+MAX_OUTPUT_TOKENS='262144'
 MODEL_OPUS='LongCat-2.5'
 MODEL_SONNET='LongCat-2.5'
 MODEL_HAIKU='LongCat-2.5'

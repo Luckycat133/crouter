@@ -1,5 +1,5 @@
 #!/bin/sh
-# Catalog/config review: 2026-11-07. See docs/provider-refresh-2026-11-07.md.
+# Catalog/config review: 2026-12-11. See docs/provider-refresh-2026-12-11.md.
 # https://302.ai/search
 # Credentials are explicitly assigned to billing surfaces; never infer a plan key.
 PROVIDER_NAME='302ai'
@@ -11,7 +11,7 @@ MODEL_OPUS='claude-opus-5-5'
 MODEL_SONNET='claude-sonnet-5-5'
 MODEL_HAIKU='claude-haiku-5-5'
 MODEL_SUBAGENT='claude-haiku-5-5'
-MODEL_ALIASES='claude-fable-5-1 claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5'
+MODEL_ALIASES='claude-fable-5-2 claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5'
 EFFORT='high'
 AUTH_MODE='surfaces'
 API_URL='https://api.302.ai'
@@ -31,4 +31,4 @@ MODELS_DISCOVERY='remote'
 MODELS_API_URL='https://api.302.ai/v1/models'
 MODELS_API_AUTH='bearer'
 MODELS_API_SURFACE='api'
-API_MODELS='claude-sonnet-5-5 claude-opus-5-5 claude-haiku-5-5 claude-fable-5-1'
+API_MODELS='claude-sonnet-5-5 claude-opus-5-5 claude-haiku-5-5 claude-fable-5-2'

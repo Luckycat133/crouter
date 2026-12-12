@@ -1,5 +1,5 @@
 #!/bin/sh
-# Catalog/config review: 2026-11-07. See docs/provider-refresh-2026-11-07.md.
+# Catalog/config review: 2026-12-11. See docs/provider-refresh-2026-12-11.md.
 # https://cloud.baidu.com/doc/qianfan/s/imlg0beiu
 # Credentials are explicitly assigned to billing surfaces; never infer a plan key.
 PROVIDER_NAME='qianfan-coding'

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Catalog/config review: 2026-11-07. See docs/provider-refresh-2026-11-07.md.
+# Catalog/config review: 2026-12-11. See docs/provider-refresh-2026-12-11.md.
 # https://cloud.tencent.com/document/product/1823/130060
 # Credentials are explicitly assigned to billing surfaces; never infer a plan key.
 PROVIDER_NAME='tencent'
@@ -11,7 +11,7 @@ MODEL_OPUS='tc-code-latest'
 MODEL_SONNET='tc-code-latest'
 MODEL_HAIKU='glm-5.3-flash'
 MODEL_SUBAGENT='tc-code-latest'
-MODEL_ALIASES='tc-code-latest deepseek-v4.1-flash-1017 deepseek-v4-pro-0813 deepseek/deepseek-flash hy4 hy4-preview minimax-m3 glm-5.3 glm-5.3-flash kimi-k2.7-code kimi-k3 mimo-v2.6-flash glm-5.2 deepseek-v4-flash-202605 deepseek-v4-pro-202606'
+MODEL_ALIASES='tc-code-latest glm-5.4 minimax-m4 minimax-m3.1-flash kimi-k3.1-pro step-5 hy4 hy4-flash glm-5.3-flash deepseek-v4.1-flash-1017 deepseek-v4-pro-0813 deepseek/deepseek-flash minimax-m3 glm-5.3 kimi-k2.7-code kimi-k3 mimo-v2.6-flash glm-5.2'
 EFFORT='high'
 AUTH_MODE='surfaces'
 PLAN_URL='https://tokenhub.tencentmaas.com/plan/anthropic'
@@ -35,8 +35,8 @@ PRE_START=''
 POST_STOP=''
 HEALTH_CHECK_URL=''
 MODELS_DISCOVERY='static'
-PLAN_MODELS='tc-code-latest glm-5.3-flash deepseek-v4.1-flash-1017 deepseek-v4-pro-0813 deepseek/deepseek-flash hy4 hy4-preview minimax-m3 glm-5.3 kimi-k2.7-code kimi-k3 mimo-v2.6-flash glm-5.2 deepseek-v4-flash-202605 deepseek-v4-pro-202606'
-API_MODELS='hy3'
+PLAN_MODELS='tc-code-latest glm-5.4 minimax-m4 minimax-m3.1-flash kimi-k3.1-pro step-5 hy4 hy4-flash glm-5.3-flash deepseek-v4.1-flash-1017 deepseek-v4-pro-0813 deepseek/deepseek-flash minimax-m3 glm-5.3 kimi-k2.7-code kimi-k3 mimo-v2.6-flash glm-5.2'
+API_MODELS='hy3 hy4 hy4-flash minimax-m4 step-5'
 API_MODEL_OPUS='hy3'
 API_MODEL_SONNET='hy3'
 API_MODEL_HAIKU='hy3'
