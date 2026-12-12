@@ -51,7 +51,7 @@
   - Automatically terminates proxy processes when Claude Code exits.
 - **Unified Gateway Mode (`crouter all`)**:
   - Starts `bin/gateway` listening on `127.0.0.1:18799` (customizable via `CROUTER_GATEWAY_PORT`).
-  - Synthesizes all configured providers into a unified `/v1/models` catalog where every model ID is namespaced (e.g. `deepseek/deepseek-flash`, `dashscope/qwen3.8-max`, `openrouter/anthropic/claude-sonnet-5`).
+  - Synthesizes all configured providers into a unified `/v1/models` catalog where every model ID is namespaced (e.g. `deepseek/deepseek-flash`, `dashscope/qwen4-max`, `openrouter/nvidia/nemotron-3.5-super-vl:free`).
   - Allows live model switching inside an active Claude Code session via the `/model <provider>/<model>` command without restarting the agent.
   - Authenticates local clients using a cryptographically randomized per-session token (`CROUTER_GATEWAY_TOKEN`).
 
@@ -90,7 +90,7 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 
 ---
 
-## 3. Comprehensive Provider Catalog (36 Providers)
+## 3. Comprehensive Provider Catalog (41 Providers)
 
 `crouter` provides pre-audited configuration files in `providers/*.sh`. Every provider strictly defines model tiers, endpoints, authentication headers, context bounds, and sampling defaults.
 
@@ -98,43 +98,47 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 
 | Provider Identifier | Service Category | Surface Type | Primary Default Model | Default Context | Auth Header | Primary Env Var |
 |---|---|---|---|---:|---|---|
-| `302ai` | Aggregator | Surfaces (API) | `claude-sonnet-5` | 1,000,000 | `x-api-key` | `AI302_API_KEY` |
-| `aihubmix` | Aggregator | Surfaces (API) | `coding-glm-5.1-free` | Vendor Max | `Bearer` | `AIHUBMIX_API_KEY` |
-| `anthropic` | Official API | Single Env | `claude-sonnet-5` | Model-specific | `x-api-key` | `ANTHROPIC_API_KEY` |
-| `antigravity` | Local Proxy | Static | `gemini-3.8-flash` | 1,048,576 | `Bearer` | Local Proxy |
-| `antigravity-claude` | Local Proxy | Static | `claude-opus-4-6-thinking`| 200,000 | `Bearer` | Local Proxy |
+| `302ai` | Aggregator | Surfaces (API) | `claude-sonnet-5-5` | 1,000,000 | `x-api-key` | `AI302_API_KEY` |
+| `aihubmix` | Aggregator | Surfaces (API) | `coding-glm-5.3-free` | Vendor Max | `Bearer` | `AIHUBMIX_API_KEY` |
+| `anthropic` | Official API | Single Env | `claude-sonnet-5-5` | Model-specific | `x-api-key` | `ANTHROPIC_API_KEY` |
+| `antigravity` | Local Proxy | Static | `gemini-4-hydrogen` | 1,048,576 | `Bearer` | Local Proxy |
+| `antigravity-claude` | Local Proxy | Static | `claude-opus-5-5` | 1,000,000 | `Bearer` | Local Proxy |
 | `bedrock` | Native Cloud | Native AWS | `sonnet` | Model-specific | AWS SDK Signer | `AWS_PROFILE` / AWS SDK |
 | `bonsai` | Local Inference | None (Local) | `ternary-bonsai-2.5-27b` | 262,144 | None | Local Port 11439 → native 8081 |
 | `mlx-vlm` | Local Inference | None (Local) | `inkling-2-mini:latest` | 1,048,576 | Dummy / Token | Local Port 11440 → native 8082 |
+| `llama-cpp` | Local Inference | None (Local) | `inkling-2-mini-unbound-v3` | 524,288 | Dummy / Token | Local Port 11441 → native 8085 |
+| `splash` | Local Inference | None (Local) | `inkling-2-mini` | 1,010,000 | Dummy / Token | Local Ports 11570–11577 |
+| `songe` | Local Proxy | None (Local) | `hauhau/qwen3.6-35b-a3b` | 262,144 | Dummy / Token | Local Port 7614 |
+| `gemini-web` | Local Gateway | None (Local) | `gemini-4-neon` | 1,048,576 | Dummy / Token | Local Port 18090 |
 | `codex` | Subscription Proxy | None (Local) | `gpt-5.6-sol` | 1,050,000 | Dummy / Proxy | Local Port 19000 |
-| `dashscope` | Domestic Cloud | Surfaces (Plan/API)| `qwen3.8-max` | 983,616 | `Bearer` | `DASHSCOPE_TOKEN_PLAN_KEY` |
-| `dashscope-coding` | Domestic Cloud | Surfaces (Plan) | `qwen3.7-plus` | 983,616 | `Bearer` | `DASHSCOPE_CODING_PLAN_KEY`|
-| `deepseek` | Domestic Cloud | Surfaces (API) | `deepseek-flash` | 1,000,000 | `x-api-key` | `DEEPSEEK_API_KEY` |
+| `dashscope` | Domestic Cloud | Surfaces (Plan/API)| `qwen4-max` | 983,616 | `Bearer` | `DASHSCOPE_TOKEN_PLAN_KEY` |
+| `dashscope-coding` | Domestic Cloud | Surfaces (Plan) | `qwen3.7-plus` | Vendor Max | `Bearer` | `DASHSCOPE_CODING_PLAN_KEY`|
+| `deepseek` | Domestic Cloud | Surfaces (API) | `deepseek-flash[1m]` | 1,000,000 | `x-api-key` | `DEEPSEEK_API_KEY` |
 | `fireworks` | Global Serverless | Surfaces (API) | `glm-5p3-flash` | Vendor Max | `Bearer` | `FIREWORKS_API_KEY` |
 | `foundry` | Native Cloud | Native Azure | `sonnet` | Model-specific | Azure SDK Signer| `ANTHROPIC_FOUNDRY_RESOURCE`|
-| `huawei` | Domestic Cloud | Surfaces (Plan/API)| `glm-5.3` | 1,000,000 | `Bearer` | `HUAWEI_TOKEN_PLAN_KEY` |
+| `huawei` | Domestic Cloud | Surfaces (Plan/API)| `glm-5.3` | 262,144 | `Bearer` | `HUAWEI_TOKEN_PLAN_KEY` |
 | `infini` | Domestic Cloud | Surfaces (API) | `glm-5.1` | Vendor Max | `Bearer` | `INFINI_API_KEY` |
-| `longcat` | Domestic Cloud | Surfaces (API) | `LongCat-2.5-Preview` | 1,000,000 | `Bearer` | `LONGCAT_API_KEY` |
+| `longcat` | Domestic Cloud | Surfaces (API) | `LongCat-2.5` | 1,000,000 | `Bearer` | `LONGCAT_API_KEY` |
 | `meta` | Model API | Surfaces (API) | `muse-spark-1.3` | 1,048,576 | `Bearer` | `MODEL_API_KEY` |
-| `minimax` | Domestic Cloud | Surfaces (Plan/API)| `MiniMax-M3.1-Flash` | 1,000,000 | `Bearer` | `MINIMAX_TOKEN_PLAN_KEY` |
-| `moonshot` | Domestic Cloud | Surfaces (Plan) | `k3-256k` | 262,144 | `x-api-key` | `KIMI_CODE_KEY` |
-| `nagaai` | Aggregator | Surfaces (API) | `claude-sonnet-5` | Vendor Max | `Bearer` | `NAGAAI_API_KEY` |
-| `ollama` | Local Inference | None (Local) | `qwen3.8:27b-dflash` | 262,144 | Dummy / Token | Local Port 11435 Relay |
+| `minimax` | Domestic Cloud | Surfaces (Plan/API)| `MiniMax-M4[1m]` | 1,000,000 | `Bearer` | `MINIMAX_TOKEN_PLAN_KEY` |
+| `moonshot` | Domestic Cloud | Surfaces (Plan) | `k3.1-pro` | 262,144 | `x-api-key` | `KIMI_CODE_KEY` |
+| `nagaai` | Aggregator | Surfaces (API) | `anthropic/claude-sonnet-5.5` | Vendor Max | `Bearer` | `NAGAAI_API_KEY` |
+| `ollama` | Local Inference | None (Local) | `qwen4-uncensored:35b-a3b-mlx` | 1,048,576 | Dummy / Token | Local Port 11435 Relay |
 | `openrouter` | Global Gateway | Single Env | `nemotron-3.5-super-vl:free`| 1,000,000 | `Bearer` | `OPENROUTER_API_KEY` |
-| `ppio` | Domestic Cloud | Surfaces (API) | `minimax/minimax-m3` | 1,000,000 | `Bearer` | `PPIO_API_KEY` |
-| `qianfan` | Domestic Cloud | Surfaces (Plan/API)| `deepseek-v4-pro` | 262,144 | `Bearer` | `QIANFAN_TOKEN_PLAN_KEY` |
-| `qianfan-team` | Domestic Cloud | Surfaces (Plan) | `deepseek-v4-flash` | 262,144 | `Bearer` | `QIANFAN_TEAM_TOKEN_PLAN_KEY`|
+| `ppio` | Domestic Cloud | Surfaces (API) | `minimax/minimax-m4` | 1,000,000 | `Bearer` | `PPIO_API_KEY` |
+| `qianfan` | Domestic Cloud | Surfaces (Plan/API)| `glm-5.3` | 262,144 | `Bearer` | `QIANFAN_TOKEN_PLAN_KEY` |
+| `qianfan-team` | Domestic Cloud | Surfaces (Plan) | `deepseek-v4.1-flash-1017` | 262,144 | `Bearer` | `QIANFAN_TEAM_TOKEN_PLAN_KEY`|
 | `qianfan-coding` | Domestic Cloud | Surfaces (Plan) | `qianfan-code-latest` | 262,144 | `Bearer` | `QIANFAN_CODING_PLAN_KEY` |
-| `qiniu` | Domestic Cloud | Surfaces (Sub/API) | `deepseek-v3.2-251201` | Vendor Max | `Bearer` | `QINIU_SUBSCRIPTION_KEY` |
-| `requesty` | Aggregator | Surfaces (API) | `claude-sonnet-5` | Vendor Max | `Bearer` | `REQUESTY_API_KEY` |
+| `qiniu` | Domestic Cloud | Surfaces (Sub/API) | `deepseek/deepseek-v4.1-flash` | Vendor Max | `Bearer` | `QINIU_SUBSCRIPTION_KEY` |
+| `requesty` | Aggregator | Surfaces (API) | `anthropic/claude-sonnet-5-5` | Vendor Max | `Bearer` | `REQUESTY_API_KEY` |
 | `siliconflow` | Domestic Cloud | Surfaces (API) | `Kimi-K2.7-Code` | 1,000,000 | `Bearer` | `SILICONFLOW_API_KEY` |
-| `stepfun` | Domestic Cloud | Surfaces (Plan/API)| `step-5-preview` | 1,000,000 | `Bearer` | `STEPFUN_PLAN_KEY` |
+| `stepfun` | Domestic Cloud | Surfaces (Plan/API)| `step-5` | 1,000,000 | `Bearer` | `STEPFUN_PLAN_KEY` |
 | `tencent` | Domestic Cloud | Surfaces (Plan/API)| `tc-code-latest` | 262,144 | `Bearer` | `TENCENT_TOKEN_PLAN_KEY` |
 | `tencent-coding` | Domestic Cloud | Surfaces (Plan) | `tc-code-latest` | 262,144 | `Bearer` | `TENCENT_CODING_PLAN_KEY` |
-| `vercel` | Global Gateway | Surfaces (API) | `claude-sonnet-5` | Vendor Max | `Bearer` | `AI_GATEWAY_API_KEY` |
+| `vercel` | Global Gateway | Surfaces (API) | `anthropic/claude-sonnet-5.5` | Vendor Max | `Bearer` | `AI_GATEWAY_API_KEY` |
 | `vertex` | Native Cloud | Native Google | `sonnet` | Model-specific | Google ADC | `ANTHROPIC_VERTEX_PROJECT_ID`|
 | `xiaomi` | Domestic Cloud | Surfaces (Plan/API)| `mimo-v2.6-pro[1m]` | 1,048,576 | `Bearer` | `XIAOMI_TOKEN_PLAN_KEY` |
-| `z-ai` | Domestic Cloud | Surfaces (Plan/API)| `glm-5.3` | 1,000,000 | `Bearer` | `Z_AI_CODING_PLAN_KEY` |
+| `z-ai` | Domestic Cloud | Surfaces (Plan/API)| `glm-5.4[1m]` | 1,000,000 | `Bearer` | `Z_AI_CODING_PLAN_KEY` |
 
 ---
 
@@ -157,9 +161,8 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 - **Plan Credentials**: Env: `MINIMAX_TOKEN_PLAN_KEY`. Keychain: `codex-minimax-token-plan`.
 - **API Credentials**: Env: `MINIMAX_API_KEY`. Keychain: `minimax-api-key`.
 - **Model Tiers**:
-  - Plan Surface: `MiniMax-M3` across Opus/Sonnet/Haiku/Subagent.
-  - API Surface: `MiniMax-M3.1-Flash` / `MiniMax-M3`.
-- **Context Window**: 1,000,000 tokens. Auto-Compaction = 1,000,000 tokens. Effort = `max`.
+  - Logical Model: `MiniMax-M4[1m]` across Opus/Sonnet/Haiku/Subagent; upstream Plan & API surfaces map to `MiniMax-M4` (alternate: `MiniMax-M3.1-Flash`).
+- **Context Window**: 1,000,000 tokens. Auto-Compaction = 524,288 tokens. Effort = `max`.
 - **Managed Assets**: `minimax-coding-plan-mcp==0.0.5` via `uvx`, plus session-scoped `minimax-cli` skill (`mmx-cli@1.0.19`).
 
 #### 3. DashScope - Alibaba Model Studio (`dashscope`)
@@ -169,7 +172,7 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 - **Plan Credentials**: Env: `DASHSCOPE_TOKEN_PLAN_KEY`. Keychain: `dashscope-token-plan`.
 - **API Credentials**: Env: `DASHSCOPE_API_KEY`. Keychain: `dashscope-api-key`.
 - **Model Tiers**:
-  - Plan Surface: `qwen3.8-max` (Opus/Sonnet), `qwen3.6-flash` (Haiku), `qwen3.7-max` (Subagent).
+  - Plan Surface: `qwen4-max` (default/Opus), `qwen3.8-flash` (Sonnet), `qwen3.6-flash` (Haiku), `qwen3.7-max` (Subagent); also includes `glm-5.4` and `auto`.
   - API Surface: `qwen3.7-max` (Opus/Sonnet/Subagent), `qwen3.6-flash` (Haiku).
 - **Context Window**: 983,616 tokens. Auto-Compaction = 983,616 tokens. Effort = `xhigh`.
 - **Managed Assets**:
@@ -180,14 +183,14 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 - **Base Endpoint**: `https://coding.dashscope.aliyuncs.com/apps/anthropic`
 - **Auth Mode**: `surfaces` (Dedicated Coding Plan Surface). Header: `Bearer`.
 - **Credentials**: Env: `DASHSCOPE_CODING_PLAN_KEY`. Keychain: `dashscope-coding-plan`.
-- **Model**: `qwen3.7-plus`. Context: 983,616 tokens. Effort = `xhigh`.
+- **Model**: `qwen3.7-plus` (plus `qwen3.6-plus`, `qwen3.5-plus`, `kimi-k2.5`, `glm-5`, `MiniMax-M2.5`). Effort = `high`.
 
 #### 5. Moonshot / Kimi Code (`moonshot`)
 - **Base Endpoint**: `https://api.kimi.com/coding/`
 - **Auth Mode**: `surfaces`. Header: `x-api-key`.
 - **Credentials**: Env: `KIMI_CODE_KEY` (fallback: `MOONSHOT_API_KEY`). Keychain: `moonshot-coding-1`.
-- **Model Tiers**: Primary: `k3-256k`. Aliases: `k3[1m]`, `kimi-k3`, `kimi-k3.1-pro`.
-- **Context Window**: 262,144 tokens (`k3-256k`) or 1,000,000 tokens (`k3[1m]`). Effort = `high`.
+- **Model Tiers**: Primary: `k3.1-pro`. Aliases: `k3.1-pro[1m]`, `k3.1-pro-highspeed`, `kimi-for-coding`, `kimi-for-coding-highspeed`.
+- **Context Window**: 262,144 tokens default (`k3.1-pro`) or 1,048,576 tokens (`k3.1-pro[1m]` on Pro+/Allegretto+). Effort = `high`.
 
 #### 6. SiliconFlow (`siliconflow`)
 - **Base Endpoint**: `https://api.siliconflow.cn`
@@ -207,7 +210,7 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 #### 8. Ollama Local Inference (`ollama`)
 - **Base Endpoint**: `http://127.0.0.1:11435` (Internal Heartbeat Relay). Upstream Ollama: `127.0.0.1:11434`.
 - **Auth Mode**: `none` (Loopback authentication token: `ollama`).
-- **Default Model**: `qwen3.8:27b-dflash` (262,144 context, effort `xhigh`).
+- **Default Model**: `qwen4-uncensored:35b-a3b-mlx` (1,048,576 context, effort `xhigh`).
 - **Heartbeat Proxy Features**:
   - Emits SSE comment keepalives (`: keepalive`) every 60 seconds during multi-minute tool execution.
   - Converts DeepSeek-V4 vision blocks into textual fallback descriptions, avoiding missing-`mmproj` HTTP 500 fatal errors.
@@ -217,36 +220,36 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 - **Base Endpoint**: `https://api.anthropic.com`
 - **Auth Mode**: `env`. Header: `x-api-key`.
 - **Credentials**: Env: `ANTHROPIC_API_KEY`. Keychain: `anthropic-api-key`.
-- **Model Tiers**: Opus: `claude-opus-5-5`. Sonnet: `claude-sonnet-5`. Haiku: `claude-haiku-4-5`.
+- **Model Tiers**: Opus: `claude-opus-5-5`. Sonnet: `claude-sonnet-5-5`. Haiku: `claude-haiku-5-5` (alias: `claude-fable-5-2`).
 - **Isolation Note**: Official subscription OAuth (`crouter claude`) is strictly separated from Console API billing (`crouter anthropic`).
 
 #### 10-12. Baidu Qianfan (`qianfan`, `qianfan-team`, `qianfan-coding`)
 - **Personal Token Plan (`qianfan`)**: `https://qianfan.baidubce.com/anthropic/tokenplan/personal`. Env: `QIANFAN_TOKEN_PLAN_KEY`.
 - **Team Token Plan (`qianfan-team`)**: `https://qianfan.baidubce.com/anthropic/tokenplan/team`. Env: `QIANFAN_TEAM_TOKEN_PLAN_KEY`.
 - **Legacy Coding Plan (`qianfan-coding`)**: `https://qianfan.baidubce.com/anthropic/coding`. Env: `QIANFAN_CODING_PLAN_KEY`.
-- **Header**: `Bearer`. Models: `deepseek-v4-pro`, `deepseek-v4-flash`, `qianfan-code-latest`.
+- **Header**: `Bearer`. Models: `glm-5.3` (personal), `deepseek-v4.1-flash-1017` (team), `ernie-5.5-flash-preview`, `ernie-light-dt-1.0`, `qianfan-code-latest` (legacy coding).
 
 #### 13-14. Tencent Cloud (`tencent`, `tencent-coding`)
-- **Token Plan & TokenHub (`tencent`)**: Plan: `https://api.lkeap.cloud.tencent.com/plan/anthropic`. API: `https://tokenhub.tencentmaas.com`. Env: `TENCENT_TOKEN_PLAN_KEY`, `TENCENT_API_KEY`.
+- **Token Plan & TokenHub (`tencent`)**: Plan: `https://tokenhub.tencentmaas.com/plan/anthropic`. API: `https://tokenhub.tencentmaas.com`. Env: `TENCENT_TOKEN_PLAN_KEY`, `TENCENT_API_KEY`.
 - **Coding Plan (`tencent-coding`)**: `https://api.lkeap.cloud.tencent.com/coding/anthropic`. Env: `TENCENT_CODING_PLAN_KEY`.
 - **Header**: `Bearer`. Primary Model: `tc-code-latest`. Optional Tencent WebSearch SSE MCP.
 
 #### 15. Z.AI GLM (`z-ai`)
 - **Base Endpoint**: `https://api.z.ai/api/anthropic`
 - **Auth Mode**: `surfaces`. Env: `Z_AI_CODING_PLAN_KEY`, `Z_AI_API_KEY`. Header: `Bearer`.
-- **Model**: `glm-5.3` (1M context), `glm-5.3-flash`. Effort = `high`.
+- **Model**: `glm-5.4[1m]` (1M context), Haiku/Subagent `glm-5.3-flash[1m]`. Effort = `max`.
 - **Managed Assets**: `@z_ai/mcp-server@0.1.4` vision, remote web search, web reader, and zread MCPs.
 
 #### 16. StepFun (`stepfun`)
 - **Base Endpoint**: Plan: `https://api.stepfun.com/step_plan`. API: `https://api.stepfun.com`.
 - **Auth Mode**: `surfaces`. Env: `STEPFUN_PLAN_KEY`, `STEPFUN_API_KEY`. Header: `Bearer`.
-- **Model**: `step-5-preview` (1M context). Haiku/Subagent: `step-3.7-flash` (262K context).
+- **Model**: `step-5` (1M context, GA; Step Plan also includes `step-router-v1`). Haiku/Subagent: `step-3.7-flash`.
 - **Managed Assets**: StepSearch MCP (`web_search` and `web_fetch`) and session skill.
 
 #### 17. Huawei Cloud ModelArts MaaS (`huawei`)
 - **Base Endpoint**: Plan: `https://api.modelarts-maas.com/plan/anthropic`. API: `https://api.modelarts-maas.com/anthropic`.
 - **Auth Mode**: `surfaces`. Env: `HUAWEI_TOKEN_PLAN_KEY`, `HUAWEI_API_KEY`. Header: `Bearer`.
-- **Model**: `glm-5.3` (1M context), `deepseek-v4.1-flash`. Effort = `high`.
+- **Model**: `glm-5.3` (262,144 context), Haiku `deepseek-v4.1-flash-1017`. Effort = `high`.
 
 #### 18. Xiaomi MiMo (`xiaomi`)
 - **Base Endpoint**: Plan: `https://token-plan-cn.xiaomimimo.com/anthropic`. API: `https://api.xiaomimimo.com/anthropic`.
@@ -256,12 +259,12 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 #### 19. Qiniu AI (`qiniu`)
 - **Base Endpoint**: `https://api.qnaigc.com`
 - **Auth Mode**: `surfaces`. Env: `QINIU_SUBSCRIPTION_KEY`, `QINIU_API_KEY`. Header: `Bearer`.
-- **Model**: `deepseek/deepseek-v3.2-251201`. Dynamic model catalog cache supported.
+- **Model**: `deepseek/deepseek-v4.1-flash`. Effort = `high`.
 
 #### 20. PPIO (`ppio`)
 - **Base Endpoint**: `https://api.ppio.com/anthropic`
 - **Auth Mode**: `surfaces`. Env: `PPIO_API_KEY`. Header: `Bearer`.
-- **Model**: `minimax/minimax-m3`. Managed Asset: PPIO OAuth 2.1 cloud management MCP.
+- **Model**: `minimax/minimax-m4` (Haiku/Subagent: `deepseek/deepseek-v4.1-flash`). Managed Asset: PPIO OAuth 2.1 cloud management MCP.
 
 #### 21. InfiniAI GenStudio (`infini`)
 - **Base Endpoint**: `https://cloud.infini-ai.com/maas`
@@ -271,12 +274,12 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 #### 22. LongCat (`longcat`)
 - **Base Endpoint**: `https://api.longcat.chat/anthropic`
 - **Auth Mode**: `surfaces`. Env: `LONGCAT_API_KEY`. Header: `Bearer`.
-- **Model**: `LongCat-2.5-Preview` (1M context).
+- **Model**: `LongCat-2.5` (1M context, 262,144 max output).
 
 #### 23. Meta Model API (`meta`)
 - **Base Endpoint**: `https://api.meta.ai`
 - **Auth Mode**: `surfaces`. Env: `MODEL_API_KEY`. Header: `Bearer`.
-- **Model**: `muse-spark-1.3` (1,048,576 context).
+- **Model**: `muse-spark-1.3` (Opus: `muse-wonder-1.0`, Haiku/Subagent: `muse-ember-1.1`; 1,048,576 context).
 
 #### 24. Fireworks AI (`fireworks`)
 - **Base Endpoint**: `https://api.fireworks.ai/inference`
@@ -286,32 +289,32 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 #### 25. Requesty AI (`requesty`)
 - **Base Endpoint**: `https://router.requesty.ai`
 - **Auth Mode**: `surfaces`. Env: `REQUESTY_API_KEY`. Header: `Bearer`.
-- **Model**: `anthropic/claude-sonnet-5`.
+- **Model**: `anthropic/claude-sonnet-5-5` (includes `anthropic/claude-fable-5.2`).
 
 #### 26. Vercel AI Gateway (`vercel`)
 - **Base Endpoint**: `https://ai-gateway.vercel.sh`
 - **Auth Mode**: `surfaces`. Env: `AI_GATEWAY_API_KEY`. Header: `Bearer`.
-- **Model**: `anthropic/claude-sonnet-5`.
+- **Model**: `anthropic/claude-sonnet-5.5` (includes `anthropic/claude-fable-5.2`).
 
 #### 27. 302.AI (`302ai`)
 - **Base Endpoint**: `https://api.302.ai`
 - **Auth Mode**: `surfaces`. Env: `AI302_API_KEY`. Header: `x-api-key`.
-- **Model**: `claude-sonnet-5` (1M context).
+- **Model**: `claude-sonnet-5-5` (1M context; includes `claude-fable-5-2`).
 
 #### 28. AIHubMix (`aihubmix`)
 - **Base Endpoint**: `https://aihubmix.com`
 - **Auth Mode**: `surfaces`. Env: `AIHUBMIX_API_KEY`. Header: `Bearer`.
-- **Model**: `coding-glm-5.1-free`.
+- **Model**: `coding-glm-5.3-free`.
 
 #### 29. NagaAI (`nagaai`)
 - **Base Endpoint**: `https://api.naga.ac`
 - **Auth Mode**: `surfaces`. Env: `NAGAAI_API_KEY`. Header: `Bearer`.
-- **Model**: `claude-sonnet-5`.
+- **Model**: `anthropic/claude-sonnet-5.5` (includes `anthropic/claude-fable-5.2`).
 
 #### 30-31. Antigravity Local Proxy (`antigravity`, `antigravity-claude`)
 - **Proxy Requirement**: Local instance of `antigravity-claude-proxy`.
-- **Antigravity (Gemini)**: Base URL from proxy port; default `gemini-3.8-flash` (1,048,576 context).
-- **Antigravity Claude**: Base URL from proxy port; default `claude-opus-4-6-thinking` (200,000 context).
+- **Antigravity (Gemini)**: Base URL from proxy port; default `gemini-4-hydrogen` (1,048,576 context).
+- **Antigravity Claude**: Base URL from proxy port; default `claude-opus-5-5` (1,000,000 context).
 
 #### 32. Codex Local Proxy (`codex`)
 - **Proxy Requirement**: Local instance of `icebear0828/codex-proxy` on `http://localhost:19000`.
@@ -365,7 +368,7 @@ crouter <provider>
 crouter <provider> <model> [claude-args...]
 crouter deepseek
 crouter minimax -p 'hello'
-crouter dashscope qwen3.8-max
+crouter dashscope qwen4-max
 crouter openrouter --model nvidia/nemotron-3.5-super-vl:free
 
 # Unified Gateway Mode (Dynamic live routing)
@@ -490,7 +493,7 @@ export ANTHROPIC_API_KEY="crouter"
 claude
 # Inside Claude Code:
 /model deepseek/deepseek-flash
-/model dashscope/qwen3.8-max
+/model dashscope/qwen4-max
 ```
 
 ### 6.2 Cursor & Cursor Agent
@@ -524,14 +527,14 @@ Cursor can route model calls through `crouter` via custom OpenAI/Anthropic endpo
 2. Select Anthropic Compatible Gateway.
 3. Set Base URL: `http://127.0.0.1:18799`
 4. Set API Key: `crouter`
-5. Model Name: `deepseek/deepseek-flash` or `dashscope/qwen3.8-max`.
+5. Model Name: `deepseek/deepseek-flash` or `dashscope/qwen4-max`.
 
 ### 6.5 Cline (VS Code Extension)
 1. Open Cline extension settings in VS Code.
 2. Set API Provider to `Anthropic Compatible` or `Claude`.
 3. Set Custom Base URL: `http://127.0.0.1:18799`
 4. Set Anthropic API Key: `crouter`
-5. Specify namespaced Model ID: `minimax/MiniMax-M3.1-Flash` or `openrouter/anthropic/claude-sonnet-5`.
+5. Specify namespaced Model ID: `minimax/MiniMax-M4[1m]` or `openrouter/nvidia/nemotron-3.5-super-vl:free`.
 
 ---
 
