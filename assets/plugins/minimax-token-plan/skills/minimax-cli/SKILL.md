@@ -13,9 +13,9 @@ The current crouter session already supplies `MINIMAX_API_KEY` and
 Run the CLI without a global install:
 
 ```bash
-npx -y mmx-cli@1.0.19 <command> --quiet --non-interactive
+npx -y mmx-cli@1.0.31 <command> --quiet --non-interactive
 ```
 
 Before an unfamiliar operation, inspect the exact current command shape with
-`npx -y mmx-cli@1.0.19 <command> --help`. Prefer explicit output paths inside
+`npx -y mmx-cli@1.0.31 <command> --help`. Prefer explicit output paths inside
 the user's current project. Ask before overwriting an existing artifact.

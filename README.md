@@ -331,7 +331,7 @@ limit; the selected vendor model or native backend remains authoritative.
 | Provider | Billing surfaces | Default model | Context | Managed assets |
 | --- | --- | --- | ---: | --- |
 | `302ai` | API | `claude-sonnet-5-5` | 1,000,000 | — |
-| `aihubmix` | API | `coding-glm-5.3-free` | — | API MCP |
+| `aihubmix` | API | `coding-glm-5.4-free` | — | API MCP |
 | `anthropic` | Console API key | `claude-sonnet-5-5` | — | — |
 | `antigravity` | local proxy | `gemini-4-hydrogen` | 1,048,576 | — |
 | `antigravity-claude` | local proxy | `claude-opus-5-5` (Medium) | 1,000,000 | — |
@@ -519,8 +519,8 @@ skills are namespaced, so provider skills do not collide. Set
 Current profiles:
 
 - MiniMax plan: `minimax-coding-plan-mcp==0.0.5` through `uvx`, plus the
-  session-only `minimax-cli` skill using `mmx-cli@1.0.19`.
-- Z.AI: `@z_ai/mcp-server@0.1.4` vision plus the official remote web search,
+  session-only `minimax-cli` skill using `mmx-cli@1.0.31`.
+- Z.AI: `@z_ai/mcp-server@0.1.6` vision plus the official remote web search,
   web reader, and zread MCP endpoints.
 - DashScope Token Plan: a namespaced media skill for the official image,
   video, and speech endpoints. The plan credential is supplied only as a

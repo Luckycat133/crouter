@@ -9,7 +9,7 @@
 | Provider | 状态 | 本次依据与决策 |
 | --- | --- | --- |
 | `302ai` | updated | [来源](https://302.ai/product/detail/claude-fable-5-2)；Upgrade claude-fable-5-1 to verified hyphenated claude-fable-5-2; retain claude-sonnet-5-5 / claude-opus-5-5 / claude-haiku-5-5. |
-| `aihubmix` | updated | [来源](https://docs.aihubmix.com/en/blogs/free-ai-models)；Upgrade free coding default to documented coding-glm-5.3-free and add coding-glm-5.2-free; keep remote /v1/models catalog discovery. |
+| `aihubmix` | updated | [来源](https://docs.aihubmix.com/en/blogs/free-ai-models)；Upgrade free coding default to live-verified coding-glm-5.4-free and refresh free seeds against live /v1/models (retiring unlisted gpt-5.5-free, gpt-4.1-free, step-3.5-flash-free, xiaomi-mimo-v2-pro-free). |
 | `anthropic` | updated | [来源](https://platform.claude.com/docs/en/models/overview)；Replace claude-fable-5-1 with claude-fable-5-2 in MODEL_ALIASES; keep claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5 and native context authority. |
 | `antigravity` | retained (local/native) | [来源](https://github.com/Luckycat133/crouter/blob/fdcaf9120b9b4d0bb6c811d0ce75f935435e754d/providers/antigravity.sh)；保留 Gemini 3.8 本地映射与生命周期；目录从正在运行的反代读取，浏览不会启动反代。 |
 | `antigravity-claude` | retained (local/native) | [来源](https://github.com/Luckycat133/crouter/blob/fdcaf9120b9b4d0bb6c811d0ce75f935435e754d/providers/antigravity-claude.sh)；保留本地 Claude 4.6/GPT-OSS 映射；不能把官方 Claude 5.5 ID 硬塞进旧反代。 |

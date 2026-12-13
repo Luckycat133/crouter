@@ -50,7 +50,7 @@ const zai = load('zai').mcpServers;
 assert.deepStrictEqual(zai['crouter-zai-vision'], {
   type: 'stdio',
   command: 'npx',
-  args: ['-y', '@z_ai/mcp-server@0.1.4'],
+  args: ['-y', '@z_ai/mcp-server@0.1.6'],
   env: {Z_AI_API_KEY: 'plan-secret', Z_AI_MODE: 'ZAI'},
 });
 assert.strictEqual(zai['crouter-zai-web-search'].url, 'https://api.z.ai/api/mcp/web_search_prime/mcp');

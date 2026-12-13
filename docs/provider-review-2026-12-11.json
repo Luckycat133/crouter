@@ -15,8 +15,8 @@
         "https://docs.aihubmix.com/en/blogs/free-ai-models",
         "https://docs.aihubmix.com/en/api/Claude-Code"
       ],
-      "decision": "Upgrade free coding default to documented coding-glm-5.3-free and add coding-glm-5.2-free; keep remote /v1/models catalog discovery.",
-      "verification": "primary-docs; no authenticated inference"
+      "decision": "Upgrade free coding default to live-verified coding-glm-5.4-free and refresh free seeds against live /v1/models (retiring unlisted gpt-5.5-free, gpt-4.1-free, step-3.5-flash-free, xiaomi-mimo-v2-pro-free).",
+      "verification": "live-public-catalog (2026-12-13) + primary-docs; no authenticated inference"
     },
     "anthropic": {
       "sources": [

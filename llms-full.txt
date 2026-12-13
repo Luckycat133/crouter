@@ -99,7 +99,7 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 | Provider Identifier | Service Category | Surface Type | Primary Default Model | Default Context | Auth Header | Primary Env Var |
 |---|---|---|---|---:|---|---|
 | `302ai` | Aggregator | Surfaces (API) | `claude-sonnet-5-5` | 1,000,000 | `x-api-key` | `AI302_API_KEY` |
-| `aihubmix` | Aggregator | Surfaces (API) | `coding-glm-5.3-free` | Vendor Max | `Bearer` | `AIHUBMIX_API_KEY` |
+| `aihubmix` | Aggregator | Surfaces (API) | `coding-glm-5.4-free` | Vendor Max | `Bearer` | `AIHUBMIX_API_KEY` |
 | `anthropic` | Official API | Single Env | `claude-sonnet-5-5` | Model-specific | `x-api-key` | `ANTHROPIC_API_KEY` |
 | `antigravity` | Local Proxy | Static | `gemini-4-hydrogen` | 1,048,576 | `Bearer` | Local Proxy |
 | `antigravity-claude` | Local Proxy | Static | `claude-opus-5-5` | 1,000,000 | `Bearer` | Local Proxy |
@@ -163,7 +163,7 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 - **Model Tiers**:
   - Logical Model: `MiniMax-M4[1m]` across Opus/Sonnet/Haiku/Subagent; upstream Plan & API surfaces map to `MiniMax-M4` (alternate: `MiniMax-M3.1-Flash`).
 - **Context Window**: 1,000,000 tokens. Auto-Compaction = 524,288 tokens. Effort = `max`.
-- **Managed Assets**: `minimax-coding-plan-mcp==0.0.5` via `uvx`, plus session-scoped `minimax-cli` skill (`mmx-cli@1.0.19`).
+- **Managed Assets**: `minimax-coding-plan-mcp==0.0.5` via `uvx`, plus session-scoped `minimax-cli` skill (`mmx-cli@1.0.31`).
 
 #### 3. DashScope - Alibaba Model Studio (`dashscope`)
 - **Base Endpoint (Plan)**: `https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic`
@@ -238,7 +238,7 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 - **Base Endpoint**: `https://api.z.ai/api/anthropic`
 - **Auth Mode**: `surfaces`. Env: `Z_AI_CODING_PLAN_KEY`, `Z_AI_API_KEY`. Header: `Bearer`.
 - **Model**: `glm-5.4[1m]` (1M context), Haiku/Subagent `glm-5.3-flash[1m]`. Effort = `max`.
-- **Managed Assets**: `@z_ai/mcp-server@0.1.4` vision, remote web search, web reader, and zread MCPs.
+- **Managed Assets**: `@z_ai/mcp-server@0.1.6` vision, remote web search, web reader, and zread MCPs.
 
 #### 16. StepFun (`stepfun`)
 - **Base Endpoint**: Plan: `https://api.stepfun.com/step_plan`. API: `https://api.stepfun.com`.
@@ -304,7 +304,7 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 #### 28. AIHubMix (`aihubmix`)
 - **Base Endpoint**: `https://aihubmix.com`
 - **Auth Mode**: `surfaces`. Env: `AIHUBMIX_API_KEY`. Header: `Bearer`.
-- **Model**: `coding-glm-5.3-free`.
+- **Model**: `coding-glm-5.4-free`.
 
 #### 29. NagaAI (`nagaai`)
 - **Base Endpoint**: `https://api.naga.ac`
