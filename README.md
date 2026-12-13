@@ -15,8 +15,8 @@ the final upstream HTTP status, error body and `Retry-After` header. A daily
 quota error remains 429 rather than becoming a misleading local 502.
 
 The original catalog was checked against vendor documentation on 2026-08-08,
-updated on 2026-09-26, refreshed on 2026-11-07, and refreshed across all 41
-provider contracts on 2026-12-11. See [docs/provider-audit.md](docs/provider-audit.md),
+updated on 2026-09-26, refreshed on 2026-11-07, and refreshed across all 43
+provider contracts on 2026-12-11 (updated 2026-12-13 with Volcengine Ark & vendor CLI toolkits). See [docs/provider-audit.md](docs/provider-audit.md),
 [docs/provider-refresh-2026-12-11.md](docs/provider-refresh-2026-12-11.md), and
 the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
@@ -342,8 +342,8 @@ limit; the selected vendor model or native backend remains authoritative.
 | `songe` | local Songe learning proxy | `hauhau/qwen3.6-35b-a3b` | 262,144 for this Qwen binding | native backend defaults; Songe Quick Dream |
 | `llama-cpp` | local llama.cpp GGUF | `inkling-2-mini-unbound-v3` | 524,288 by default, configurable to 1,048,576 | native cache / drafting defaults |
 | `codex` | local ChatGPT subscription proxy | `gpt-5.6-sol` | 1,050,000 | — |
-| `dashscope` | Token Plan + API | `qwen4-max` | 983,616 | Plan media skill + API WebSearch MCP |
-| `dashscope-coding` | Coding Plan | `qwen3.7-plus` | — | Plan WebSearch MCP |
+| `dashscope` | Token Plan + API | `qwen4-max` | 983,616 | Plan media + `bailian-cli` skills + API WebSearch MCP |
+| `dashscope-coding` | Coding Plan | `qwen3.7-plus` | — | `bailian-cli` skill + Plan WebSearch MCP |
 | `deepseek` | API | `deepseek-flash[1m]` | 1,000,000 | native web search |
 | `fireworks` | API | `accounts/fireworks/models/glm-5p3-flash` | — | — |
 | `foundry` | native Azure credentials, Bearer token, or Foundry API key | `sonnet` alias | — | — |
@@ -358,17 +358,19 @@ limit; the selected vendor model or native backend remains authoritative.
 | `ollama` | local Ollama/MLX | `qwen4-uncensored:35b-a3b-mlx` | 1,048,576 (262,144 for DFlash2; legacy profiles retain their caps) | 60s SSE heartbeat |
 | `openrouter` | API | `nvidia/nemotron-3.5-super-vl:free` | 1,000,000 | — |
 | `ppio` | API | `minimax/minimax-m4` | 1,000,000 | cloud OAuth MCP |
-| `qianfan` | personal Token Plan + API | `glm-5.3` | 262,144 | — |
-| `qianfan-team` | team Token Plan | `deepseek-v4.1-flash-1017` | 262,144 | — |
-| `qianfan-coding` | legacy Coding Plan | `qianfan-code-latest` | 262,144 | — |
+| `qianfan` | personal Token Plan + API | `glm-5.3` | 262,144 | `qianfan-cli` skill |
+| `qianfan-team` | team Token Plan | `deepseek-v4.1-flash-1017` | 262,144 | `qianfan-cli` skill |
+| `qianfan-coding` | legacy Coding Plan | `qianfan-code-latest` | 262,144 | `qianfan-cli` skill |
 | `qiniu` | enterprise subscription + API | `deepseek/deepseek-v4.1-flash` | — | optional managed MCPs |
 | `requesty` | API | `anthropic/claude-sonnet-5-5` | — | — |
 | `siliconflow` | API | `Pro/moonshotai/Kimi-K2.7-Code` | — | — |
 | `stepfun` | Step Plan + API | `step-5` | 1,000,000 | StepSearch MCP + skill |
-| `tencent` | personal Token Plan + TokenHub API | `tc-code-latest` | 262,144 | optional WebSearch MCP |
-| `tencent-coding` | Coding Plan | `tc-code-latest` | 262,144 | — |
+| `tencent` | personal Token Plan + TokenHub API | `tc-code-latest` | 262,144 | `thcli` skill + optional WebSearch MCP |
+| `tencent-coding` | Coding Plan | `tc-code-latest` | 262,144 | `thcli` skill + optional WebSearch MCP |
 | `vercel` | AI Gateway API key | `anthropic/claude-sonnet-5.5` | — | — |
 | `vertex` | native Google ADC | `sonnet` alias | — | — |
+| `volcengine` | Agent Plan + API | `ark-code-latest` | 1,000,000 | Ark CLI skill (`@volcengine/ark-cli`) |
+| `volcengine-coding` | Coding Plan | `ark-code-latest` | 1,000,000 | Ark CLI skill (`@volcengine/ark-cli`) |
 | `xiaomi` | Token Plan + API | `mimo-v2.6-pro[1m]` | 1,048,576 | — |
 | `z-ai` | Coding Plan + API | `glm-5.4[1m]` | 1,000,000 | vision/search/reader/zread MCPs |
 
@@ -535,6 +537,17 @@ Current profiles:
   surface credential.
 - PPIO: official cloud-management MCP. It uses its own OAuth 2.1 flow rather
   than copying the LLM API key into the MCP profile.
+- Volcengine Ark (`volcengine`, `volcengine-coding`): session-only `ark-cli`
+  skill using `@volcengine/ark-cli@1.0.88`, receiving surface-scoped
+  `ARK_API_KEY` and `ARK_BASE_URL` (`/api/plan/v3`, `/api/coding/v3`, or
+  `/api/v3`).
+- DashScope (`dashscope`, `dashscope-coding`): session-only `bailian-cli` skill
+  using `bailian-cli@2.22.0` with `DASHSCOPE_API_KEY` from the active surface
+  (in addition to the Token Plan media skill and WebSearch MCP).
+- Baidu Qianfan (`qianfan`, `qianfan-team`, `qianfan-coding`): session-only
+  `qianfan-cli` skill using `@baiducloud/qianfan-cli@1.0.1` (OAuth-managed).
+- Tencent TokenHub (`tencent`, `tencent-coding`): session-only `tokenhub-cli`
+  skill using `tencent-tokenhub-cli@1.0.3` (OAuth-managed).
 
 DeepSeek's documented web search is a server-side model tool rather than a
 downloadable MCP. Kimi documents how users can add generic MCPs and skills to
@@ -1239,7 +1252,7 @@ When a provider returns HTTP 429 or 402, `crouter` immediately fails over to the
 
 ## Community verification and co-creation
 
-`crouter` tracks 41 providers, and offline refreshes verify vendor documentation
+`crouter` tracks 43 providers, and offline refreshes verify vendor documentation
 and public `/v1/models` catalogs without using paid keys or live inference. If
 you have an active paid subscription or Token Plan, your live-session feedback
 is welcome to keep upstream IDs, headers, context caps, and plan MCPs accurate:
@@ -1253,7 +1266,7 @@ is welcome to keep upstream IDs, headers, context caps, and plan MCPs accurate:
   (`k3.1-pro[1m]` on Pro+/Allegretto+), `qianfan` / `qianfan-team` (`glm-5.3`,
   `ernie-5.5-flash-preview`), `huawei`, `xiaomi` (`mimo-v2.6-pro-ultraspeed`),
   `longcat` (`MAX_OUTPUT_TOKENS=262144`), `ppio`, `fireworks`, `302ai`,
-  `requesty`, `vercel`, `nagaai`, and `meta`.
+  `requesty`, `vercel`, `nagaai`, `meta`, and `volcengine` / `volcengine-coding` (`ark-code-latest`, Agent Plan `/api/plan` vs Coding Plan `/api/coding`, and `@volcengine/ark-cli` skill).
 - **Minimal safe check** (redact all keys, tokens, and account IDs before
   posting):
   1. Run `crouter doctor <provider>` and `crouter models <provider>` to verify

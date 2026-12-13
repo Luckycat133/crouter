@@ -293,6 +293,22 @@
       "decision": "保留原生 SDK 别名、项目/区域与 ADC；不把公开 Anthropic ID 当作所有项目可用部署。",
       "verification": "repository-contract retained; local inventory / native account not inspected"
     },
+    "volcengine": {
+      "sources": [
+        "https://ark.volcengine.com/region:cn-beijing/docs/agent-plan-personal-claude-code",
+        "https://ark.volcengine.com/region:cn-beijing/docs/agent-plan-personal-plan-overview",
+        "https://ark.volcengine.com/region:cn-beijing/docs/ai-tools-claude-code"
+      ],
+      "decision": "Add Volcengine Ark Agent Plan (/api/plan, ARK_AGENT_PLAN_KEY) and pay-as-you-go API (/api/compatible, ARK_API_KEY) with session-scoped @volcengine/ark-cli@1.0.88 plugin.",
+      "verification": "primary-docs (2026-12-13); no authenticated inference"
+    },
+    "volcengine-coding": {
+      "sources": [
+        "https://ark.volcengine.com/region:cn-beijing/docs/coding-plan-personal-ai-claude-code"
+      ],
+      "decision": "Add Volcengine Ark Coding Plan (/api/coding, ARK_CODING_PLAN_KEY) with session-scoped @volcengine/ark-cli@1.0.88 plugin.",
+      "verification": "primary-docs (2026-12-13); no authenticated inference"
+    },
     "xiaomi": {
       "sources": [
         "https://mimo.mi.com/docs/zh-CN/quick-start/summary/model",

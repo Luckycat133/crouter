@@ -221,4 +221,71 @@ cleanup_provider_assets
   printf 'FAIL  DashScope Token Plan media skill missing\n' >&2; exit 1;
 }
 
+# Volcengine Agent Plan and Coding Plan inject surface-scoped ARK_API_KEY + ARK_BASE_URL.
+ASSET_PROFILE=volcengine
+ASSET_PLUGIN_DIRS="$ROOT_DIR/assets/plugins/volcengine-ark"
+ASSET_PLAN_PLUGIN_DIRS=
+_PLAN_FIRST_TOKEN=ark-plan-secret
+_API_FIRST_TOKEN=ark-api-secret
+prepare_provider_assets
+[ "$PROVIDER_PLUGIN_DIRS" = "$ASSET_PLUGIN_DIRS" ] || { printf 'FAIL  Volcengine plugin dir missing
+' >&2; exit 1; }
+printf '%s
+' "$PROVIDER_ASSET_ENV" | grep -Fxq 'ARK_API_KEY=ark-plan-secret' || { printf 'FAIL  Volcengine Agent Plan key missing
+' >&2; exit 1; }
+printf '%s
+' "$PROVIDER_ASSET_ENV" | grep -Fxq 'ARK_BASE_URL=https://ark.cn-beijing.volces.com/api/plan/v3' || { printf 'FAIL  Volcengine Agent Plan base URL missing
+' >&2; exit 1; }
+cleanup_provider_assets
+
+_PLAN_FIRST_TOKEN=
+_API_FIRST_TOKEN=ark-api-secret
+prepare_provider_assets
+printf '%s
+' "$PROVIDER_ASSET_ENV" | grep -Fxq 'ARK_API_KEY=ark-api-secret' || { printf 'FAIL  Volcengine API key missing
+' >&2; exit 1; }
+printf '%s
+' "$PROVIDER_ASSET_ENV" | grep -Fxq 'ARK_BASE_URL=https://ark.cn-beijing.volces.com/api/v3' || { printf 'FAIL  Volcengine API base URL missing
+' >&2; exit 1; }
+cleanup_provider_assets
+
+ASSET_PROFILE=volcengine-coding
+_PLAN_FIRST_TOKEN=ark-coding-secret
+_API_FIRST_TOKEN=
+prepare_provider_assets
+printf '%s
+' "$PROVIDER_ASSET_ENV" | grep -Fxq 'ARK_API_KEY=ark-coding-secret' || { printf 'FAIL  Volcengine Coding Plan key missing
+' >&2; exit 1; }
+printf '%s
+' "$PROVIDER_ASSET_ENV" | grep -Fxq 'ARK_BASE_URL=https://ark.cn-beijing.volces.com/api/coding/v3' || { printf 'FAIL  Volcengine Coding Plan base URL missing
+' >&2; exit 1; }
+cleanup_provider_assets
+
+# DashScope supplies DASHSCOPE_API_KEY for bailian-cli in both plan and API sessions.
+ASSET_PROFILE=dashscope
+ASSET_PLUGIN_DIRS="$ROOT_DIR/assets/plugins/bailian-cli"
+ASSET_PLAN_PLUGIN_DIRS="$ROOT_DIR/assets/plugins/dashscope-token-plan"
+_PLAN_FIRST_TOKEN=ds-plan-secret
+_API_FIRST_TOKEN=
+prepare_provider_assets
+printf '%s
+' "$PROVIDER_ASSET_ENV" | grep -Fxq 'CROUTER_DASHSCOPE_TOKEN_PLAN_KEY=ds-plan-secret' || { printf 'FAIL  DashScope plan env missing
+' >&2; exit 1; }
+printf '%s
+' "$PROVIDER_ASSET_ENV" | grep -Fxq 'DASHSCOPE_API_KEY=ds-plan-secret' || { printf 'FAIL  DashScope CLI plan env missing
+' >&2; exit 1; }
+cleanup_provider_assets
+
+for _plugin_skill in   "volcengine-ark/skills/ark-cli/SKILL.md"   "bailian-cli/skills/bailian-cli/SKILL.md"   "qianfan-cli/skills/qianfan-cli/SKILL.md"   "tencent-tokenhub/skills/tokenhub-cli/SKILL.md"; do
+  _plugin_name=${_plugin_skill%%/*}
+  [ -f "$ROOT_DIR/assets/plugins/$_plugin_name/.claude-plugin/plugin.json" ] || {
+    printf 'FAIL  missing plugin manifest: %s
+' "$_plugin_name" >&2; exit 1;
+  }
+  [ -f "$ROOT_DIR/assets/plugins/$_plugin_skill" ] || {
+    printf 'FAIL  missing plugin skill: %s
+' "$_plugin_skill" >&2; exit 1;
+  }
+done
+
 printf 'ok    provider MCP/skill profiles are isolated and session-scoped\n'

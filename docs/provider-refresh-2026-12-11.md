@@ -47,6 +47,8 @@
 | `tencent-coding` | unchanged (date refreshed) | [来源](https://cloud.tencent.com/document/product/1823/130092)；No change: legacy Coding Plan still lists only tc-code-latest. |
 | `vercel` | updated | [来源](https://ai-gateway.vercel.sh/v1/models)；Upgrade anthropic/claude-fable-5.1 to verified dot-separated anthropic/claude-fable-5.2 from live public catalog. |
 | `vertex` | retained (local/native) | [来源](https://code.claude.com/docs/en/google-vertex-ai)；保留原生 SDK 别名、项目/区域与 ADC；不把公开 Anthropic ID 当作所有项目可用部署。 |
+| `volcengine` | added (2026-12-13) | [来源](https://ark.volcengine.com/region:cn-beijing/docs/agent-plan-personal-claude-code)；Add Volcengine Ark Agent Plan (`/api/plan`) + pay-as-you-go API (`/api/compatible`) with session-scoped `@volcengine/ark-cli@1.0.88` plugin. |
+| `volcengine-coding` | added (2026-12-13) | [来源](https://ark.volcengine.com/region:cn-beijing/docs/coding-plan-personal-ai-claude-code)；Add Volcengine Ark Coding Plan (`/api/coding`) with session-scoped `@volcengine/ark-cli@1.0.88` plugin. |
 | `xiaomi` | updated | [来源](https://mimo.mi.com/docs/zh-CN/quick-start/summary/model)；Add mimo-v2.6-pro-ultraspeed (now included on Token Plan Pro/Max, doc 2026-11-18) to PLAN_MODELS; keep mimo-v2.6-pro[1m] default. |
 | `z-ai` | updated | [来源](https://docs.z.ai/devpack/tool/claude)；Upgrade default/Opus/Sonnet to glm-5.4[1m], retain Haiku/Subagent glm-5.3-flash[1m], update EFFORT to max, and retire legacy glm-5.2/5.1/5/4.7 seeds not listed in current Coding Plan overview. |
 

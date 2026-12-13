@@ -22,8 +22,8 @@ crouter launches Anthropic Claude Code and native coding agents against audited 
 - **Managed Ephemeral MCPs & Skills**: Generates session-scoped mode-600 MCP configurations and vendor skills (MiniMax, Z.AI, DashScope, StepFun, etc.), enforcing `--strict-mcp-config` to eliminate cross-provider tool contamination.
 - **Local & Native Backend Support**: First-class handling for Ollama (with 60-second SSE keepalive heartbeat relay and DeepSeek-V4 image-to-text fallback), MLX, Bonsai 2.5, Antigravity (Gemini/Claude), and native cloud SDK chains (AWS Bedrock, Google Vertex AI, Azure Foundry).
 
-## Supported Provider Ecosystem (41 Audited Providers)
-- **Domestic Chinese Providers**: DeepSeek, MiniMax, Moonshot (Kimi), DashScope (Qwen), DashScope Coding, SiliconFlow, Baidu Qianfan, Qianfan Team, Qianfan Coding, Tencent Cloud (TokenHub), Tencent Coding, Z.AI (GLM), StepFun, Huawei Cloud ModelArts MaaS, Xiaomi MiMo, Qiniu AI, PPIO, InfiniAI, LongCat.
+## Supported Provider Ecosystem (43 Audited Providers)
+- **Domestic Chinese Providers**: DeepSeek, MiniMax, Moonshot (Kimi), DashScope (Qwen), DashScope Coding, SiliconFlow, Baidu Qianfan, Qianfan Team, Qianfan Coding, Tencent Cloud (TokenHub), Tencent Coding, Z.AI (GLM), StepFun, Huawei Cloud ModelArts MaaS, Xiaomi MiMo, Qiniu AI, PPIO, InfiniAI, LongCat, Volcengine Ark (`volcengine`, `volcengine-coding`).
 - **Global Gateways & Aggregators**: Anthropic Console API, OpenRouter, Meta Model API, Fireworks AI, Requesty AI, Vercel AI Gateway, 302.AI, AIHubMix, NagaAI.
 - **Local Inference & Reverse Proxies**: Ollama (Qwen4 / DFlash2), Bonsai 2.5 (`bonsai`), Inkling 2 Mini (`mlx-vlm`), Inkling Unbound v3 (`llama-cpp`), Splash (`splash`), Songe (`songe`), Gemini Web (`gemini-web`), Antigravity (`antigravity`), Antigravity Claude (`antigravity-claude`), Codex Proxy (`icebear0828/codex-proxy`).
 - **Bonsai 2.5** runs via `crouter bonsai`, with adapter port 11439, native port 8081 and a 262,144-token client context. It prefers the installed GGUF launcher and supports native MLX startup and reuse. Output and other inference defaults stay native.

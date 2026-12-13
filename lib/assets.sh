@@ -60,7 +60,30 @@ MINIMAX_REGION=cn"
       ;;
     dashscope)
       if [ -n "${_PLAN_FIRST_TOKEN:-}" ]; then
-        PROVIDER_ASSET_ENV="CROUTER_DASHSCOPE_TOKEN_PLAN_KEY=$_PLAN_FIRST_TOKEN"
+        PROVIDER_ASSET_ENV="CROUTER_DASHSCOPE_TOKEN_PLAN_KEY=$_PLAN_FIRST_TOKEN
+DASHSCOPE_API_KEY=$_PLAN_FIRST_TOKEN"
+      elif [ -n "${_API_FIRST_TOKEN:-}" ]; then
+        PROVIDER_ASSET_ENV="DASHSCOPE_API_KEY=$_API_FIRST_TOKEN"
+      fi
+      ;;
+    dashscope-coding)
+      if [ -n "${_PLAN_FIRST_TOKEN:-}" ]; then
+        PROVIDER_ASSET_ENV="DASHSCOPE_API_KEY=$_PLAN_FIRST_TOKEN"
+      fi
+      ;;
+    volcengine)
+      if [ -n "${_PLAN_FIRST_TOKEN:-}" ]; then
+        PROVIDER_ASSET_ENV="ARK_API_KEY=$_PLAN_FIRST_TOKEN
+ARK_BASE_URL=https://ark.cn-beijing.volces.com/api/plan/v3"
+      elif [ -n "${_API_FIRST_TOKEN:-}" ]; then
+        PROVIDER_ASSET_ENV="ARK_API_KEY=$_API_FIRST_TOKEN
+ARK_BASE_URL=https://ark.cn-beijing.volces.com/api/v3"
+      fi
+      ;;
+    volcengine-coding)
+      if [ -n "${_PLAN_FIRST_TOKEN:-}" ]; then
+        PROVIDER_ASSET_ENV="ARK_API_KEY=$_PLAN_FIRST_TOKEN
+ARK_BASE_URL=https://ark.cn-beijing.volces.com/api/coding/v3"
       fi
       ;;
   esac

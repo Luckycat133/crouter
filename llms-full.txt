@@ -90,7 +90,7 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 
 ---
 
-## 3. Comprehensive Provider Catalog (41 Providers)
+## 3. Comprehensive Provider Catalog (43 Providers)
 
 `crouter` provides pre-audited configuration files in `providers/*.sh`. Every provider strictly defines model tiers, endpoints, authentication headers, context bounds, and sampling defaults.
 
@@ -137,6 +137,8 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 | `tencent-coding` | Domestic Cloud | Surfaces (Plan) | `tc-code-latest` | 262,144 | `Bearer` | `TENCENT_CODING_PLAN_KEY` |
 | `vercel` | Global Gateway | Surfaces (API) | `anthropic/claude-sonnet-5.5` | Vendor Max | `Bearer` | `AI_GATEWAY_API_KEY` |
 | `vertex` | Native Cloud | Native Google | `sonnet` | Model-specific | Google ADC | `ANTHROPIC_VERTEX_PROJECT_ID`|
+| `volcengine` | Domestic Cloud | Surfaces (Plan/API) | `ark-code-latest` | 1,000,000 | `Bearer` | `ARK_AGENT_PLAN_KEY` |
+| `volcengine-coding` | Domestic Cloud | Surfaces (Plan) | `ark-code-latest` | 1,000,000 | `Bearer` | `ARK_CODING_PLAN_KEY` |
 | `xiaomi` | Domestic Cloud | Surfaces (Plan/API)| `mimo-v2.6-pro[1m]` | 1,048,576 | `Bearer` | `XIAOMI_TOKEN_PLAN_KEY` |
 | `z-ai` | Domestic Cloud | Surfaces (Plan/API)| `glm-5.4[1m]` | 1,000,000 | `Bearer` | `Z_AI_CODING_PLAN_KEY` |
 

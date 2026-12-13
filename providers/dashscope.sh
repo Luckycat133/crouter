@@ -34,6 +34,7 @@ API_MODEL_SONNET='qwen3.7-max'
 API_MODEL_HAIKU='qwen3.6-flash'
 API_MODEL_SUBAGENT='qwen3.7-max'
 ASSET_PROFILE='dashscope'
+ASSET_PLUGIN_DIRS="$ROOT_DIR/assets/plugins/bailian-cli"
 ASSET_PLAN_PLUGIN_DIRS="$ROOT_DIR/assets/plugins/dashscope-token-plan"
 EXTRA_ENV='CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1'
 PRE_START=''

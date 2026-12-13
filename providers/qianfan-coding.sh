@@ -24,6 +24,7 @@ PLAN_MODEL_SONNET='qianfan-code-latest'
 PLAN_MODEL_HAIKU='qianfan-code-latest'
 PLAN_MODEL_SUBAGENT='qianfan-code-latest'
 ASSET_PROFILE='empty'
+ASSET_PLUGIN_DIRS="$ROOT_DIR/assets/plugins/qianfan-cli"
 EXTRA_ENV='API_TIMEOUT_MS=600000
 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1'
 PRE_START=''

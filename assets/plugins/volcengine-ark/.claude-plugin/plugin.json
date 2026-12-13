@@ -1,0 +1,5 @@
+{
+  "name": "crouter-volcengine-ark",
+  "version": "1.0.0",
+  "description": "Session-scoped Volcengine Ark CLI (arkcli) guidance for Agent Plan, Coding Plan, and API"
+}

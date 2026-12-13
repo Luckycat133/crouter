@@ -24,6 +24,7 @@ PLAN_MODEL_SONNET='tc-code-latest'
 PLAN_MODEL_HAIKU='tc-code-latest'
 PLAN_MODEL_SUBAGENT='tc-code-latest'
 ASSET_PROFILE='tencent'
+ASSET_PLUGIN_DIRS="$ROOT_DIR/assets/plugins/tencent-tokenhub"
 EXTRA_ENV='CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1'
 PRE_START=''
 POST_STOP=''

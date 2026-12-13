@@ -10,7 +10,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crouter-provider-config-'));
 try {
   const env = {PATH: process.env.PATH, HOME: tmp, XDG_STATE_HOME: tmp, ROOT_DIR: root, PROVIDERS_DIR: path.join(root, 'providers'), STATE_DIR: ''};
   // Generic API credentials must not be reclassified as subscription keys.
-  for (const name of ['MINIMAX','HUAWEI','QIANFAN','BAIDU','TENCENT','TENCENTCLOUD','XIAOMI','Z_AI','ZHIPU','DASHSCOPE','STEPFUN','MOONSHOT']) env[name + '_API_KEY'] = 'test-api-only-not-a-plan';
+  for (const name of ['MINIMAX','HUAWEI','QIANFAN','BAIDU','TENCENT','TENCENTCLOUD','XIAOMI','Z_AI','ZHIPU','DASHSCOPE','STEPFUN','MOONSHOT','ARK']) env[name + '_API_KEY'] = 'test-api-only-not-a-plan';
   const actualNames = fs.readdirSync(env.PROVIDERS_DIR).filter((f) => f.endsWith('.sh')).map((f) => f.slice(0,-3)).sort();
   assert.deepEqual(actualNames, Object.keys(fixture.providers).sort(), 'review must cover every provider');
   for (const [name, expected] of Object.entries(fixture.providers)) {

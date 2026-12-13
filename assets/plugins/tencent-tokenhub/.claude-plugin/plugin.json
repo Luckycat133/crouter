@@ -1,0 +1,5 @@
+{
+  "name": "crouter-tencent-tokenhub",
+  "version": "1.0.0",
+  "description": "Session-scoped Tencent Cloud TokenHub CLI (thcli) guidance"
+}
