@@ -369,7 +369,7 @@ limit; the selected vendor model or native backend remains authoritative.
 | `tencent-coding` | Coding Plan | `tc-code-latest` | 262,144 | `thcli` skill + optional WebSearch MCP |
 | `vercel` | AI Gateway API key | `anthropic/claude-sonnet-5.5` | — | — |
 | `vertex` | native Google ADC | `sonnet` alias | — | — |
-| `volcengine` | Agent Plan + API | `ark-code-latest` | 1,000,000 | Ark CLI skill (`@volcengine/ark-cli`) |
+| `volcengine` | Agent Plan + API | `ark-code-latest` | 1,000,000 | Agent Plan MCPs (Doubao Search, DataPro, OpenViking) + Ark CLI skill |
 | `volcengine-coding` | Coding Plan | `ark-code-latest` | 1,000,000 | Ark CLI skill (`@volcengine/ark-cli`) |
 | `xiaomi` | Token Plan + API | `mimo-v2.6-pro[1m]` | 1,048,576 | — |
 | `z-ai` | Coding Plan + API | `glm-5.4[1m]` | 1,000,000 | vision/search/reader/zread MCPs |
@@ -538,9 +538,15 @@ Current profiles:
 - PPIO: official cloud-management MCP. It uses its own OAuth 2.1 flow rather
   than copying the LLM API key into the MCP profile.
 - Volcengine Ark (`volcengine`, `volcengine-coding`): session-only `ark-cli`
-  skill using `@volcengine/ark-cli@1.0.88`, receiving surface-scoped
-  `ARK_API_KEY` and `ARK_BASE_URL` (`/api/plan/v3`, `/api/coding/v3`, or
-  `/api/v3`).
+  skill using `@volcengine/ark-cli@1.0.88` with surface-scoped `ARK_API_KEY`
+  and `ARK_BASE_URL` (`/api/plan/v3`, `/api/coding/v3`, or `/api/v3`). On the
+  `volcengine` Agent Plan surface, crouter also injects session-scoped MCPs:
+  Doubao Search (`mcp-server-askecho-search-infinity==0.2.0` via `uvx`),
+  DataPro (`https://datapro.hqd.cn-beijing.volces.com/mcp` with
+  `X-Agent-Plan-Key`), OpenViking control plane
+  (`mcp-server-openviking-controlplane==0.1.0` via `uvx`), and optional
+  OpenViking data plane (`https://api.vikingdb.cn-beijing.volces.com/openviking/mcp`
+  when `OPENVIKING_API_KEY` is exported).
 - DashScope (`dashscope`, `dashscope-coding`): session-only `bailian-cli` skill
   using `bailian-cli@2.22.0` with `DASHSCOPE_API_KEY` from the active surface
   (in addition to the Token Plan media skill and WebSearch MCP).

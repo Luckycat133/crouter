@@ -63,6 +63,10 @@
 # or more full official URLs here, separated by spaces or newlines.
 #QINIU_MCP_URLS="https://api.qnaigc.com/v1/mcp/http-streamable/REPLACE_ME"
 
+# Optional Volcengine OpenViking Context data-plane API key. When set on a
+# `volcengine` session, crouter mounts the official OpenViking MCP endpoint.
+#OPENVIKING_API_KEY="REPLACE_ME"
+
 # Alibaba recommends a workspace-specific pay-as-you-go Anthropic prefix. The
 # supported legacy domain is used when this is unset.
 #DASHSCOPE_API_URL="https://WORKSPACE_ID.cn-beijing.maas.aliyuncs.com/apps/anthropic"

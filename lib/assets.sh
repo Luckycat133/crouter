@@ -45,6 +45,7 @@ prepare_provider_assets() {
   CR_PLAN_TOKEN="${_PLAN_FIRST_TOKEN:-}" CR_API_TOKEN="${_API_FIRST_TOKEN:-}" \
   CR_TENCENT_MCP_URL="${TENCENT_MCP_URL:-}" \
   CR_QINIU_MCP_URLS="${QINIU_MCP_URLS:-}" \
+  CR_OPENVIKING_API_KEY="${OPENVIKING_API_KEY:-}" \
     "$NODE_BIN" "$LIB_DIR/provider-assets.js" render "$_asset_profile" "$_asset_config" || {
       rm -f "$_asset_config"
       die "failed to render provider MCP profile '$_asset_profile'"

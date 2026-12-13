@@ -32,6 +32,12 @@ CR_QINIU_MCP_URLS='https://api.qnaigc.com/v1/mcp/http-streamable/first
 https://api.qnaigc.com/v1/mcp/http-streamable/second' \
   CR_PLAN_TOKEN=plan-secret CR_API_TOKEN=api-secret \
   "$NODE_BIN" "$ROOT_DIR/lib/provider-assets.js" render qiniu "$TMP_DIR/qiniu.json"
+CR_OPENVIKING_API_KEY=ov-secret \
+  CR_PLAN_TOKEN=plan-secret CR_API_TOKEN=api-secret \
+  "$NODE_BIN" "$ROOT_DIR/lib/provider-assets.js" render volcengine "$TMP_DIR/volcengine.json"
+CR_PLAN_TOKEN= CR_API_TOKEN=api-secret \
+  "$NODE_BIN" "$ROOT_DIR/lib/provider-assets.js" render volcengine "$TMP_DIR/volcengine-api-only.json"
+render volcengine-coding "$TMP_DIR/volcengine-coding.json"
 
 ASSET_DIR="$TMP_DIR" "$NODE_BIN" - <<'NODE'
 const assert = require('assert');
@@ -119,11 +125,35 @@ assert.deepStrictEqual(qiniu['crouter-qiniu-managed-2'], {
   headers: {Authorization: 'Bearer plan-secret'},
 });
 
-const names = [minimax, zai, dashscope, stepfun, aihubmix, ppio, tencent, qiniu]
+const volcengine = load('volcengine').mcpServers;
+assert.deepStrictEqual(volcengine['crouter-volcengine-web-search'], {
+  command: 'uvx',
+  args: ['--from', 'mcp-server-askecho-search-infinity==0.2.0', 'mcp-server-askecho-search-infinity'],
+  env: {ASK_ECHO_SEARCH_INFINITY_API_KEY: 'plan-secret'},
+});
+assert.deepStrictEqual(volcengine['crouter-volcengine-datapro'], {
+  type: 'http',
+  url: 'https://datapro.hqd.cn-beijing.volces.com/mcp',
+  headers: {'X-Agent-Plan-Key': 'plan-secret'},
+});
+assert.deepStrictEqual(volcengine['crouter-volcengine-openviking-cp'], {
+  command: 'uvx',
+  args: ['--from', 'mcp-server-openviking-controlplane==0.1.0', 'mcp-server-openviking-controlplane'],
+  env: {AGENTPLAN_API_KEY: 'plan-secret'},
+});
+assert.deepStrictEqual(volcengine['crouter-volcengine-openviking'], {
+  type: 'http',
+  url: 'https://api.vikingdb.cn-beijing.volces.com/openviking/mcp',
+  headers: {Authorization: 'Bearer ov-secret'},
+});
+assert.deepStrictEqual(load('volcengine-api-only').mcpServers, {}, 'Agent Plan MCPs must not leak into API-only sessions');
+assert.deepStrictEqual(load('volcengine-coding').mcpServers, {}, 'Coding Plan has no Agent Plan Harness MCPs');
+
+const names = [minimax, zai, dashscope, stepfun, aihubmix, ppio, tencent, qiniu, volcengine]
   .flatMap((servers) => Object.keys(servers));
 assert.strictEqual(new Set(names).size, names.length, 'provider MCP names must never collide');
 
-const codingNames = [minimax, zai, dashscopeCoding, stepfun, aihubmix, ppio, tencentCoding, qiniu]
+const codingNames = [minimax, zai, dashscopeCoding, stepfun, aihubmix, ppio, tencentCoding, qiniu, volcengine]
   .flatMap((servers) => Object.keys(servers));
 assert.strictEqual(new Set(codingNames).size, codingNames.length, 'coding provider MCP names must never collide');
 NODE
