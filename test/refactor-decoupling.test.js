@@ -76,6 +76,29 @@ test('proxy-common: SSE frame parser handles CRLF, bare CR, multi-line data JSON
   assert.deepEqual(packets, [{seq: 1}, {seq: 2}, {seq: 3}, {seq: 4}, {seq: 5}, {seq: 6, final: true}]);
 });
 
+test('proxy-common: SSE framing is invariant to CRLF splits across chunks and empty pushes', () => {
+  for (const newline of ['\r\n', '\r', '\n']) {
+    const wire = [
+      ': keepalive', 'data: {"seq":', 'data: 1}', '',
+      'data: {"seq":2}', 'data: {"seq":3}', '', 'data: [DONE]', '', 'data: {"seq":4}',
+    ].join(newline);
+    const check = (chunks) => {
+      const seen = [];
+      const parser = proxyCommon.createSseDataParser(
+        (packet) => seen.push(packet.seq),
+        (_error, raw) => seen.push(raw),
+      );
+      for (const chunk of chunks) parser.push(chunk);
+      assert.deepEqual(seen, [1, 2, 3]);
+      parser.flush();
+      parser.flush();
+      assert.deepEqual(seen, [1, 2, 3, 4]);
+    };
+    for (let i = 0; i <= wire.length; i++) check([wire.slice(0, i), '', wire.slice(i)]);
+    check([...wire]);
+  }
+});
+
 test('proxy-common: Retry-After supports numeric seconds, RFC 9110 HTTP-date formats, mixed case, and rejects garbage/overflow', () => {
   const fixedNow = Date.parse('2026-12-04T18:00:00Z');
   assert.equal(proxyCommon.retryAfterMs({'retry-after': '12'}, fixedNow), 12_000);
@@ -402,6 +425,84 @@ test('anthropic-openai-proxy: codec parity, error passthrough, empty/mid-stream 
   }
   assert.equal(lastUpstreamClosedBeforeFinish, true);
   assert.equal(activeUpstreamSockets, 0, 'cancelled stream must release upstream socket');
+});
+
+test('anthropic-openai-proxy: preserve split SSE data and fail on damaged streams without replay', {timeout: 5000}, async (t) => {
+  const mlx = await import(mlxModuleUrl);
+  let requests = 0;
+  let reply;
+  const upstream = http.createServer((req, res) => {
+    requests++;
+    req.resume();
+    req.once('end', () => {
+      res.writeHead(200, {'content-type': 'text/event-stream'});
+      reply(res);
+    });
+  });
+  const upstreamPort = await startServer(upstream);
+  t.after(() => closeServer(upstream));
+  const model = 'qwen3.8-27b';
+  const adapter = mlx.createMlxAdapterServer(mlx.resolveMlxConfig(['node', 'proxy'], {
+    MLX_UPSTREAM_HOST: '127.0.0.1', MLX_UPSTREAM_PORT: String(upstreamPort), MLX_MODEL: model,
+  }));
+  const port = await startServer(adapter);
+  t.after(() => closeServer(adapter));
+  async function read(write) {
+    const initial = requests;
+    reply = write;
+    const {status, text} = await sendHttp({
+      port, body: {model, stream: true, messages: [{role: 'user', content: 'ping'}]},
+    });
+    assert.equal(status, 200);
+    assert.equal(requests, initial + 1);
+    return text.split('\n').filter((line) => line.startsWith('data: ')).map((line) => JSON.parse(line.slice(6)));
+  }
+
+  await t.test('split multiline text is returned once', async () => {
+    const events = await read((res) => {
+      res.write('data: {"choices":[\r');
+      setTimeout(() => res.end('\ndata: {"delta":{"content":"风"},"finish_reason":"stop"}]}\r\n\r\ndata: [DONE]\r\n\r\n'), 20);
+    });
+    assert.deepEqual(events.filter((e) => e.delta?.type === 'text_delta').map((e) => e.delta.text), ['风']);
+    assert.equal(events.at(-1).type, 'message_stop');
+  });
+  await t.test('split upstream error remains an error instead of a successful stop', async () => {
+    const events = await read((res) => {
+      res.write('data: {"error":\r');
+      setTimeout(() => res.end('\ndata: {"message":"queue full","code":429}}\r\n\r\n'), 20);
+    });
+    assert.equal(events.at(-1).error?.type, 'rate_limit_error');
+    assert.match(events.at(-1).error.message, /queue full/);
+    assert.ok(!events.some((e) => e.type === 'message_stop'));
+  });
+  await t.test('a malformed packet cannot release a pending tool call or later text', async () => {
+    const events = await read((res) => res.end(
+      'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n' +
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"example"}}]}}]}\n\n' +
+      'data: {not-json}\n\ndata: {"choices":[{"delta":{"content":"late"}}]}\n\n',
+    ));
+    assert.deepEqual(events.map((e) => e.type),
+      ['message_start', 'content_block_start', 'content_block_delta', 'content_block_stop', 'error']);
+    assert.equal(events[2].delta.text, 'partial');
+    assert.equal(events.at(-1).error.type, 'api_error');
+    assert.doesNotMatch(events.at(-1).error.message, /not-json/);
+  });
+  await t.test('empty, metadata-only and truncated final packets never report success', async () => {
+    for (const data of ['', ': heartbeat\n\ndata: [DONE]\n\n', 'data: {"choices":[],"usage":{"completion_tokens":0}}\n\n',
+      'data: {"choices":[{"delta":{"content":"partial"}}]}\n\ndata: {"choices":']) {
+      const events = await read((res) => res.end(data));
+      assert.equal(events.at(-1).type, 'error');
+      assert.ok(!events.some((e) => e.type === 'message_stop'));
+    }
+  });
+  await t.test('an explicit empty completion followed by usage remains valid', async () => {
+    const events = await read((res) => res.end(
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n' +
+      'data: {"choices":[],"usage":{"completion_tokens":4}}\n\ndata: [DONE]\n\n',
+    ));
+    assert.equal(events.at(-2).usage.output_tokens, 4);
+    assert.equal(events.at(-1).type, 'message_stop');
+  });
 });
 
 test('ollama-heartbeat-proxy: codec parity, SSE error framing, truncated upstream recovery, and client abort cleanup', async (t) => {
