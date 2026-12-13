@@ -37,6 +37,19 @@ function rows(){return fs.existsSync(log)?fs.readFileSync(log,'utf8').trim().spl
  const occupiedPlan=await make('llama-cpp','occupied',gguf),listener=http.createServer((req,res)=>res.end('{}'));await new Promise(r=>listener.listen(occupiedPlan.nativePort,'127.0.0.1',r));const occupiedResult=await run(['acquire',state,String(process.pid)],occupiedPlan);assert.notEqual(occupiedResult.code,0);assert.match(occupiedResult.err,/unmanaged listener/);assert.equal(listener.listening,true);await new Promise(r=>listener.close(r));ok('unmanaged occupied listener is not adopted or stopped');
  const identityPlan=await make('llama-cpp','identity-guard',gguf),i=await acquire(identityPlan);fs.writeFileSync(tamper,'changed');let rejected=await run(['release',state,i.lease.key,i.lease.lease]);assert.notEqual(rejected.code,0);assert.match(rejected.err,/identity changed/);assert.equal((await get(i.lease.url+'/health')).model,identityPlan.id);fs.rmSync(tamper);const changed={...identityPlan,source:gguf,extraArgs:['--temp','0.2'],profileSha256:'b'.repeat(64)};rejected=await run(['acquire',state,String(process.pid)],changed);assert.notEqual(rejected.code,0);assert.match(rejected.err,/another local profile/);await release(i);ok('changed native identity and profile tuning cannot steal existing process or leases');
  const birth=await make('splash','birth-stamp-guard',sourceA),bs=await acquire(birth),file=path.join(state,bs.lease.key,'server.json');const saved=fs.readFileSync(file,'utf8'),bad=JSON.parse(saved);bad.native.stamp='not the verified birth';fs.writeFileSync(file,JSON.stringify(bad));rejected=await run(['release',state,bs.lease.key,bs.lease.lease]);assert.notEqual(rejected.code,0);assert.match(rejected.err,/identity changed/);assert.equal(await get(bs.lease.url+'/ready')!==null,true);fs.writeFileSync(file,saved);await release(bs);ok('live PID with unverifiable birth stamp is never signaled');
+ // A successful birth-stamp query followed by missing status is not proof of ownership.
+ const guard=await acquire(await make('splash','status-guard',sourceA));
+ const shim=path.join(tmp,'missing-status');fs.mkdirSync(shim);
+ fs.writeFileSync(path.join(shim,'ps'),`#!/bin/sh
+if [ "$2" = "${guard.record.native.pid}" ] && [ "$4" = "stat=" ]; then exit 1; fi
+PATH=${q(process.env.PATH)}
+exec ps "$@"
+`,{mode:0o755});
+ const blocked=await run(['release',state,guard.lease.key,guard.lease.lease],undefined,{PATH:shim+path.delimiter+process.env.PATH});
+ assert.notEqual(blocked.code,0);
+ assert.match(blocked.err,/identity cannot be verified/);
+ assert.doesNotThrow(()=>process.kill(guard.record.native.pid,0));
+ await release(guard);ok('missing process status never permits signaling a live backend');
  // Corruption must fail before process checks, network identity probes or lease writes.
  const sealedPlan=await make('llama-cpp','sealed-state-guard',gguf),sealed=await acquire(sealedPlan);
  const sealedFile=path.join(state,sealed.lease.key,'server.json'),original=fs.readFileSync(sealedFile,'utf8');
