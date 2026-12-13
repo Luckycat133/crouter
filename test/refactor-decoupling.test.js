@@ -630,3 +630,79 @@ test('ollama-heartbeat-proxy: codec parity, SSE error framing, truncated upstrea
   assert.equal(closedBeforeFinish, true);
   assert.equal(activeSockets, 0, 'cancelled Ollama stream must release upstream socket');
 });
+
+test('MLX non-streaming: distinguish HTTP-200 failures from valid completions', async (t) => {
+  const mlx = await import(mlxModuleUrl);
+  let reply;
+  let hits = 0;
+  const upstream = http.createServer((req, res) => {
+    hits++;
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, {'content-type': 'application/json', 'retry-after': '17'});
+      res.end(JSON.stringify(reply));
+    });
+  });
+  const upstreamPort = await startServer(upstream);
+  const adapter = mlx.createMlxAdapterServer(mlx.resolveMlxConfig(['node', 'proxy'], {
+    MLX_UPSTREAM_HOST: '127.0.0.1', MLX_UPSTREAM_PORT: String(upstreamPort), MLX_MODEL: 'fixture',
+  }));
+  const port = await startServer(adapter);
+  t.after(async () => { await closeServer(adapter); await closeServer(upstream); });
+
+  const send = async (packet) => {
+    reply = packet;
+    const before = hits;
+    const result = await sendHttp({
+      port, body: {model: 'fixture', stream: false, messages: [{role: 'user', content: 'ping'}]},
+    });
+    assert.equal(hits, before + 1, 'do not replay the request');
+    return {...result, body: JSON.parse(result.text)};
+  };
+  const completion = (message, finish_reason = 'stop') => ({choices: [{message, finish_reason}]});
+  const tool = (args) => ({id: 'id1', type: 'function', function: {name: 'fixture', arguments: args}});
+  const cases = [
+    ['rate limit', {error: {code: '429', message: 'busy'}}, 429, 'rate_limit_error', 'busy'],
+    ['symbolic code with status', {error: {code: 'overloaded', status: 529, message: 'busy'}}, 529, 'overloaded_error', 'busy'],
+    ['provider error type', {error: {code: 422, type: 'validation_error', message: 'schema'}}, 422, 'validation_error', 'schema'],
+    ['non-HTTP code', {error: {code: 204, message: 'failed'}}, 502, 'api_error', 'failed'],
+    ['string error', {error: 'offline'}, 502, 'api_error', 'offline'],
+    ['error wins over stale content', {...completion({content: 'hidden'}), error: {code: 500, debug: 'hidden'}}, 500],
+    ['missing choices', {}],
+    ['usage only', {choices: [], usage: {completion_tokens: 7}}],
+    ['missing message', {choices: [{finish_reason: 'stop'}]}],
+    ['incomplete message', {choices: [{message: {role: 'assistant'}}]}],
+    ['error finish with stale text', completion({content: 'hidden'}, 'error')],
+    ['empty message object', completion({})],
+    ['non-text content', completion({content: {debug: 'hidden'}})],
+    ['tool finish without calls', completion({content: null}, 'tool_calls')],
+    ['truncated arguments', completion({tool_calls: [tool('{"hidden":')]}, 'tool_calls')],
+    ['array arguments', completion({tool_calls: [tool('[]')]}, 'tool_calls')],
+    ['missing function', completion({tool_calls: [{id: 'id1'}]}, 'tool_calls')],
+    ['one bad call invalidates packet', completion({tool_calls: [tool('{}'), tool('null')]}, 'tool_calls')],
+  ];
+  for (const [label, packet, status = 502, type = 'api_error', detail] of cases) {
+    await t.test(label, async () => {
+      const result = await send(packet);
+      assert.equal(result.status, status);
+      assert.equal(result.body.type, 'error');
+      assert.equal(result.body.error.type, type);
+      if (detail) assert.ok(result.body.error.message.includes(detail));
+      if (status === 429) assert.equal(result.headers['retry-after'], '17');
+      assert.doesNotMatch(result.text, /hidden|tool_use|end_turn/);
+    });
+  }
+  await t.test('successful text, reasoning, explicit empty stop and tool calls still work', async () => {
+    const text = await send({...completion({content: '你好', reasoning_content: 'step'}), error: null});
+    assert.equal(text.status, 200);
+    assert.equal(text.body.content[0].thinking, 'step');
+    assert.equal(text.body.content[1].text, '你好');
+    assert.equal((await send(completion({content: ''}))).body.stop_reason, 'end_turn');
+    assert.equal((await send(completion({content: null}, 'length'))).body.stop_reason, 'max_tokens');
+    for (const input of ['{"n":1}', {n: 1}]) {
+      const tools = await send(completion({content: null, tool_calls: [tool(input)]}, 'tool_calls'));
+      assert.equal(tools.status, 200);
+      assert.deepEqual(tools.body.content, [{type: 'tool_use', name: 'fixture', id: 'id1', input: {n: 1}}]);
+    }
+  });
+});
