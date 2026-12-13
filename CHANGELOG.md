@@ -1075,7 +1075,7 @@ that were sitting in the working tree.
 
 ### Upstream
 - **PR submitted to `badrisnarayanan/antigravity-claude-proxy`**:
-  [pull/362.
+  [pull/362](https://github.com/badrisnarayanan/antigravity-claude-proxy/pull/362).
   Adds the `gpt-oss` family to `getModelFamily()` and `isSupportedModel()`
   upstream. Until it merges, `bin/antigravity-proxy-patch` is the
   supported local fallback.
