@@ -505,6 +505,83 @@ test('anthropic-openai-proxy: preserve split SSE data and fail on damaged stream
   });
 });
 
+test('MLX stream: validate all assembled tool calls before emitting any', async (t) => {
+  const mlx = await import(mlxModuleUrl);
+  let reply, hits = 0;
+  const upstream = http.createServer((req, res) => {
+    hits++;
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, {'content-type': 'text/event-stream'});
+      res.end(reply);
+    });
+  });
+  const upstreamPort = await startServer(upstream);
+  t.after(() => closeServer(upstream));
+  const model = 'fixture';
+  const adapter = mlx.createMlxAdapterServer(mlx.resolveMlxConfig(['node', 'proxy'], {
+    MLX_UPSTREAM_HOST: '127.0.0.1', MLX_UPSTREAM_PORT: String(upstreamPort), MLX_MODEL: model,
+  }));
+  const port = await startServer(adapter);
+  t.after(() => closeServer(adapter));
+  const call = (index, name, args) => ({index, function: {name, arguments: args}});
+  const send = async (batches, reason = 'tool_calls') => {
+    const frame = (delta, finish_reason) => 'data: ' + JSON.stringify({choices: [{delta, finish_reason}]}) + '\n\n';
+    reply = frame({content: 'prefix'}) + batches.map(tool_calls => frame({tool_calls})).join('') +
+      frame({}, reason) + 'data: {"choices":[],"usage":{"completion_tokens":9}}\n\ndata: [DONE]\n\n';
+    const before = hits;
+    const {status, text} = await sendHttp({
+      port, body: {model, stream: true, messages: [{role: 'user', content: 'ping'}]},
+    });
+    assert.equal(status, 200); // Streaming headers were already committed.
+    assert.equal(hits, before + 1);
+    return text.split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)));
+  };
+  const good = call(0, 'lookup', '{}');
+  for (const [label, batches, reason] of [
+    ['unfinished arguments', [[call(0, 'lookup', '{"private":')]]],
+    ['truncated second call', [[good, call(1, 'other', '{"private":')]], 'length'],
+    ['array instead of an object', [[call(0, 'lookup', '[]')]]],
+    ['null instead of an object', [[call(0, 'lookup', 'null')]]],
+    ['no arguments', [[call(0, 'lookup')]]],
+    ['empty name', [[call(0, '  ', '{}')]]],
+    ['no function', [[{index: 0}]]],
+    ['non-string name', [[call(0, 10, '{}')]]],
+    ['wrong fragment type', [[good], [call(0, undefined, false)]]],
+    ['empty tool finish', []],
+    ['malformed collection', [{index: 0}]],
+    ['bad item', [[null]]],
+    ['invalid index', [[call(-1, 'lookup', '{}')]]],
+    ['token limit despite balanced arguments', [[good]], 'length'],
+    ['content filtered even with buffered calls', [[good]], 'content_filter'],
+    ['upstream error with stale call', [[good]], 'error'],
+  ]) {
+    await t.test(label, async () => {
+      const events = await send(batches, reason);
+      assert.deepEqual(events.map(e => e.type), [
+        'message_start', 'content_block_start', 'content_block_delta', 'content_block_stop', 'error',
+      ]);
+      assert.equal(events[2].delta.text, 'prefix');
+      assert.equal(events.at(-1).error.type, 'api_error');
+      assert.doesNotMatch(events.at(-1).error.message, /private/);
+    });
+  }
+  await t.test('interleaved valid fragments preserve order, raw JSON, IDs and usage', async () => {
+    const events = await send([
+      [{...call(1, 'oth', ''), id: 'second'}, call(0, 'look', '{"key": ')],
+      [call(0, 'up', '"风"}'), call(1, 'er', '{}')],
+    ]);
+    const blocks = events.filter(e => e.content_block?.type === 'tool_use');
+    assert.deepEqual(blocks.map(e => [e.index, e.content_block.id, e.content_block.name]),
+      [[1, 'call_0', 'lookup'], [2, 'second', 'other']]);
+    assert.deepEqual(events.filter(e => e.delta?.type === 'input_json_delta').map(e => e.delta.partial_json),
+      ['{"key": "风"}', '{}']);
+    assert.equal(events.at(-2).delta.stop_reason, 'tool_use');
+    assert.equal(events.at(-2).usage.output_tokens, 9);
+    assert.equal(events.at(-1).type, 'message_stop');
+  });
+});
+
 test('ollama-heartbeat-proxy: codec parity, SSE error framing, truncated upstream recovery, and client abort cleanup', async (t) => {
   const ollama = await import(ollamaModuleUrl);
   assert.equal(ollama.normalizeOllamaRequest, ollamaCodec.normalizeOllamaRequest);
