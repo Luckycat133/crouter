@@ -22,17 +22,17 @@ check foo-other:tag 65536
 check foo 65536
 
 load_provider ollama
-check qwen4-uncensored:35b-a3b-mlx 1048576
-check qwen4-uncensored:35b-a3b-mlx-custom 65536
-check qwen4:35b-a3b-mlx 1048576
-check qwen4:35b-a3b-mlx-custom 65536
-check qwen4:35b-a3b-mlx:other 65536
-check inkling-2-mini:latest 1048576
+check qwen4-35b-a3b-abliterated 1048576
+check qwen4-35b-a3b-abliterated-custom 65536
+check qwen4-35b-a3b 1048576
+check qwen4-35b-a3b-custom 65536
+check qwen4-35b-a3b:other 65536
+check inkling-2-mini 1048576
 check "$(resolve_model_id inkling-2-mini-unbound-v3:latest)" 1048576
 check inkling-2-mini-unbound-v3 1048576
 check inkling-2-mini-unbound-v3:other 65536
 load_provider mlx-vlm
-check inkling-2-mini:latest 1048576
+check "$(resolve_model_id inkling-2-mini:latest)" 1048576
 check inkling-2-mini 1048576
 check inkling-2-mini-unbound:latest 65536
 

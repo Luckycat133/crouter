@@ -10,11 +10,11 @@ and `ollama` providers remain separate choices.
 | Friendly selection | Served model ID | Source | Default listener |
 | --- | --- | --- | --- |
 | `inkling` or `inkling-2-mini` | `inkling-2-mini` | Official Inkling 2 Mini checkpoint, native NVFP4/MXFP8 | `http://127.0.0.1:11570` |
-| `qwen3.6` or `qwen3.6-hauhau` | `hauhau/qwen3.6-35b-a3b` | HauhauCS Qwen3.6 vision MLX | `http://127.0.0.1:11571` |
-| `qwen3.8` or `qwen3.8-original` | `splash/qwen3.8-27b` | EigenLabs Qwen3.8 27B original-weight 4bit MLX conversion | `http://127.0.0.1:11572` |
-| `qwen3.8-huihui` or `qwen3.8-abliterated` | `splash-huihui/qwen3.8-27b` | Huihui Qwen3.8 27B Abliterated 4bit MLX | `http://127.0.0.1:11573` |
+| `qwen3.6` or `qwen3.6-hauhau` | `qwen3.6-35b-a3b` | HauhauCS Qwen3.6 vision MLX | `http://127.0.0.1:11571` |
+| `qwen3.8` or `qwen3.8-original` | `qwen3.8-27b` | EigenLabs Qwen3.8 27B original-weight 4bit MLX conversion | `http://127.0.0.1:11572` |
+| `qwen3.8-huihui` or `qwen3.8-abliterated` | `qwen3.8-27b-abliterated` | Huihui Qwen3.8 27B Abliterated 4bit MLX | `http://127.0.0.1:11573` |
 | `inkling-unbound` or `inkling-unbound-v3` | `inkling-2-mini-unbound-v3` | Inkling 2 Mini Unbound v3 Q4_K_M GGUF with vision projector | `http://127.0.0.1:11574` |
-| `qwen4` or `qwen4-35b-a3b` | `splash/qwen4-35b-a3b` | Qwen4 35B-A3B MLX directory or GGUF + optional vision projector | `http://127.0.0.1:11577` |
+| `qwen4` or `qwen4-35b-a3b` | `qwen4-35b-a3b` | Qwen4 35B-A3B MLX directory or GGUF + optional vision projector | `http://127.0.0.1:11577` |
 
 Additional Splash models can be registered with a local source directory
 using [generic local models](generic-local-models.md). The five rows above
@@ -40,7 +40,7 @@ crouter splash --model qwen3.8-huihui
 ```
 
 The previous full IDs `local/inkling2-mini-nvfp4` and `local/qwen36-vision`
-remain accepted aliases for `inkling-2-mini` and `hauhau/qwen3.6-35b-a3b`.
+remain accepted aliases for `inkling-2-mini` and `qwen3.6-35b-a3b`.
 The short commands above are unchanged. The legacy
 `local/inkling-unbound-gguf` ID aliases `inkling-2-mini-unbound-v3`.
 
@@ -140,18 +140,17 @@ volume paths or credentials.
 ## Splash defaults and client context
 
 The lifecycle helper starts the selected model with its engine model ID,
-local model source, draft directory, optional/required GGUF projector file and port.
+local model source, draft directory, optional/required GGUF projector file, port
+and `--persistent-cache` (so prefix KV cache persists to SSD across restarts).
 Among these built-in presets, Unbound GGUF and GGUF-backed Qwen4 add `--mmproj` when
 configured; directory-backed selections keep their checkpoint-directory source flags.
 
-Splash requires an owner/repository engine ID. Official Inkling and Unbound
-therefore use `splash/inkling-2-mini` and
-`splash/inkling-2-mini-unbound-v3` internally, with the official API identity
-flags `--served-model-name` set to the corresponding readable public ID and
+Splash requires an owner/repository engine ID. Built-in single-segment IDs
+therefore use `splash/<id>` internally, with the official API identity flags
+`--served-model-name` set to the corresponding clean public ID and
 `--announce-served-name`. `/status.instance.model` reports the internal engine
-ID; `/v1/models` lists the public ID first as well as the engine ID. Responses
-and client usage records retain `inkling-2-mini` or
-`inkling-2-mini-unbound-v3`. The slash-qualified Qwen IDs are unchanged.
+ID; `/v1/models` lists the clean public ID first as well as the engine ID.
+Responses and client usage records retain the clean public ID.
 These two API alias flags control identity, not inference tuning.
 
 The helper does not pass inference settings such as `--max-memory`, `--max-context`, sampling parameters,

@@ -179,7 +179,7 @@ printf 'curl:%s\n' "$url" >> "$SPY"
 case $url in
   http://127.0.0.1:11434) printf 'Ollama running\n' ;;
   http://127.0.0.1:11434/api/show) printf '{"template":"{{ .Prompt }}","renderer":"qwen4"}' ;;
-  http://127.0.0.1:11435/health) printf '{"service":"crouter-ollama-heartbeat","effort_cap":"","system_order_models":"qwen4-uncensored:35b-a3b-mlx"}' ;;
+  http://127.0.0.1:11435/health) printf '{"service":"crouter-ollama-heartbeat","effort_cap":"","system_order_models":"qwen4-35b-a3b-abliterated"}' ;;
   *) exit 99 ;;
 esac
 CURL
@@ -194,23 +194,23 @@ cmp "$TMP_DIR/q4.json" "$TMP_DIR/remembered-q4.json"
 const assert = require('node:assert/strict');
 const plan = require(process.argv[2]);
 assert.equal(plan.schemaVersion, 1);
-assert.equal(plan.model, 'qwen4-uncensored:35b-a3b-mlx');
+assert.equal(plan.model, 'qwen4-35b-a3b-abliterated');
 assert.equal(plan.source.origin, 'http://127.0.0.1:11435');
 assert.equal(plan.contextTokens, 1048576);
 assert.equal(plan.maxOutputTokens, null);
 assert.equal(plan.effort, 'xhigh');
 assert.deepEqual(plan.services, ['ollama-heartbeat']);
 assert.deepEqual(plan.assets.plugins, []);
-assert.deepEqual(Object.values(plan.tiers), Array(4).fill('qwen4-uncensored:35b-a3b-mlx'));
+assert.deepEqual(Object.values(plan.tiers), Array(4).fill('qwen4-35b-a3b-abliterated'));
 NODE
 run ollama > "$TMP_DIR/q4.out"
-grep -Fxq 'model=qwen4-uncensored:35b-a3b-mlx' "$TMP_DIR/q4.out" || fail 'planned model did not reach Claude'
+grep -Fxq 'model=qwen4-35b-a3b-abliterated' "$TMP_DIR/q4.out" || fail 'planned model did not reach Claude'
 grep -Fxq 'base=http://127.0.0.1:11435' "$TMP_DIR/q4.out" || fail 'planned endpoint did not reach Claude'
 grep -Fxq 'context=1048576' "$TMP_DIR/q4.out" || fail 'planned context did not reach Claude'
 grep -A 1 -Fx 'arg=--effort' "$TMP_DIR/q4.out" | grep -Fxq 'arg=xhigh' || fail 'planned effort did not reach Claude'
 rm "$SPY"
 
-for alias_pair in qwen4=qwen4:35b-a3b-mlx inkling-unbound=inkling-2-mini-unbound-v3; do
+for alias_pair in qwen4=qwen4-35b-a3b inkling-unbound=inkling-2-mini-unbound-v3; do
   req_id=${alias_pair%=*}
   canon_id=${alias_pair#*=}
   run ollama --model "$canon_id:latest" --plan > "$TMP_DIR/tagged.json"

@@ -4,12 +4,12 @@ PROVIDER_NAME="ollama"
 PROVIDER_DESC="Installed Ollama models"
 
 BASE_URL="http://127.0.0.1:11435"
-MODEL="qwen4-uncensored:35b-a3b-mlx"
+MODEL="qwen4-35b-a3b-abliterated"
 CONTEXT_TOKENS="1048576"
-MODEL_CONTEXT_OVERRIDES="qwen4-uncensored:35b-a3b-mlx=1048576 qwen4:35b-a3b-mlx=1048576 inkling-2-mini:latest=1048576 inkling-2-mini-unbound-v3=1048576"
-MODEL_SELF_ROUTE_MODELS="qwen4-uncensored:35b-a3b-mlx qwen4:35b-a3b-mlx inkling-2-mini:latest inkling-2-mini-unbound-v3"
-MODEL_ALIASES="qwen4-uncensored:35b-a3b-mlx qwen4:35b-a3b-mlx inkling-2-mini:latest inkling-2-mini-unbound-v3"
-MODEL_ID_ALIASES="qwen4-uncensored=qwen4-uncensored:35b-a3b-mlx qwen4-uncensored:35b-a3b-mlx:latest=qwen4-uncensored:35b-a3b-mlx qwen4=qwen4:35b-a3b-mlx qwen4:35b-a3b-mlx:latest=qwen4:35b-a3b-mlx inkling-unbound=inkling-2-mini-unbound-v3 inkling-2-mini-unbound-v3:latest=inkling-2-mini-unbound-v3"
+MODEL_CONTEXT_OVERRIDES="qwen4-35b-a3b-abliterated=1048576 qwen4-35b-a3b=1048576 inkling-2-mini=1048576 inkling-2-mini-unbound-v3=1048576"
+MODEL_SELF_ROUTE_MODELS="qwen4-35b-a3b-abliterated qwen4-35b-a3b inkling-2-mini inkling-2-mini-unbound-v3"
+MODEL_ALIASES="qwen4-35b-a3b-abliterated qwen4-35b-a3b inkling-2-mini inkling-2-mini-unbound-v3"
+MODEL_ID_ALIASES="qwen4-uncensored=qwen4-35b-a3b-abliterated qwen4-uncensored:35b-a3b-mlx=qwen4-35b-a3b-abliterated qwen4-uncensored:35b-a3b-mlx:latest=qwen4-35b-a3b-abliterated qwen4-35b-a3b-abliterated:latest=qwen4-35b-a3b-abliterated qwen4=qwen4-35b-a3b qwen4:35b-a3b-mlx=qwen4-35b-a3b qwen4:35b-a3b-mlx:latest=qwen4-35b-a3b qwen4-35b-a3b:latest=qwen4-35b-a3b inkling-2-mini:latest=inkling-2-mini inkling-unbound=inkling-2-mini-unbound-v3 inkling-2-mini-unbound-v3:latest=inkling-2-mini-unbound-v3"
 EFFORT="xhigh"
 
 AUTH_MODE="none"
@@ -27,10 +27,10 @@ ollama_model_plan() {
   BASE_URL=http://127.0.0.1:11435
   EFFORT=
   case $1 in
-    qwen4-uncensored:35b-a3b-mlx|qwen4:35b-a3b-mlx)
+    qwen4-35b-a3b-abliterated|qwen4-35b-a3b)
       EFFORT=xhigh
       CLIENT_OUTPUT_TOKENS=128000 ;;
-    inkling-2-mini:latest|inkling-2-mini-unbound-v3)
+    inkling-2-mini|inkling-2-mini-unbound-v3)
       EFFORT=max
       CLIENT_OUTPUT_TOKENS=128000 ;;
   esac
@@ -43,7 +43,7 @@ _local_selected_model=${_main_model:-$MODEL}
 curl -fsS --max-time 3 http://127.0.0.1:11434 >/dev/null 2>&1 || die "Ollama not reachable at http://127.0.0.1:11434 — start it (ollama serve) and pull the selected model first"
 _ollama_system_order_models=""
 case $_local_selected_model in
-  qwen4-uncensored:35b-a3b-mlx|qwen4:35b-a3b-mlx)
+  qwen4-35b-a3b-abliterated|qwen4-35b-a3b)
     _ollama_template_info=$(curl -fsS --max-time 3 http://127.0.0.1:11434/api/show \
       -H "Content-Type: application/json" \
       -d "{\"model\":\"$_local_selected_model\"}") || die "Cannot inspect selected Ollama model template"

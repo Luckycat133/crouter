@@ -7,7 +7,7 @@ die() { fail "$*"; }
 . "$ROOT_DIR/lib/provider.sh"
 load_last_selected_model() { :; }
 . "$ROOT_DIR/providers/ollama.sh"
-for pair in qwen4-uncensored:35b-a3b-mlx=1048576 qwen4:35b-a3b-mlx=1048576 inkling-2-mini:latest=1048576 inkling-2-mini-unbound-v3=1048576; do
+for pair in qwen4-35b-a3b-abliterated=1048576 qwen4-35b-a3b=1048576 inkling-2-mini=1048576 inkling-2-mini-unbound-v3=1048576; do
   id=${pair%=*}; CONTEXT_TOKENS=
   apply_model_context_override "$id"
   [ "$CONTEXT_TOKENS" = "${pair#*=}" ] || fail "$id context"
@@ -17,22 +17,22 @@ for pair in qwen4-uncensored:35b-a3b-mlx=1048576 qwen4:35b-a3b-mlx=1048576 inkli
   done
   case " $MODEL_ALIASES " in *" $id "*) : ;; *) fail "$id static catalog" ;; esac
 done
-[ "$(resolve_model_id qwen4-uncensored)" = qwen4-uncensored:35b-a3b-mlx ] || fail 'qwen4-uncensored alias'
-[ "$(resolve_model_id qwen4)" = qwen4:35b-a3b-mlx ] || fail 'qwen4 alias'
+[ "$(resolve_model_id qwen4-uncensored)" = qwen4-35b-a3b-abliterated ] || fail 'qwen4-uncensored alias'
+[ "$(resolve_model_id qwen4)" = qwen4-35b-a3b ] || fail 'qwen4 alias'
 [ "$(resolve_model_id inkling-unbound)" = inkling-2-mini-unbound-v3 ] || fail 'inkling-unbound alias'
-for copy in inkling-2-mini-unbound-v3 qwen4-uncensored:35b-a3b-mlx qwen4:35b-a3b-mlx; do
+for copy in inkling-2-mini-unbound-v3 qwen4-35b-a3b-abliterated qwen4-35b-a3b; do
   [ "$(resolve_model_id "$copy:latest")" = "$copy" ] || fail 'catalog latest tag was not normalized'
   [ "$(resolve_model_id "$copy:other")" = "$copy:other" ] || fail 'an unrelated tag was normalized'
 done
 . "$ROOT_DIR/providers/mlx-vlm.sh"
-for id in inkling-2-mini inkling-2-mini:latest; do
-  apply_model_context_override "$id"
-  apply_model_self_route "$id"
-  [ "$CONTEXT_TOKENS" = 1048576 ] || fail 'native MLX-VLM Inkling context'
-  for tier in "$MODEL_OPUS" "$MODEL_SONNET" "$MODEL_HAIKU" "$MODEL_SUBAGENT"; do
-    [ "$tier" = "$id" ] || fail 'native MLX-VLM Inkling self route'
-  done
+id=inkling-2-mini
+apply_model_context_override "$id"
+apply_model_self_route "$id"
+[ "$CONTEXT_TOKENS" = 1048576 ] || fail 'native MLX-VLM Inkling context'
+for tier in "$MODEL_OPUS" "$MODEL_SONNET" "$MODEL_HAIKU" "$MODEL_SUBAGENT"; do
+  [ "$tier" = "$id" ] || fail 'native MLX-VLM Inkling self route'
 done
+[ "$(resolve_model_id inkling-2-mini:latest)" = inkling-2-mini ] || fail 'mlx-vlm latest alias'
 . "$ROOT_DIR/providers/bonsai.sh"
 apply_model_context_override ternary-bonsai-2.5-27b
 apply_model_self_route ternary-bonsai-2.5-27b

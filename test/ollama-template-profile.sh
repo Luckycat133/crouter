@@ -42,7 +42,7 @@ sleep() { printf 'sleep\n' >>"$TEST_TMP/lifecycle"; }
 PATCHED='{"template":"{#CROUTER_QWEN_SYSTEM_ORDER_V1 padding#}{{ template_body }}"}'
 UNPATCHED='{"template":"{{ original_template }}"}'
 LEGACY_HEALTH='{"service":"crouter-ollama-heartbeat","effort_cap":""}'
-PATCHED_HEALTH='{"service":"crouter-ollama-heartbeat","effort_cap":"","system_order_models":"qwen4:35b-a3b-mlx"}'
+PATCHED_HEALTH='{"service":"crouter-ollama-heartbeat","effort_cap":"","system_order_models":"qwen4-35b-a3b"}'
 
 run_case() {
   _case_name=$1 SHOW_JSON=$2 SHOW_STATUS=$3 HEALTH_JSON=$4 _expected=$5
@@ -50,7 +50,7 @@ run_case() {
   : >"$TEST_TMP/calls"
   if (
     . "$ROOT_DIR/providers/ollama.sh"
-    _main_model=qwen4:35b-a3b-mlx
+    _main_model=qwen4-35b-a3b
     ollama_model_plan "$_main_model"
     eval "$PRE_START"
   ) >"$TEST_TMP/output" 2>&1; then
@@ -115,14 +115,14 @@ run_qwen4_case() {
 }
 
 run_qwen4_case 'qwen4 renderer enables system-order preservation for KV cache' \
-  qwen4:35b-a3b-mlx \
+  qwen4-35b-a3b \
   '{"template":"{{ .Prompt }}","renderer":"qwen4"}' 0 \
-  '{"service":"crouter-ollama-heartbeat","effort_cap":"","system_order_models":"qwen4:35b-a3b-mlx"}' 0
+  '{"service":"crouter-ollama-heartbeat","effort_cap":"","system_order_models":"qwen4-35b-a3b"}' 0
 run_qwen4_case 'qwen4-uncensored renderer enables system-order preservation for KV cache' \
-  qwen4-uncensored:35b-a3b-mlx \
+  qwen4-35b-a3b-abliterated \
   '{"template":"{{ .Prompt }}","renderer":"qwen4"}' 0 \
-  '{"service":"crouter-ollama-heartbeat","effort_cap":"","system_order_models":"qwen4-uncensored:35b-a3b-mlx"}' 0
+  '{"service":"crouter-ollama-heartbeat","effort_cap":"","system_order_models":"qwen4-35b-a3b-abliterated"}' 0
 run_qwen4_case 'qwen4 without qwen4 renderer refuses preserving relay' \
-  qwen4:35b-a3b-mlx \
+  qwen4-35b-a3b \
   '{"template":"{{ .Prompt }}","renderer":"qwen3.5"}' 0 \
-  '{"service":"crouter-ollama-heartbeat","effort_cap":"","system_order_models":"qwen4:35b-a3b-mlx"}' 77
+  '{"service":"crouter-ollama-heartbeat","effort_cap":"","system_order_models":"qwen4-35b-a3b"}' 77

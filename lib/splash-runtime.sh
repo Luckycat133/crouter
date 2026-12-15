@@ -8,19 +8,19 @@ splash_model_plan() {
       _splash_target=${SPLASH_INKLING_MODEL_DIR:-$HOME/.local/share/splash/models/Inkling-2-Mini}
       _splash_draft=${SPLASH_INKLING_DRAFT_DIR:-$HOME/.local/share/splash/drafts/Inkling-2-Mini-DFlash2}
       ;;
-    hauhau/qwen3.6-35b-a3b)
+    qwen3.6-35b-a3b)
       _splash_kind=qwen36
       _splash_port=${_splash_qwen36_port:-11571}
       _splash_target=${SPLASH_QWEN36_MODEL_DIR:-$HOME/.local/share/splash/models/Qwen3.6-HauhauCS-Aggressive-oQ4-vision-MLX}
       _splash_draft=${SPLASH_QWEN36_DRAFT_DIR:-$HOME/.local/share/splash/drafts/Qwen3.6-35B-A3B-DFlash2}
       ;;
-    splash/qwen3.8-27b)
+    qwen3.8-27b)
       _splash_kind=qwen38
       _splash_port=${_splash_qwen38_port:-11572}
       _splash_target=${SPLASH_QWEN38_MODEL_DIR:-$HOME/.local/share/splash/models/Qwen3.8-27B-EigenLabs-4bit-mtp}
       _splash_draft=${SPLASH_QWEN38_DRAFT_DIR:-$HOME/.local/share/splash/drafts/Qwen3.8-27B-DFlash2}
       ;;
-    splash-huihui/qwen3.8-27b)
+    qwen3.8-27b-abliterated)
       _splash_kind=qwen38-huihui
       _splash_port=${_splash_qwen38_huihui_port:-11573}
       _splash_target=${SPLASH_QWEN38_HUIHUI_MODEL_DIR:-$HOME/.local/share/splash/models/Qwen3.8-27B-Huihui-Abliterated-MLX-4bit/4bit}
@@ -33,7 +33,7 @@ splash_model_plan() {
       _splash_draft=${SPLASH_INKLING_UNBOUND_DRAFT_DIR:-${SPLASH_INKLING_DRAFT_DIR:-$HOME/.local/share/splash/drafts/Inkling-2-Mini-DFlash2}}
       _splash_mmproj=${SPLASH_INKLING_UNBOUND_MMPROJ_FILE:-$HOME/.local/share/splash/models/Inkling-2-Mini-Unbound-v3-GGUF/mmproj-Inkling-2-Mini-Q8_0.gguf}
       ;;
-    splash/qwen4-35b-a3b)
+    qwen4-35b-a3b)
       _splash_kind=qwen4
       _splash_port=${_splash_qwen4_port:-11577}
       _splash_target=${SPLASH_QWEN4_MODEL_FILE:-${SPLASH_QWEN4_MODEL_DIR:-$HOME/.local/share/splash/models/Qwen4-35B-A3B-MLX-4bit}}

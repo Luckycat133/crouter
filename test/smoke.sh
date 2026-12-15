@@ -98,7 +98,7 @@ else
 fi
 
 _ollama_default_launch=$("$GATEWAY" ollama --version 2>&1)
-if printf '%s\n' "$_ollama_default_launch" | grep -q '^ANTHROPIC_MODEL=qwen4-uncensored:35b-a3b-mlx$' && \
+if printf '%s\n' "$_ollama_default_launch" | grep -q '^ANTHROPIC_MODEL=qwen4-35b-a3b-abliterated$' && \
    printf '%s\n' "$_ollama_default_launch" | grep -q '^CLAUDE_CODE_MAX_CONTEXT_TOKENS=1048576$'; then
   ok "Ollama help preserves the default Qwen4 MLX profile"
 else
@@ -382,7 +382,7 @@ fi
 _ollama_show=$("$GATEWAY" provider show ollama 2>&1)
 _ollama_show_rc=$?
 if [ "$_ollama_show_rc" -eq 0 ] &&
-   printf '%s\n' "$_ollama_show" | grep -q '^default:     qwen4-uncensored:35b-a3b-mlx$' &&
+   printf '%s\n' "$_ollama_show" | grep -q '^default:     qwen4-35b-a3b-abliterated$' &&
    printf '%s\n' "$_ollama_show" | grep -q '^context:     1048576 tokens$' &&
    printf '%s\n' "$_ollama_show" | grep -q '^effort:      xhigh$'; then
   ok "ollama provider display applies the default model context override"

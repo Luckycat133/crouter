@@ -44,7 +44,7 @@ let timer=setTimeout(()=>{${fail ? "console.error('fixture startup failure');pro
 process.on('SIGTERM',()=>{clearTimeout(timer);process.exit(1);});
 `);
   const target=path.join(dir,'target'),draft=path.join(dir,'draft');fs.mkdirSync(target);fs.mkdirSync(draft);
-  const child=spawn(process.execPath,[gate,'serve',session,'qwen36',path.join(dir,'state'),'hauhau/qwen3.6-35b-a3b',target,draft,String(upstream.address().port),'262144',String(process.pid),'fake-splash','10'],{stdio:['ignore','pipe','pipe']});
+  const child=spawn(process.execPath,[gate,'serve',session,'qwen36',path.join(dir,'state'),'qwen3.6-35b-a3b',target,draft,String(upstream.address().port),'262144',String(process.pid),'fake-splash','10'],{stdio:['ignore','pipe','pipe']});
   childProcesses.add(child);let err='';child.stderr.on('data',x=>err+=x);
   const exit=new Promise(resolve=>child.on('close',code=>{childProcesses.delete(child);resolve(code);}));
   const frontend=await waitFile(path.join(session,early?'owner.json':'frontend.json'));
@@ -73,7 +73,7 @@ async function stop(instance) {
 
   seen=[];const cancelled=await start(800);const pending=request(cancelled.frontend.url,'cancelled-body');pending.response.catch(()=>{});pending.req.destroy();await pause(1000);assert.equal(seen.length,0);await stop(cancelled);console.log('ok - cancelled loading request never reaches native backend');
 
-  seen=[];const mismatch=await start(700,131072);const rejected=await request(mismatch.frontend.url).response;assert.equal(rejected.status,503);assert.match(rejected.body,/131072/);assert.match(rejected.body,/SPLASH_WAIT_FOR_READY=1 crouter splash --model hauhau\/qwen3.6-35b-a3b/);assert.equal(seen.length,0);await stop(mismatch);console.log('ok - reduced automatic context fails closed without truncation or forwarding');
+  seen=[];const mismatch=await start(700,131072);const rejected=await request(mismatch.frontend.url).response;assert.equal(rejected.status,503);assert.match(rejected.body,/131072/);assert.match(rejected.body,/SPLASH_WAIT_FOR_READY=1 crouter splash --model qwen3\.6-35b-a3b/);assert.equal(seen.length,0);await stop(mismatch);console.log('ok - reduced automatic context fails closed without truncation or forwarding');
 
   const warm=await start(0,131072);assert.equal(warm.frontend.context,131072);assert.equal(warm.frontend.loading,false);assert.equal((await request(warm.frontend.url).response).status,202);await stop(warm);console.log('ok - already ready backend supplies actual client context');
 

@@ -89,7 +89,7 @@ NODE
 for provider in llama-cpp mlx-vlm; do
   case $provider in
     llama-cpp) model=inkling-2-mini-unbound-v3; context=524288 ;;
-    mlx-vlm) model=inkling-2-mini:latest; context=1048576 ;;
+    mlx-vlm) model=inkling-2-mini; context=1048576 ;;
   esac
   invoke "$provider" --plan > "$TMP_DIR/plan.json"
   assert_plan "$TMP_DIR/plan.json" "$model" "$context" unknown

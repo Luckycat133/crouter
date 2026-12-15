@@ -7,8 +7,8 @@ const path=require('node:path');
 const {spawn}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
 const home=fs.mkdtempSync(path.join(os.tmpdir(),'crouter-songe-test-'));
-const raw='hauhau/qwen3.6-35b-a3b',alias='songe/qwen3.6-35b-a3b';
-const otherRaw='publisher/other-dense-model',otherAlias='songe/other-dense-model';
+const raw='qwen3.6-35b-a3b',alias='qwen3.6-35b-a3b';
+const otherRaw='other-dense-model',otherAlias='other-dense-model';
 const calls=[];
 let server,delayCatalog=0,catalogResponseAt=0;
 function run(args,extra={}) {
@@ -26,7 +26,7 @@ function run(args,extra={}) {
   fs.writeFileSync(path.join(home,'claude'),`#!${process.execPath}\n`+String.raw`
 const http=require('node:http');
 const clientStartedAt=Date.now();
-const body={model:process.env.ANTHROPIC_MODEL||'hauhau/qwen3.6-35b-a3b',max_tokens:37,stream:false,
+const body={model:process.env.ANTHROPIC_MODEL||'qwen3.6-35b-a3b',max_tokens:37,stream:false,
  system:'System rules',messages:[{role:'user',content:'Tool test'}],
  tools:[{name:'inspect_state',description:'Read state',input_schema:{type:'object',properties:{key:{type:'string'}},required:['key']}}]};
 const req=http.request(new URL('/v1/messages',process.env.ANTHROPIC_BASE_URL),{method:'POST',headers:{'Content-Type':'application/json'}},res=>{

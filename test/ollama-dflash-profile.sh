@@ -10,7 +10,7 @@ case $EXTRA_ENV in
   *CLAUDE_CODE_MAX_OUTPUT_TOKENS=*) fail 'profiles must not inject an output cap' ;;
 esac
 _base_extra_env=$EXTRA_ENV
-[ "$MODEL" = qwen4-uncensored:35b-a3b-mlx ] || fail 'default must select qwen4-uncensored:35b-a3b-mlx'
+[ "$MODEL" = qwen4-35b-a3b-abliterated ] || fail 'default must select qwen4-35b-a3b-abliterated'
 [ "$EFFORT" = xhigh ] || fail 'default must request Qwen4 maximum xhigh'
 apply_model_context_override "$MODEL"
 apply_model_self_route "$MODEL"
@@ -38,8 +38,8 @@ nohup() { fail 'must not spawn a real process'; }
 lsof() { fail 'must not inspect real listeners'; }
 sleep() { fail 'must not wait on a real process'; }
 
-_main_model=qwen4-uncensored:35b-a3b-mlx
-CROUTER_TEST_EFFORT_CAP= CROUTER_TEST_SYSTEM_ORDER=qwen4-uncensored:35b-a3b-mlx
+_main_model=qwen4-35b-a3b-abliterated
+CROUTER_TEST_EFFORT_CAP= CROUTER_TEST_SYSTEM_ORDER=qwen4-35b-a3b-abliterated
 ollama_model_plan "$_main_model"
 eval "$PRE_START"
 [ "$EFFORT" = xhigh ] || fail 'Qwen4 uncensored plan must select xhigh'

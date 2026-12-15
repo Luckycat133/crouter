@@ -86,13 +86,13 @@ assert_launch() {
 }
 
 pricing=0 songe=0 huihui_mlx=0
-for requested in qwen4-uncensored qwen4-uncensored:35b-a3b-mlx qwen4-uncensored:35b-a3b-mlx:latest \
-  qwen4 qwen4:35b-a3b-mlx qwen4:35b-a3b-mlx:latest inkling-2-mini:latest inkling-unbound inkling-2-mini-unbound-v3; do
+for requested in qwen4-uncensored qwen4-35b-a3b-abliterated qwen4-uncensored:35b-a3b-mlx:latest \
+  qwen4 qwen4-35b-a3b qwen4:35b-a3b-mlx:latest inkling-2-mini inkling-unbound inkling-2-mini-unbound-v3; do
   expected=$requested effort=xhigh
   case $requested in
-    qwen4-uncensored|qwen4-uncensored:35b-a3b-mlx:latest) expected=qwen4-uncensored:35b-a3b-mlx ;;
-    qwen4|qwen4:35b-a3b-mlx:latest) expected=qwen4:35b-a3b-mlx ;;
-    inkling-2-mini:latest) effort=max ;;
+    qwen4-uncensored|qwen4-uncensored:35b-a3b-mlx:latest) expected=qwen4-35b-a3b-abliterated ;;
+    qwen4|qwen4:35b-a3b-mlx:latest) expected=qwen4-35b-a3b ;;
+    inkling-2-mini) effort=max ;;
     inkling-unbound|inkling-2-mini-unbound-v3) expected=inkling-2-mini-unbound-v3; effort=max ;;
   esac
   origin=http://127.0.0.1:11435
@@ -101,24 +101,24 @@ for requested in qwen4-uncensored qwen4-uncensored:35b-a3b-mlx qwen4-uncensored:
   [ ! -e "$TMP_DIR/spy" ] || fail 'pure plan started auth, assets, services or network'
   assert_launch ollama "$requested" "$expected" 128000 1048576
 done
-write_selection ollama qwen4:35b-a3b-mlx '' 1048576
+write_selection ollama qwen4-35b-a3b '' 1048576
 printf 'openrouter\n' > "$TMP_DIR/state/crouter/selection"
 invoke ollama --plan > "$TMP_DIR/default.json"
-assert_plan "$TMP_DIR/default.json" qwen4:35b-a3b-mlx xhigh http://127.0.0.1:11435 unknown 1048576
+assert_plan "$TMP_DIR/default.json" qwen4-35b-a3b xhigh http://127.0.0.1:11435 unknown 1048576
 [ "$(cat "$TMP_DIR/state/crouter/selection")" = openrouter ] || fail 'bare crouter target changed'
 [ ! -e "$TMP_DIR/spy" ] || fail 'remembered plan started a resource'
 
-write_selection ollama qwen4-uncensored:35b-a3b-mlx '' 1048576
+write_selection ollama qwen4-35b-a3b-abliterated '' 1048576
 cat > "$TMP_DIR/bin/ollama" <<'OLLAMA'
 #!/bin/sh
 [ "$1" = list ] || exit 97
-printf 'NAME ID SIZE MODIFIED\nqwen4-uncensored:35b-a3b-mlx dummy 35G now\ninkling-2-mini:latest old 20G now\n'
+printf 'NAME ID SIZE MODIFIED\nqwen4-35b-a3b-abliterated dummy 35G now\ninkling-2-mini old 20G now\n'
 OLLAMA
 chmod +x "$TMP_DIR/bin/ollama"
 invoke all --check > "$TMP_DIR/unified"
 grep -q '^ollama:' "$TMP_DIR/unified" || fail 'unified fixture omitted the Ollama provider'
 invoke provider show ollama > "$TMP_DIR/ollama-metadata"
-grep -Fq 'qwen4-uncensored:35b-a3b-mlx' "$TMP_DIR/ollama-metadata" || fail 'model seeds omitted qwen4-uncensored'
+grep -Fq 'qwen4-35b-a3b-abliterated' "$TMP_DIR/ollama-metadata" || fail 'model seeds omitted qwen4-35b-a3b-abliterated'
 [ ! -e "$TMP_DIR/spy" ] || fail 'unified validation started a resource'
 huihui_mlx=0
 pricing=1 songe=1
@@ -138,7 +138,7 @@ NODE
 [ ! -e "$TMP_DIR/spy" ] || fail 'save-only persisted or started a service budget'
 
 for provider in ollama bonsai; do
-  case $provider in ollama) model=qwen4:35b-a3b-mlx; effort=xhigh; origin=http://127.0.0.1:11435; ctx=1048576 ;;
+  case $provider in ollama) model=qwen4-35b-a3b; effort=xhigh; origin=http://127.0.0.1:11435; ctx=1048576 ;;
     bonsai) model=ternary-bonsai-2.5-27b; effort=max; origin=http://127.0.0.1:11439; ctx=262144 ;; esac
   write_selection "$provider" "$model" 8192 "$ctx"
   invoke "$provider" --plan > "$TMP_DIR/limited.json"
@@ -167,7 +167,7 @@ ROOT_DIR="$REPO" PROVIDERS_DIR="$REPO/providers" STATE_DIR="$TMP_DIR/registry" \
   die() { printf "%s\n" "$*" >&2; exit 1; }
   . "$ROOT_DIR/lib/provider.sh"
   load_provider ollama
-  ollama_model_plan qwen4-uncensored:35b-a3b-mlx
+  ollama_model_plan qwen4-35b-a3b-abliterated
   [ "$CLIENT_OUTPUT_TOKENS" = 128000 ]
   ollama_model_plan unrelated-model
   [ -z "$CLIENT_OUTPUT_TOKENS" ]

@@ -154,7 +154,7 @@ if run --model unconfigured-model --plan > "$TMP_DIR/wrong" 2> "$TMP_DIR/wrong-e
 invoke mlx-vlm --plan > "$TMP_DIR/stock.json"
 node - "$TMP_DIR/stock.json" <<'NODE'
 const assert = require('node:assert/strict'); const p = require(process.argv[2]);
-assert.equal(p.model, 'inkling-2-mini:latest'); assert.equal(p.source.origin, 'http://127.0.0.1:11440');
+assert.equal(p.model, 'inkling-2-mini'); assert.equal(p.source.origin, 'http://127.0.0.1:11440');
 NODE
 state_dir="$TMP_DIR/state-1m" configured_context=1048576
 run --plan > "$TMP_DIR/plan-1m.json"

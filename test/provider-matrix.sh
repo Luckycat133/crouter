@@ -32,8 +32,8 @@ for field in CLAUDE_CONFIG_DIR ANTHROPIC_FOUNDRY_RESOURCE ANTHROPIC_FOUNDRY_BASE
 load_provider ollama
 [ "$BASE_URL" = http://127.0.0.1:11435 ] || die 'Ollama relay base changed'
 [ "$CONTEXT_TOKENS" = 1048576 ] || die 'Ollama default context changed'
-word ollama 'qwen4-uncensored:35b-a3b-mlx=1048576' "$MODEL_CONTEXT_OVERRIDES"
-word ollama 'qwen4-uncensored:35b-a3b-mlx' "$MODEL_SELF_ROUTE_MODELS"
+word ollama 'qwen4-35b-a3b-abliterated=1048576' "$MODEL_CONTEXT_OVERRIDES"
+word ollama 'qwen4-35b-a3b-abliterated' "$MODEL_SELF_ROUTE_MODELS"
 printf '%s' "$PRE_START" | grep -Fq 'OLLAMA_HEARTBEAT_INTERVAL_MS=60000' || die 'missing local heartbeat interval'
 printf '%s' "$POST_STOP" | grep -q '_OLLAMA_HEARTBEAT_PROXY_PID' || die 'local cleanup absent'
 for pattern in 'ANTHROPIC_AUTH_TOKEN=ollama' 'ANTHROPIC_API_KEY=' 'API_TIMEOUT_MS=1800000' 'CLAUDE_STREAM_IDLE_TIMEOUT_MS=1800000'; do printf '%s\n' "$EXTRA_ENV" | grep -Fxq "$pattern" || die "local environment: $pattern"; done

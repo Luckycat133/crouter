@@ -103,7 +103,7 @@ chmod +x "$TMP_DIR/bin/"* "$TMP_DIR/claude"
 unset MLX_TEMPERATURE MLX_TOP_P MLX_TOP_K MLX_MIN_P MLX_MAX_OUTPUT_TOKENS MLX_REASONING_EFFORT APC_ENABLED APC_MEMORY_MAX_GB
 invoke() {
   HOME="$TMP_DIR/home" XDG_STATE_HOME="$TMP_DIR/state" USER=crouter-fixture \
-    FIXTURE_DIR="$TMP_DIR" FIXTURE_MODEL="${fixture_model:-inkling-2-mini:latest}" \
+    FIXTURE_DIR="$TMP_DIR" FIXTURE_MODEL="${expected_model:-inkling-2-mini}" \
     FIXTURE_NATIVE_STATE="${native_state:-compatible}" FIXTURE_ADAPTER_STATE="${adapter_state:-absent}" \
     INKLING_MLX_RUNTIME_DIR="$RUNTIME" CLAUDE_BIN="$TMP_DIR/claude" PATH="$TMP_DIR/bin:$PATH" \
     "${TEST_SHELL:-sh}" "$REPO/bin/crouter" "$@"
@@ -112,19 +112,20 @@ run() { invoke mlx-vlm "$@"; }
 invoke list > "$TMP_DIR/providers"
 grep -Eq '^mlx-vlm[[:space:]]' "$TMP_DIR/providers" || fail 'independent provider was not discovered'
 invoke models mlx-vlm --list > "$TMP_DIR/catalog"
-grep -Fq inkling-2-mini:latest "$TMP_DIR/catalog" || fail 'default Inkling missing from static catalog'
+grep -Fq inkling-2-mini "$TMP_DIR/catalog" || fail 'default Inkling missing from static catalog'
 run --plan > "$TMP_DIR/default.json"
 node - "$TMP_DIR/default.json" <<'NODE'
 const assert = require('node:assert/strict');
 const plan = require(process.argv[2]);
-assert.equal(plan.model, 'inkling-2-mini:latest');
+assert.equal(plan.model, 'inkling-2-mini');
 assert.equal(plan.source.provider, 'mlx-vlm');
 NODE
 for fixture_model in inkling-2-mini inkling-2-mini:latest; do
+  expected_model=inkling-2-mini
   run --model "$fixture_model" --plan > "$TMP_DIR/fresh.json"
   run --model "$fixture_model" --apply-only > "$TMP_DIR/saved"
   run --plan > "$TMP_DIR/remembered.json"
-  node - "$TMP_DIR/fresh.json" "$TMP_DIR/remembered.json" "$fixture_model" <<'NODE'
+  node - "$TMP_DIR/fresh.json" "$TMP_DIR/remembered.json" "$expected_model" <<'NODE'
 const assert = require('node:assert/strict');
 const [fresh, saved, model] = process.argv.slice(2);
 for (const file of [fresh, saved]) {
@@ -138,7 +139,7 @@ for (const file of [fresh, saved]) {
   assert.deepEqual(plan.services, ['inkling-mlx-vlm']);
 }
 NODE
-  [ "$(cat "$TMP_DIR/state/crouter/last-model-mlx-vlm")" = "$fixture_model" ] || fail 'selection was saved under another provider'
+  [ "$(cat "$TMP_DIR/state/crouter/last-model-mlx-vlm")" = "$expected_model" ] || fail 'selection was saved under another provider'
 done
 # Actual Ollama model names are now generic. The retired switch must not
 # redirect a real installed name into the MLX provider or inherit its limits.
@@ -148,18 +149,16 @@ for old_flag in 0 1; do
     invoke ollama --model "$fixture_model" --plan > "$TMP_DIR/legacy-output"
     node - "$TMP_DIR/legacy-output" "$fixture_model" <<'NODE'
 const assert=require('node:assert/strict');const p=JSON.parse(require('node:fs').readFileSync(process.argv[2],'utf8'));
-assert.equal(p.model,process.argv[3]);assert.equal(p.source.provider,'ollama');
+assert.equal(p.model,'inkling-2-mini');assert.equal(p.source.provider,'ollama');
 assert.equal(p.source.origin,'http://127.0.0.1:11435');
-if (process.argv[3] === 'inkling-2-mini') {
-  assert.equal(p.effort,null);assert.equal(p.contextTokens,null);
-} else {
-  assert.equal(p.effort,'max');assert.equal(p.contextTokens,1048576);
-}
+    if (process.argv[3].startsWith('inkling-2-mini')) {
+      assert.equal(p.effort,'max');assert.equal(p.contextTokens,1048576);
+    }
 NODE
   done
   invoke ollama --model inkling-2-mini:latest --apply-only > "$TMP_DIR/legacy-output"
 done
-[ "$(cat "$TMP_DIR/state/crouter/last-model-ollama")" = inkling-2-mini:latest ] || fail 'generic Ollama model selection was not saved'
+[ "$(cat "$TMP_DIR/state/crouter/last-model-ollama")" = inkling-2-mini ] || fail 'generic Ollama model selection was not saved'
 if run --model another-model --plan > "$TMP_DIR/unknown-output" 2> "$TMP_DIR/unknown-error"; then fail 'native provider accepted another model'; fi
 (
   ROOT_DIR=$REPO PROVIDERS_DIR=$REPO/providers STATE_DIR=$TMP_DIR/empty-state
@@ -176,14 +175,15 @@ if run --model another-model --plan > "$TMP_DIR/unknown-output" 2> "$TMP_DIR/unk
 printf 'ok    independent MLX-VLM discovery, catalog, 1M plans, saved IDs and legacy rejection stay offline\n'
 
 for fixture_model in inkling-2-mini inkling-2-mini:latest; do
+  expected_model=inkling-2-mini
   for native_state in compatible absent; do
     adapter_state=absent
     rm -f "$TMP_DIR/adapter-pid" "$TMP_DIR/native-pid"
     run --model "$fixture_model" --once > "$TMP_DIR/output" 2> "$TMP_DIR/error" || { cat "$TMP_DIR/error" >&2; fail 'mocked native launch failed'; }
-    grep -Fxq "model=$fixture_model" "$TMP_DIR/output"
+    grep -Fxq "model=$expected_model" "$TMP_DIR/output"
     grep -Fxq 'base=http://127.0.0.1:11440' "$TMP_DIR/output"
     grep -Fxq 'context=1048576' "$TMP_DIR/output"
-    grep -Fxq "tiers=$fixture_model,$fixture_model,$fixture_model,$fixture_model" "$TMP_DIR/output"
+    grep -Fxq "tiers=$expected_model,$expected_model,$expected_model,$expected_model" "$TMP_DIR/output"
     grep -Fxq 'private=clean' "$TMP_DIR/output"
     [ -s "$TMP_DIR/adapter-pid" ] || fail 'owned adapter was not started'
     ! kill -0 "$(cat "$TMP_DIR/adapter-pid")" 2>/dev/null || fail 'owned adapter was not cleaned'
