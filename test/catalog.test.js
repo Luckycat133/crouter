@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
-const {execFile, execFileSync} = require('node:child_process');
+const {execFile, execFileSync, spawnSync} = require('node:child_process');
 const {once} = require('node:events');
 const {promisify} = require('node:util');
 const {normalizeModels, pricingOf, isFree, fmtPrice, requestJson, loadCatalog, scopeKey} = require('../lib/catalog.js');
@@ -108,6 +108,54 @@ test('model state binds context to exact selected model and clears unknown', (t)
   state('write-if-current', 'demo', 'slow-launch', '', '', revision);
   assert.equal(fs.readFileSync(paths.model, 'utf8'), 'later-default\n');
   assert.equal(readContext('demo', 'later-default'), 4096);
+});
+
+test('planning and saving preserve tighter limits on transient or malformed state reads', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'saved-limits-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  for (const folder of ['bin', 'lib']) fs.cpSync(path.join(__dirname, '..', folder), path.join(dir, folder), {recursive: true});
+  fs.mkdirSync(path.join(dir, 'providers'));
+  fs.writeFileSync(path.join(dir, 'providers/demo.sh'), [
+    'PROVIDER_NAME=demo', 'BASE_URL=https://unused.invalid', 'MODEL=standard', 'AUTH_MODE=none',
+    'MODELS_DISCOVERY=static', 'CONTEXT_TOKENS=65536', 'MAX_OUTPUT_TOKENS=8192',
+  ].join('\n') + '\n');
+  const env = {HOME: dir, PATH: process.env.PATH, NODE_BIN: process.execPath, XDG_STATE_HOME: dir};
+  const cli = (action, extra = {}) => spawnSync('sh', [path.join(dir, 'bin/crouter'), 'demo', '--model', 'standard', action],
+    {env: {...env, ...extra}, encoding: 'utf8'});
+  const state = path.join(dir, 'crouter');
+  const record = path.join(state, 'selection-demo.json');
+  const context = path.join(state, 'demo-context');
+  execFileSync(process.execPath, [path.join(dir, 'lib/model-state.js'), 'write-default', 'demo', 'standard', '4096', '512'], {env});
+  const snapshot = () => fs.readdirSync(state).sort().map((name) => [name, fs.readFileSync(path.join(state, name), 'utf8')]);
+  const fault = path.join(dir, 'fault.cjs');
+  fs.writeFileSync(fault, `
+    const fs = require('node:fs'), read = fs.readFileSync;
+    fs.readFileSync = (file, ...args) => {
+      if (process.argv[2] === 'limits' && file === process.env.FAIL_READ)
+        throw Object.assign(new Error('fixture'), {code: 'EIO'});
+      return read(file, ...args);
+    };`);
+  function rejected(file) {
+    const before = snapshot();
+    for (const action of ['--plan', '--apply-only']) {
+      const result = cli(action, file ? {NODE_OPTIONS: '--require=' + JSON.stringify(fault), FAIL_READ: file} : {});
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /cannot read saved model limits/);
+      assert.equal(result.stdout, '');
+      assert.deepEqual(snapshot(), before);
+    }
+  }
+  rejected(record);
+  assert.equal(cli('--apply-only').status, 0);
+  const saved = JSON.parse(fs.readFileSync(record, 'utf8'));
+  assert.deepEqual([saved.context_length, saved.max_output_tokens], [4096, 512]);
+  fs.writeFileSync(record, '{');
+  rejected();
+  fs.unlinkSync(record);
+  rejected(context);
+  assert.equal(JSON.parse(cli('--plan').stdout).contextTokens, 4096);
+  fs.unlinkSync(context);
+  assert.equal(JSON.parse(cli('--plan').stdout).contextTokens, 65536);
 });
 
 test('CAT-06: directory, home inventory, plan and live unified list share one scoped cache', async (t) => {

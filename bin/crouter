@@ -173,12 +173,7 @@ cmd_run() {
   done
   if [ "$_model_set" -eq 1 ]; then :
   elif [ -n "$_pos_model" ]; then _main_model=$_pos_model
-  else
-    _main_model=$MODEL
-    _remembered=$(load_last_selected_model "$PROVIDER_NAME")
-    [ -z "$_remembered" ] || _main_model=$_remembered
-  fi
-  if [ "$_browse" -eq 1 ] && [ "$_bypass_auth" -eq 0 ]; then
+  elif [ "$_browse" -eq 1 ] && [ "$_bypass_auth" -eq 0 ]; then
     # Directory access may resolve a directory credential, but it never starts
     # PRE_START, inference proxies, MCP servers or Claude.
     if [ "$_refresh" -eq 1 ]; then
@@ -189,6 +184,15 @@ cmd_run() {
     if [ "$_pick_rc" -eq 2 ]; then info "$PROVIDER_NAME: model selection cancelled; nothing was started"; return 0; fi
     [ "$_pick_rc" -eq 0 ] || return "$_pick_rc"
     [ -n "$_main_model" ] || die 'no model selected'
+  else
+    _main_model=$MODEL
+    if ! _remembered=$(load_last_selected_model "$PROVIDER_NAME"); then
+      # Help/version can proceed, but a plan, launch or save must not silently switch models.
+      if [ "$_bypass_auth" -eq 0 ] || [ "$_show_plan" -eq 1 ]; then
+        die "cannot read saved model for '$PROVIDER_NAME'; retry or select a model explicitly"
+      fi
+    fi
+    [ -z "$_remembered" ] || _main_model=$_remembered
   fi
   build_launch_plan "$_main_model" || return $?
   if [ "$_show_plan" -eq 1 ]; then show_launch_plan "$@"; return $?; fi

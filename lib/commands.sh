@@ -137,7 +137,7 @@ cmd_doctor() {
   case ${1:-} in -h|--help) usage_doctor; return 0 ;; -*) die "doctor: unknown argument '$1' (try: crouter doctor [<provider>])" ;; esac
   _fail=0
   info Environment
-  if [ -n "$CLAUDE_BIN" ] && [ -x "$CLAUDE_BIN" ]; then info "ok    claude binary: $CLAUDE_BIN"
+  if [ -f "$CLAUDE_BIN" ] && [ -x "$CLAUDE_BIN" ]; then info "ok    claude binary: $CLAUDE_BIN"
   else info 'FAIL  claude binary not found (set CLAUDE_BIN in config.sh)'; _fail=1; fi
   if [ -f "$ROOT_DIR/config.sh" ]; then info "ok    config: $ROOT_DIR/config.sh"
   else info 'note  no config.sh (using defaults; copy config.example.sh if needed)'; fi

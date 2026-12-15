@@ -213,7 +213,8 @@ build_launch_plan() {
   # Provider policy supplies the static ceiling. Model-bound user settings
   # and fresh catalog limits may reduce it, but must never be raised by it.
   apply_model_context_override "$LAUNCH_MODEL"
-  _lp_limits=$(model_state_limits "$PROVIDER_NAME" "$LAUNCH_MODEL")
+  _lp_limits=$(model_state_limits "$PROVIDER_NAME" "$LAUNCH_MODEL") ||
+    die "cannot read saved model limits for '$PROVIDER_NAME'; check the local model state and retry"
   IFS=' ' read -r _lp_context _lp_output _lp_catalog_context _lp_catalog_output LAUNCH_SELECTION_REVISION <<EOF
 $_lp_limits
 EOF
@@ -300,7 +301,7 @@ crouter_model_state_file() { printf '%s/crouter/last-model-%s' "${XDG_STATE_HOME
 load_last_selected_model() {
   _clsm_file=$(crouter_model_state_file "$1")
   [ -f "$_clsm_file" ] && [ ! -L "$_clsm_file" ] || return 0
-  _clsm_model=$(cat "$_clsm_file") || return 0
+  _clsm_model=$(cat "$_clsm_file" 2>/dev/null) || return 1
   case $_clsm_model in ''|*[!A-Za-z0-9._:/@_\[\]-]*) return 0 ;; esac
   printf '%s' "$_clsm_model"
 }

@@ -57,6 +57,32 @@ run demo --model small --apply-only >/dev/null
 [ ! -e "$SPY" ] || fail 'apply-only executed a hook/auth/asset/launch'
 [ "$(cat "$XDG_STATE_HOME/crouter/last-model-demo")" = small ] || fail 'model not saved'
 [ "$(cat "$XDG_STATE_HOME/crouter/demo-context")" = 4096 ] || fail 'model override not saved'
+# A transient read error is not the same as never having selected a model.
+mkdir "$TMP_DIR/read-error"
+cat > "$TMP_DIR/read-error/cat" <<'CAT'
+#!/bin/sh
+if [ "$#" -eq 1 ] && [ "$1" = "$XDG_STATE_HOME/crouter/last-model-demo" ]; then
+  printf 'partial'
+  exit 1
+fi
+command -p cat "$@"
+CAT
+chmod +x "$TMP_DIR/read-error/cat"
+(
+  PATH="$TMP_DIR/read-error:$PATH"
+  before=$(cksum "$XDG_STATE_HOME/crouter/"*)
+  for action in --plan --apply-only --set-default --once; do
+    if run demo "$action" > "$TMP_DIR/out" 2> "$TMP_DIR/err"; then fail "$action ignored unreadable model"; fi
+    grep -q 'cannot read saved model' "$TMP_DIR/err" || fail "missing diagnostic for $action"
+    [ ! -s "$TMP_DIR/out" ] || fail "misleading output for $action"
+  done
+  run demo --model large --plan >/dev/null
+  [ "$before" = "$(cksum "$XDG_STATE_HOME/crouter/"*)" ] || fail 'read error changed state'
+  [ ! -e "$SPY" ] || fail 'read error reached launch'
+)
+run demo --plan > "$TMP_DIR/retry.json"
+run demo --model small --plan > "$TMP_DIR/explicit.json"
+cmp "$TMP_DIR/retry.json" "$TMP_DIR/explicit.json" || fail 'read retry lost model'
 run demo --model unknown --apply-only >/dev/null
 [ ! -e "$XDG_STATE_HOME/crouter/demo-context" ] || fail 'old context survived unknown'
 [ ! -e "$SPY" ] || fail 'unknown save executed side effects'
