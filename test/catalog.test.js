@@ -30,6 +30,8 @@ test('prices: no slug inference, no partial/free or malformed-number inference',
   assert.equal(isFree({pricing: {prompt: '0', completion: '0'}}), true);
   assert.equal(fmtPrice({pricing: {input: '0.000001', output: '0.000002'}}), '$1.00/$2.00');
   assert.equal(fmtPrice({pricing: {prompt: '0garbage', completion: '0'}}), 'unknown');
+  assert.equal(fmtPrice({pricing: {input: false, output: 0}}), 'unknown');
+  assert.equal(fmtPrice({pricing: {prompt: ' 1e-6 ', completion: '+.000002'}}), '$1.00/$2.00');
   assert.equal(fmtPrice({pricing: [{prompt_tokens_threshold: 0, input_price: 0, output_price: 0}]}), 'FREE');
   assert.equal(pricingOf({pricing: {prompt: -1, completion: 0}}).prompt, null);
 });
@@ -39,6 +41,53 @@ async function server(t, handler) {
   t.after(() => { srv.closeAllConnections(); srv.close(); });
   return `http://127.0.0.1:${srv.address().port}`;
 }
+test('catalog CLI reserves the free filter for explicit zero rates and base tiers', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-price-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  for (const folder of ['bin', 'lib']) {
+    fs.cpSync(path.join(__dirname, '..', folder), path.join(dir, folder), {recursive: true});
+  }
+  fs.mkdirSync(path.join(dir, 'providers'));
+  fs.writeFileSync(path.join(dir, 'providers', 'demo.sh'), [
+    'PROVIDER_NAME=demo', 'MODEL=declared', 'AUTH_MODE=none', 'BASE_URL="$FIXTURE_CATALOG"',
+    'MODELS_DISCOVERY=remote', 'MODELS_API_URL="$FIXTURE_CATALOG/v1/models"',
+  ].join('\n') + '\n');
+  const models = [
+    {id: 'known-zero-numbers', pricing: {prompt: 0, completion: 0}},
+    {id: 'known-zero-decimals', pricing: {input: '0.0', output: ' 0e-8 '}},
+    {id: 'known-charged', pricing: {prompt: '1e-6', completion: '0'}},
+    {id: 'unknown-bool', pricing: {prompt: false, completion: 0}},
+    {id: 'unknown-array', pricing: {input: [0], output: '0'}},
+    {id: 'unknown-hex', pricing: {prompt: '0x0', completion: 0}},
+    {id: 'unknown-fraction-underflow', pricing: {prompt: '1e-999', completion: 0}},
+    {id: 'unknown-tier-null', pricing: [{prompt_tokens_threshold: null, input_price: 0, output_price: 0}]},
+    {id: 'unknown-tier-empty', pricing: [{prompt_tokens_threshold: '', input_price: 0, output_price: 0}]},
+    {id: 'known-zero-base-tier', pricing: [
+      {prompt_tokens_threshold: false, input_price: 1, output_price: 1},
+      {prompt_tokens_threshold: '0', input_price: 0, output_price: '0'},
+      {prompt_tokens_threshold: 1000, input_price: 1, output_price: 1},
+    ]},
+  ];
+  let hits = 0;
+  const base = await server(t, (req, res) => {
+    assert.equal(req.method, 'GET');
+    assert.equal(req.url, '/v1/models');
+    assert.equal(req.headers.authorization, undefined);
+    hits++;
+    res.end(JSON.stringify({data: models}));
+  });
+  const env = {HOME: dir, XDG_STATE_HOME: dir, PATH: process.env.PATH, NODE_BIN: process.execPath, FIXTURE_CATALOG: base};
+  const exec = promisify(execFile);
+  const run = async (...options) => {
+    const {stdout} = await exec(process.env.TEST_SHELL || 'sh',
+      [path.join(dir, 'bin', 'crouter'), 'models', 'demo', ...options], {cwd: dir, env, timeout: 10000});
+    return JSON.parse(stdout).map((model) => model.id);
+  };
+  assert.deepEqual(await run('--list', '--refresh'), models.map((model) => model.id));
+  assert.deepEqual(await run('--list-free', '--refresh'), ['known-zero-numbers', 'known-zero-decimals', 'known-zero-base-tier']);
+  assert.deepEqual(await run('--list-free'), ['known-zero-numbers', 'known-zero-decimals', 'known-zero-base-tier']);
+  assert.equal(hits, 2, 'cached read should not make a new directory request');
+});
 test('query and explicit x-api-key are preserved; origin mismatches do not send', async (t) => {
   let hits = 0;
   const base = await server(t, (req, res) => {
