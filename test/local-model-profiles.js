@@ -56,5 +56,32 @@ try {
  ]) {registered=invoke(args);assert.notEqual(registered.status,0,registered.stdout);assert.equal(fs.readFileSync(registerFile,'utf8'),beforeRegister);}
  assert.equal(fs.existsSync(registerFile+'.lock'),false);ok('duplicate, invalid source, invalid tuning and malformed registration never mutate configuration');
  fs.writeFileSync(registerFile+'.lock','different writer',{flag:'wx',mode:0o600});registered=invoke(['mlx-vlm','competing','--source',spaceModel]);assert.notEqual(registered.status,0);assert.match(registered.stderr,/locked by another writer/);assert.equal(fs.readFileSync(registerFile,'utf8'),beforeRegister);assert.equal(fs.readFileSync(registerFile+'.lock','utf8'),'different writer');fs.unlinkSync(registerFile+'.lock');ok('competing writer is rejected without removing its lock or overwriting profiles');
+
+ // Exercise the public shell entry point with a real file, not only the JS helper.
+ const cli=path.resolve(__dirname,'../bin/crouter');
+ const cliEnv={PATH:process.env.PATH,NODE_BIN:process.execPath,HOME:registrationHome,
+  XDG_CONFIG_HOME:registerEnv.XDG_CONFIG_HOME,XDG_STATE_HOME:path.join(registrationHome,'state')};
+ const cliAdd=(id,...args)=>spawnSync(cli,['models','mlx-vlm','--add-local',id,'--source',spaceModel,...args],
+  {cwd:registrationHome,env:cliEnv,encoding:'utf8'});
+ const utf8Fixture=suffix=>Buffer.concat([
+  Buffer.from('{"schema":1,"models":[{"provider":"mlx-vlm","id":"existing","source":"/fixture/models/'),
+  suffix,Buffer.from('"}]}\n')
+ ]);
+ for(const raw of [Buffer.from([0xff]),Buffer.from([0xe4,0xb8])]) {
+  const corrupt=utf8Fixture(raw);fs.writeFileSync(registerFile,corrupt);
+  for(const [id,args] of [['fresh',[]],['existing',['--replace']]]) {
+   const result=cliAdd(id,...args);
+   assert.equal(result.status,1,result.stdout||result.stderr);
+   assert.match(result.stderr,/not valid UTF-8/);
+   assert.deepEqual(fs.readFileSync(registerFile),corrupt);
+   assert.deepEqual(fs.readdirSync(path.dirname(registerFile)),['local-models.json']);
+  }
+ }
+ fs.writeFileSync(registerFile,utf8Fixture(Buffer.from('中文�')));
+ const result=cliAdd('fresh');assert.equal(result.status,0,result.stderr);
+ const updated=JSON.parse(fs.readFileSync(registerFile,'utf8'));
+ assert.equal(updated.models[0].source,'/fixture/models/中文�');
+ assert.deepEqual(updated.models.map(x=>x.id),['existing','fresh']);
+ ok('public registration rejects invalid UTF-8 without rewriting bytes, but preserves literal Unicode replacement characters');
  console.log('PASS local model profiles '+groups+' groups');
 } finally {fs.rmSync(root,{recursive:true,force:true});}
