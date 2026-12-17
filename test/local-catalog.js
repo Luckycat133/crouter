@@ -106,6 +106,32 @@ let server,songeServer;const sockets=new Set();
   assert.equal(calls.length,beforeDisabled,'disabled provider must not receive metadata requests');
   const blockedLaunch=await run({CROUTER_DISABLED_PROVIDERS:'ollama'},['ollama','--check']);
   assert.notEqual(blockedLaunch.code,0);assert.match(blockedLaunch.stderr,/provider 'ollama' is disabled/);
+  const sameModelRows=[
+    {id:'songe/exposed-small',root:'publisher/shared',context_length:32768,max_output_tokens:16384},
+    {id:'songe/exposed-large',root:'publisher/shared',context_length:131072,max_output_tokens:4096},
+    {id:'songe/exposed-unknown',root:'publisher/shared'},
+    {id:'songe/separate',root:'publisher/separate',context_length:65536,max_output_tokens:8192}
+  ];
+  songeServer.removeAllListeners('request');
+  let responseRows=sameModelRows;
+  songeServer.on('request',(req,res)=>{
+    songeCalls.push({url:req.url,method:req.method,authorization:req.headers.authorization});
+    res.end(JSON.stringify({data:responseRows}));
+  });
+  for(const order of [sameModelRows,[...sameModelRows].reverse()]) {
+    responseRows=order;
+    const aliased=await run({CROUTER_DISABLED_PROVIDERS:'ollama'});
+    assert.equal(aliased.code,0,aliased.stderr);
+    const payload=JSON.parse(aliased.stdout);
+    assert.equal(payload.incompleteProviders,undefined);
+    const shared=payload.models.filter(x=>x.id==='songe/publisher/shared');
+    assert.equal(shared.length,1,'public aliases export the same canonical model exactly once');
+    assert.equal(shared[0].context_length,32768,'one public alias must not widen the canonical context or erase it');
+    assert.equal(shared[0].max_output_tokens,4096,'one public alias must not widen the canonical output cap or erase it');
+    const separate=payload.models.find(x=>x.id==='songe/publisher/separate');
+    assert.equal(separate.context_length,65536);
+    assert.equal(separate.max_output_tokens,8192);
+  }
   const beforeSonge=songeCalls.length;
   const disabledMany=await run({OLLAMA_MODELS_URL:url,CROUTER_DISABLED_PROVIDERS:'ollama songe splash'});
   assert.equal(disabledMany.code,0,disabledMany.stderr);
