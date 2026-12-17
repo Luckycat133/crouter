@@ -158,6 +158,23 @@ if ! grep -q "^ *$_size  " "$_out"; then
   _failures=$((_failures + 1))
 fi
 
+# Log paths can be symlinks to archived/relocated files. List the target's
+# bytes and complete modification timestamp, not the reference itself.
+_archive="$_sandbox/logs/archive snapshots/old.log"
+TZ=UTC0 touch -t 200112310101 "$_archive"
+ln -s "$_archive" "$_sandbox/logs/relocated.log"
+TZ=UTC0 "$_cli" logs list > "$_out" 2>&1
+_size=$(wc -c < "$_archive" | tr -d ' ')
+if ! awk -v size="$_size" -v name="$_sandbox/logs/relocated.log" '
+  index($0, name) && $1 == size && $2 == "Dec" && $3 == "31" && $4 == "2001" { ok=1 }
+  END { exit !ok }
+' "$_out"; then
+  printf 'FAIL  logs list did not report the target size and complete date\n'
+  sed 's/^/      /' "$_out"
+  _failures=$((_failures + 1))
+fi
+rm -f "$_sandbox/logs/relocated.log"
+
 # A directory containing only an archive directory still has no log files.
 rm -f "$_sandbox/logs/demo.log"
 "$_cli" logs list > "$_out" 2>&1
