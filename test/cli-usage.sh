@@ -131,11 +131,18 @@ for _marker in "$_sandbox/launched-claude" "$_sandbox/launched-node"; do
 done
 
 # `crouter logs list` prints size, mtime, and the path exactly once per file.
+mkdir -p "$_sandbox/logs/archive snapshots"
+printf 'retained historical log\n' > "$_sandbox/logs/archive snapshots/old.log"
 printf 'first\n' > "$_sandbox/logs/demo.log"
 printf 'second\n' >> "$_sandbox/logs/demo.log"
 "$_cli" logs list > "$_out" 2>&1
 if ! grep -q '^ *SIZE  *MODIFIED  *FILE$' "$_out"; then
   printf 'FAIL  logs list has no header row\n'
+  _failures=$((_failures + 1))
+fi
+if grep -Fq "$_sandbox/logs/archive snapshots" "$_out"; then
+  printf 'FAIL  logs list printed an archive directory as a log file\n'
+  sed 's/^/      /' "$_out"
   _failures=$((_failures + 1))
 fi
 _occurrences=$(grep -c "$_sandbox/logs/demo.log" "$_out" || true)
@@ -151,7 +158,7 @@ if ! grep -q "^ *$_size  " "$_out"; then
   _failures=$((_failures + 1))
 fi
 
-# An empty log directory is a normal state, not a table with no rows.
+# A directory containing only an archive directory still has no log files.
 rm -f "$_sandbox/logs/demo.log"
 "$_cli" logs list > "$_out" 2>&1
 if ! grep -q '(no logs yet)' "$_out"; then
