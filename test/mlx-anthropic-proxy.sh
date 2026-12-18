@@ -25,6 +25,13 @@ http.createServer((request, response) => {
     const raw = Buffer.concat(chunks);
     fs.writeFileSync(process.env.CAPTURE_PATH, raw);
     const input = JSON.parse(raw).messages[0]?.content;
+    if (input === 'split CRLF') {
+      response.writeHead(200, {'content-type': 'text/event-stream'});
+      response.write('data: {"choices":\r');
+      // End a transport chunk between CR and LF in a multiline event.
+      setTimeout(() => response.end('\ndata: [{"delta":{"content":"石桥"}}]}\r\n\r\ndata: [DONE]\r\n\r\n'), 30);
+      return;
+    }
     response.writeHead(200, {'content-type': 'application/json'});
     response.end(JSON.stringify({id:'mock', choices:[{message:{content:'ok'}, finish_reason:'stop'}], usage:input === 'no metrics' ? null : {prompt_tokens:10,completion_tokens:1}}));
   });
@@ -87,3 +94,16 @@ assert.deepEqual(result.usage, {
 });
 NODE
 printf 'ok    MLX adapter preserves answers without usage metrics\n'
+
+curl -fsS --max-time 5 -X POST "http://127.0.0.1:$PROXY_PORT/v1/messages" \
+  -H 'content-type: application/json' \
+  --data-binary '{"model":"qwen3.8-27b","stream":true,"max_tokens":32,"messages":[{"role":"user","content":"split CRLF"}]}' \
+  >"$TMP_DIR/chunked.sse"
+"$NODE_BIN" - "$TMP_DIR/chunked.sse" <<'NODE'
+const assert = require('node:assert/strict');
+const lines = require('node:fs').readFileSync(process.argv[2], 'utf8').split('\n');
+const events = lines.filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6)));
+assert.deepEqual(events.filter(e => e.delta?.type === 'text_delta').map(e => e.delta.text), ['石桥']);
+assert.equal(events.at(-1).type, 'message_stop');
+NODE
+printf 'ok    MLX streaming preserves multiline events across CRLF chunk splits\n'

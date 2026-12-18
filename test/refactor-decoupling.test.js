@@ -76,6 +76,20 @@ test('proxy-common: SSE frame parser handles CRLF, bare CR, multi-line data JSON
   assert.deepEqual(packets, [{seq: 1}, {seq: 2}, {seq: 3}, {seq: 4}, {seq: 5}, {seq: 6, final: true}]);
 });
 
+test('proxy-common: SSE packets do not depend on where a CRLF stream is split', () => {
+  const wire = 'data: {"text":\r\ndata: "叮当"}\r\n\r\ndata: {"n":2}\r\rdata: {"n":3}';
+  const inputs = [Array.from(wire)];
+  for (let i = 0; i <= wire.length; i++) inputs.push([wire.slice(0, i), '', wire.slice(i)]);
+  for (const chunks of inputs) {
+    const packets = [], errors = [];
+    const parser = proxyCommon.createSseDataParser(v => packets.push(v), e => errors.push(e));
+    for (const chunk of chunks) parser.push(chunk);
+    parser.flush();
+    assert.deepEqual(errors, []);
+    assert.deepEqual(packets, [{text: '叮当'}, {n: 2}, {n: 3}]);
+  }
+});
+
 test('proxy-common: Retry-After supports numeric seconds, RFC 9110 HTTP-date formats, mixed case, and rejects garbage/overflow', () => {
   const fixedNow = Date.parse('2026-12-04T18:00:00Z');
   assert.equal(proxyCommon.retryAfterMs({'retry-after': '12'}, fixedNow), 12_000);
