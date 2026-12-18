@@ -333,3 +333,40 @@ esac
   assert.equal((await gateway(publicly)).some((m) => m.id === 'demo/public-discovery'), false);
   assert.equal(hits, 3);
 });
+
+test('models CLI preserves the last good catalog on corrupt UTF-8 and refetches unreadable cache', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-utf8-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  for (const folder of ['bin', 'lib'])
+    fs.cpSync(path.join(__dirname, '..', folder), path.join(dir, folder), {recursive: true});
+  fs.mkdirSync(path.join(dir, 'providers'));
+  fs.writeFileSync(path.join(dir, 'providers/demo.sh'),
+    'PROVIDER_NAME=demo\nMODEL=declared\nAUTH_MODE=none\nBASE_URL="$FIXTURE_CATALOG"\nMODELS_DISCOVERY=remote\n');
+  const good = {data: [{id: 'first', name: '春风'}, {id: 'second', name: '秋水'}]};
+  let body = Buffer.from(JSON.stringify(good));
+  let hits = 0;
+  const base = await server(t, (req, res) => {
+    assert.equal(req.url, '/v1/models'); hits++; res.end(body);
+  });
+  const cli = async (...flags) => JSON.parse((await promisify(execFile)(process.env.TEST_SHELL || 'sh',
+    [path.join(dir, 'bin/crouter'), 'models', 'demo', '--list', ...flags], {
+      env: {HOME: dir, XDG_STATE_HOME: dir, PATH: process.env.PATH, NODE_BIN: process.execPath, FIXTURE_CATALOG: base},
+      timeout: 10000,
+    })).stdout).map(({id, name}) => ({id, name}));
+  assert.deepEqual(await cli('--refresh'), good.data);
+  const cache = path.join(dir, 'crouter', 'models-demo.json');
+  const saved = fs.readFileSync(cache);
+  body = Buffer.concat([Buffer.from('{"data":[{"id":"first","name":"bad'), Buffer.from([0xc3]),
+    Buffer.from('"},{"id":"changed"}]}')]);
+  assert.deepEqual(await cli('--refresh'), good.data);
+  assert.deepEqual(fs.readFileSync(cache), saved, 'bad refresh must not replace usable bytes');
+  const damaged = Buffer.from(saved);
+  const offset = damaged.indexOf(Buffer.from('春风'));
+  assert.notEqual(offset, -1); damaged[offset] = 0xff;
+  fs.writeFileSync(cache, damaged);
+  const next = [{id: 'fresh', name: '已恢复�'}];
+  body = Buffer.from(JSON.stringify({data: next}));
+  assert.deepEqual(await cli(), next);
+  assert.deepEqual(await cli(), next);
+  assert.equal(hits, 3, 'explicitly UTF-8-encoded replacement character is valid and cacheable');
+});
