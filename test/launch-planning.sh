@@ -83,6 +83,26 @@ chmod +x "$TMP_DIR/read-error/cat"
 run demo --plan > "$TMP_DIR/retry.json"
 run demo --model small --plan > "$TMP_DIR/explicit.json"
 cmp "$TMP_DIR/retry.json" "$TMP_DIR/explicit.json" || fail 'read retry lost model'
+# A syntactically valid but damaged saved record cannot widen an existing cap.
+record="$XDG_STATE_HOME/crouter/selection-demo.json"
+cp "$record" "$TMP_DIR/good-record"
+for bad_limit in 'true' '[1024]' '-5' '"4096"' '100000001'; do
+  printf '{"schema_version":1,"provider":"demo","model":"small","context_length":%s,"max_output_tokens":null}\n' "$bad_limit" > "$record"
+  before=$(cksum "$XDG_STATE_HOME/crouter/"*)
+  for action in --plan --apply-only --set-default --once; do
+    if run demo "$action" > "$TMP_DIR/out" 2> "$TMP_DIR/err"; then fail "$action accepted malformed context cap $bad_limit"; fi
+    grep -q 'cannot read saved model limits' "$TMP_DIR/err" || fail "missing limit diagnostic for $action"
+    [ ! -s "$TMP_DIR/out" ] || fail "misleading output for malformed cap"
+  done
+  [ "$before" = "$(cksum "$XDG_STATE_HOME/crouter/"*)" ] || fail 'malformed cap changed selection state'
+  [ ! -e "$SPY" ] || fail 'malformed cap reached launch'
+done
+printf '{"schema_version":1,"provider":"demo","model":"small","context_length":4096,"max_output_tokens":{}}\n' > "$record"
+if run demo --plan > "$TMP_DIR/out" 2> "$TMP_DIR/err"; then fail 'plan accepted malformed output cap'; fi
+grep -q 'cannot read saved model limits' "$TMP_DIR/err"
+cp "$TMP_DIR/good-record" "$record"
+run demo --plan > "$TMP_DIR/repaired-record.json"
+cmp "$TMP_DIR/retry.json" "$TMP_DIR/repaired-record.json" || fail 'repaired record lost original limits'
 run demo --model unknown --apply-only >/dev/null
 [ ! -e "$XDG_STATE_HOME/crouter/demo-context" ] || fail 'old context survived unknown'
 [ ! -e "$SPY" ] || fail 'unknown save executed side effects'
