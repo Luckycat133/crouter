@@ -18,11 +18,14 @@ test('catalog normalization: IDs, modalities, provider caps and API capabilities
     {id: 'emb', type: 'embedding'}, {id: 'chat:batch'}, {name: 'not-an-id'},
     {id: 'chat'}, {id: '\x1b[2J'},
     {id: 'claude', display_name: 'Claude', max_input_tokens: 1000000, max_tokens: 128000},
+    {id: 'aliases', context_length: ' 32000 ', context_window: 24000, max_output_tokens: '4e3', max_tokens: 3000},
   ]});
-  assert.deepEqual(models.map((m) => m.id), ['chat', 'claude']);
+  assert.deepEqual(models.map((m) => m.id), ['chat', 'claude', 'aliases']);
   assert.equal(models[0].context_length, 262144);
   assert.equal(models[1].context_length, 1000000);
   assert.equal(models[1].max_output_tokens, 128000);
+  assert.equal(models[2].context_length, 32000, 'keep the precedence of the first valid provider alias');
+  assert.equal(models[2].max_output_tokens, 4000);
 });
 test('prices: no slug inference, no partial/free or malformed-number inference', () => {
   assert.equal(isFree({id: 'unknown:free'}), false);
@@ -41,7 +44,7 @@ async function server(t, handler) {
   t.after(() => { srv.closeAllConnections(); srv.close(); });
   return `http://127.0.0.1:${srv.address().port}`;
 }
-test('catalog CLI reserves the free filter for explicit zero rates and base tiers', async (t) => {
+test('catalog CLI preserves verified limits and reserves FREE for explicit zero rates', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-price-'));
   t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
   for (const folder of ['bin', 'lib']) {
@@ -57,7 +60,11 @@ test('catalog CLI reserves the free filter for explicit zero rates and base tier
     {id: 'known-zero-decimals', pricing: {input: '0.0', output: ' 0e-8 '}},
     {id: 'known-charged', pricing: {prompt: '1e-6', completion: '0'},
       operations: [{endpoints: [null, 17, {}, {path: '/v1/messages'}]}]},
-    {id: 'unknown-bool', pricing: {prompt: false, completion: 0}},
+    {id: 'unknown-bool', pricing: {prompt: false, completion: 0},
+      context_length: true, max_output_tokens: [1]},
+    {id: 'typed-limit-fallback', context_length: true, context_window: '32000',
+      max_output_tokens: [1], max_tokens: '4096', top_provider: {context_length: '16384'}},
+    {id: 'unknown-object-limits', context_length: {}, max_output_tokens: '0x1000'},
     {id: 'unknown-array', pricing: {input: [0], output: '0'}},
     {id: 'unknown-hex', pricing: {prompt: '0x0', completion: 0}},
     {id: 'unknown-fraction-underflow', pricing: {prompt: '1e-999', completion: 0}},
@@ -83,11 +90,20 @@ test('catalog CLI reserves the free filter for explicit zero rates and base tier
   const run = async (...options) => {
     const {stdout} = await exec(process.env.TEST_SHELL || 'sh',
       [path.join(dir, 'bin', 'crouter'), 'models', 'demo', ...options], {cwd: dir, env, timeout: 10000});
-    return JSON.parse(stdout).map((model) => model.id);
+    return JSON.parse(stdout);
   };
-  assert.deepEqual(await run('--list', '--refresh'), models.map((model) => model.id));
-  assert.deepEqual(await run('--list-free', '--refresh'), ['known-zero-numbers', 'known-zero-decimals', 'known-zero-base-tier']);
-  assert.deepEqual(await run('--list-free'), ['known-zero-numbers', 'known-zero-decimals', 'known-zero-base-tier']);
+  const ids = (rows) => rows.map((model) => model.id);
+  const rows = await run('--list', '--refresh');
+  assert.deepEqual(ids(rows), models.map((model) => model.id));
+  const limits = (id) => {
+    const row = rows.find((model) => model.id === id);
+    return [row.context_length, row.max_output_tokens];
+  };
+  assert.deepEqual(limits('unknown-bool'), [0, 0]);
+  assert.deepEqual(limits('typed-limit-fallback'), [16384, 4096]);
+  assert.deepEqual(limits('unknown-object-limits'), [0, 0]);
+  assert.deepEqual(ids(await run('--list-free', '--refresh')), ['known-zero-numbers', 'known-zero-decimals', 'known-zero-base-tier']);
+  assert.deepEqual(ids(await run('--list-free')), ['known-zero-numbers', 'known-zero-decimals', 'known-zero-base-tier']);
   assert.equal(hits, 2, 'cached read should not make a new directory request');
 });
 test('query and explicit x-api-key are preserved; origin mismatches do not send', async (t) => {
