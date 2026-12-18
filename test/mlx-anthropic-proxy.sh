@@ -22,9 +22,11 @@ http.createServer((request, response) => {
   const chunks = [];
   request.on('data', chunk => chunks.push(chunk));
   request.on('end', () => {
-    fs.writeFileSync(process.env.CAPTURE_PATH, Buffer.concat(chunks));
+    const raw = Buffer.concat(chunks);
+    fs.writeFileSync(process.env.CAPTURE_PATH, raw);
+    const input = JSON.parse(raw).messages[0]?.content;
     response.writeHead(200, {'content-type': 'application/json'});
-    response.end(JSON.stringify({id:'mock', choices:[{message:{content:'ok'}, finish_reason:'stop'}], usage:{prompt_tokens:10,completion_tokens:1}}));
+    response.end(JSON.stringify({id:'mock', choices:[{message:{content:'ok'}, finish_reason:'stop'}], usage:input === 'no metrics' ? null : {prompt_tokens:10,completion_tokens:1}}));
   });
 }).listen(Number(process.env.UPSTREAM_PORT), '127.0.0.1');
 NODE
@@ -69,3 +71,19 @@ assert.deepStrictEqual(body.messages[3], {role:'user', content:[{type:'image_url
 NODE
 
 printf 'ok    MLX adapter preserves Anthropic image and video media\n'
+
+# A compatible backend can return text even when usage instrumentation is unavailable.
+curl -fsS -X POST "http://127.0.0.1:$PROXY_PORT/v1/messages" \
+  -H 'content-type: application/json' \
+  --data-binary '{"model":"qwen3.8-27b","max_tokens":32,"messages":[{"role":"user","content":"no metrics"}]}' \
+  >"$TMP_DIR/no-metrics.json"
+"$NODE_BIN" - "$TMP_DIR/no-metrics.json" <<'NODE'
+const assert = require('node:assert/strict');
+const result = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
+assert.deepEqual(result.content, [{type:'text', text:'ok'}]);
+assert.equal(result.stop_reason, 'end_turn');
+assert.deepEqual(result.usage, {
+  input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0,
+});
+NODE
+printf 'ok    MLX adapter preserves answers without usage metrics\n'
