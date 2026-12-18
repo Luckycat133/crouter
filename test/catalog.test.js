@@ -55,7 +55,8 @@ test('catalog CLI reserves the free filter for explicit zero rates and base tier
   const models = [
     {id: 'known-zero-numbers', pricing: {prompt: 0, completion: 0}},
     {id: 'known-zero-decimals', pricing: {input: '0.0', output: ' 0e-8 '}},
-    {id: 'known-charged', pricing: {prompt: '1e-6', completion: '0'}},
+    {id: 'known-charged', pricing: {prompt: '1e-6', completion: '0'},
+      operations: [{endpoints: [null, 17, {}, {path: '/v1/messages'}]}]},
     {id: 'unknown-bool', pricing: {prompt: false, completion: 0}},
     {id: 'unknown-array', pricing: {input: [0], output: '0'}},
     {id: 'unknown-hex', pricing: {prompt: '0x0', completion: 0}},
@@ -74,7 +75,8 @@ test('catalog CLI reserves the free filter for explicit zero rates and base tier
     assert.equal(req.url, '/v1/models');
     assert.equal(req.headers.authorization, undefined);
     hits++;
-    res.end(JSON.stringify({data: models}));
+    res.end(JSON.stringify({data: [...models, {id: 'not-chat',
+      operations: [{endpoints: [null, {path: '/v1/embeddings'}]}]}]}));
   });
   const env = {HOME: dir, XDG_STATE_HOME: dir, PATH: process.env.PATH, NODE_BIN: process.execPath, FIXTURE_CATALOG: base};
   const exec = promisify(execFile);
