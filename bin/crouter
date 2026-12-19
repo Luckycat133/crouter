@@ -86,7 +86,7 @@ if [ -z "$CLAUDE_BIN" ]; then CLAUDE_BIN=$(command -v claude 2>/dev/null || true
 NODE_BIN=${NODE_BIN:-$(command -v node 2>/dev/null || true)}
 die() { printf 'crouter: %s\n' "$*" >&2; exit 1; }
 info() { printf '%s\n' "$*"; }
-usage() { sed -n '/^# Usage:/,/^#$/p' "$SELF" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '/^# Usage:/,/^#$/{s/^# \{0,1\}//;p;}' "$SELF"; }
 usage_list() { info 'usage: crouter list [--all]'; info '       crouter list keys <provider>'; info '       crouter list <provider>'; }
 usage_list_keys() { info 'usage: crouter list keys <provider>'; info '       crouter list <provider>'; }
 usage_doctor() { info 'usage: crouter doctor [<provider>]'; }
@@ -108,7 +108,15 @@ check_claude_binary() {
   while [ -L "$_ccb_path" ]; do
     _ccb_count=$((_ccb_count + 1)); [ "$_ccb_count" -lt 40 ] || die 'Claude executable symlink loop'
     _ccb_link=$(readlink "$_ccb_path")
-    case $_ccb_link in /*) _ccb_path=$_ccb_link ;; *) _ccb_path=$(dirname "$_ccb_path")/$_ccb_link ;; esac
+    case $_ccb_link in
+      /*) _ccb_path=$_ccb_link ;;
+      *)
+        case $_ccb_path in
+          */*) _ccb_dir=${_ccb_path%/*}; [ -n "$_ccb_dir" ] || _ccb_dir=/ ;;
+          *) _ccb_dir=. ;;
+        esac
+        _ccb_path=$_ccb_dir/$_ccb_link ;;
+    esac
   done
   _ccb_real=$(CDPATH= cd -- "$(dirname -- "$_ccb_path")" && pwd)/${_ccb_path##*/}
   [ "$_ccb_real" != "$BIN_DIR/crouter" ] || die 'CLAUDE_BIN resolves to crouter itself; set it to the real Claude executable'

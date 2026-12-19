@@ -1,6 +1,7 @@
 #!/bin/sh
 # Persistent target selection is data-only and native apps bypass config.
 set -eu
+exec </dev/null
 
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 TEST_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t crouter-selection)
@@ -46,6 +47,7 @@ cp "$TEST_DIR/provider-modified.sh" "$FAKE_ROOT/lib/provider.sh"
 export XDG_STATE_HOME=$TEST_DIR/xdg
 export PATH=$FAKE_ROOT/bin:/usr/bin:/bin
 export CROUTER_PROVIDER_ASSETS=0
+unset ANTHROPIC_BASE_URL ANTHROPIC_MODEL ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY CLAUDE_BIN
 CLI=$FAKE_ROOT/bin/crouter
 STATE=$XDG_STATE_HOME/crouter/selection
 
@@ -202,5 +204,18 @@ HOME=$TEST_DIR/home XDG_STATE_HOME= "$CLI" use app/codex > /dev/null
 assert_rejected 'removed run subcommand' run --help
 grep -q "unknown provider 'run'" "$TEST_DIR/rejected.out"
 [ "$(cat "$STATE")" = demo ] || fail 'removed subcommand changed selection'
+
+# Symlink chain resolution in check_claude_binary (bare relative + multi-hop + self-loop guard).
+ln -s codex "$FAKE_ROOT/bin/claude-hop2"
+ln -s claude-hop2 "$FAKE_ROOT/bin/claude-hop1"
+sed "s|^CLAUDE_BIN=.*|CLAUDE_BIN=$FAKE_ROOT/bin/claude-hop1|" "$FAKE_ROOT/config.sh" > "$TEST_DIR/config-hop.sh"
+cp "$TEST_DIR/config-hop.sh" "$FAKE_ROOT/config.sh"
+"$CLI" demo -p 'symlink hop'
+grep -qx claude-hop1 "$FAKE_ROOT/capture/binary" || grep -qx codex "$FAKE_ROOT/capture/binary" || fail 'multi-hop symlink launch failed'
+
+ln -s crouter "$FAKE_ROOT/bin/claude-self-link"
+sed "s|^CLAUDE_BIN=.*|CLAUDE_BIN=$FAKE_ROOT/bin/claude-self-link|" "$FAKE_ROOT/config.sh" > "$TEST_DIR/config-self.sh"
+cp "$TEST_DIR/config-self.sh" "$FAKE_ROOT/config.sh"
+assert_rejected 'self-resolving CLAUDE_BIN symlink' demo -p 'blocked'
 
 printf 'ok    persistent provider and native-app target selection\n'

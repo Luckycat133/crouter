@@ -182,7 +182,7 @@ build_surface_candidates() {
 # failure aborts the launch or falls back to a direct connection.
 _launch_keypool_proxy() {
   KEYPOOL_AUTH_TOKEN=$(_new_local_proxy_token) || die "failed to generate a local keypool token"
-  _pool_output=$(mktemp -t keypool.XXXXXX) || return 1
+  _pool_output=$(umask 077 && mktemp "${TMPDIR:-/tmp}/crouter-keypool.XXXXXX") || return 1
   KEYPOOL_PID=""
   _kp_startup_cleanup() {
     rm -f "${_pool_output:-}"

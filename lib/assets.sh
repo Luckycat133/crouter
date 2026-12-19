@@ -37,7 +37,7 @@ prepare_provider_assets() {
   [ -n "$_asset_profile" ] || return 0
   [ -n "${NODE_BIN:-}" ] || die "node not found; cannot render provider MCP profile '$_asset_profile'"
 
-  _asset_config=$(mktemp "${TMPDIR:-/tmp}/crouter-mcp.XXXXXX") || \
+  _asset_config=$(umask 077 && mktemp "${TMPDIR:-/tmp}/crouter-mcp.XXXXXX") || \
     die "failed to create provider MCP profile '$_asset_profile'"
   # Own the file before Node renders into it, so a signal during rendering
   # lets the caller's prelaunch trap remove even a partial credentialed file.
