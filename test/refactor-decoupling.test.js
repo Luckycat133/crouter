@@ -246,6 +246,29 @@ test('route-build: dualCandidates and buildCandidates share dual-source ordering
   }
 });
 
+test('MLX tool translation forwards explicit single-call limits without changing defaults', () => {
+  const request = {messages: [{role: 'user', content: 'Read one entry.'}], tools: [{name: 'read_entry'}]};
+  for (const stream of [true, false]) {
+    const convert = (tool_choice, overrides = {}) => mlxCodec.toOpenAI(
+      {...request, stream, tool_choice, ...overrides}, {model: 'local'},
+    );
+    for (const [choice, expected] of [
+      [{type: 'auto'}, 'auto'],
+      [{type: 'any'}, 'required'],
+      [{type: 'tool', name: 'read_entry'}, {type: 'function', function: {name: 'read_entry'}}],
+    ]) {
+      const restricted = convert({...choice, disable_parallel_tool_use: true});
+      assert.deepEqual(restricted.tool_choice, expected);
+      assert.equal(restricted.parallel_tool_calls, false);
+      for (const unrestricted of [choice, {...choice, disable_parallel_tool_use: false}]) {
+        assert.equal(Object.hasOwn(convert(unrestricted), 'parallel_tool_calls'), false);
+      }
+    }
+    assert.equal(Object.hasOwn(convert(undefined), 'parallel_tool_calls'), false);
+    assert.equal(Object.hasOwn(convert({type: 'auto', disable_parallel_tool_use: true}, {tools: []}), 'parallel_tool_calls'), false);
+  }
+});
+
 test('anthropic-openai-proxy: codec parity, error passthrough, empty/mid-stream errors, and client abort socket cleanup', async (t) => {
   const mlx = await import(mlxModuleUrl);
   assert.equal(mlx.toOpenAI, mlxCodec.toOpenAI);
