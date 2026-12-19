@@ -321,6 +321,41 @@ test('anthropic-openai-proxy: codec parity, error passthrough, empty/mid-stream 
     await closeServer(upstream);
   });
 
+  // A tool block can begin before the generation hits its token limit.
+  // Report that limit rather than inviting the client to use incomplete input.
+  const reasons = [];
+  for (const finished of ['length', 'tool_calls']) {
+    const tool = {index: 0, type: 'function', id: 'call_1', function: {
+      name: 'lookup', arguments: finished === 'length' ? '{"term":' : '{"term":"bridge"}',
+    }};
+    for (const stream of [false, true]) {
+      const chunks = [
+        {choices: [{delta: {tool_calls: [tool]}}]},
+        {choices: [{delta: {}, finish_reason: finished}]},
+      ];
+      nextReply = {
+        status: 200,
+        headers: {'content-type': stream ? 'text/event-stream' : 'application/json'},
+        body: stream ? chunks.map(chunk => 'data: ' + JSON.stringify(chunk) + '\n\n').join('') + 'data: [DONE]\n\n'
+          : JSON.stringify({choices: [{message: {tool_calls: [tool]}, finish_reason: finished}]}),
+      };
+      const reply = await sendHttp({port: adapterPort, body: {
+        model: 'qwen3.8-27b', stream, messages: [{role: 'user', content: 'look up bridge'}],
+      }});
+      assert.equal(reply.status, 200);
+      if (stream) {
+        const events = reply.text.split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)));
+        assert.equal(events.find(e => e.type === 'content_block_start').content_block.name, 'lookup');
+        reasons.push(events.find(e => e.type === 'message_delta').delta.stop_reason);
+      } else {
+        const result = JSON.parse(reply.text);
+        assert.equal(result.content[0].name, 'lookup');
+        reasons.push(result.stop_reason);
+      }
+    }
+  }
+  assert.deepEqual(reasons, ['max_tokens', 'max_tokens', 'tool_use', 'tool_use']);
+
   // 1. 429 Retry-After passthrough on non-streaming request.
   nextReply = {
     status: 429,
