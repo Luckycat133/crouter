@@ -246,6 +246,25 @@ test('route-build: dualCandidates and buildCandidates share dual-source ordering
   }
 });
 
+test('MLX sampling forwards explicit zero temperature and top_k unless deployment overrides them', () => {
+  const base = {model: 'local', messages: [{role: 'user', content: 'Sample.'}]};
+  const defaults = mlxCodec.resolveMlxConfig([], {});
+  const overrides = mlxCodec.resolveMlxConfig([], {MLX_TEMPERATURE: '0.4', MLX_TOP_K: '3'});
+  for (const stream of [false, true]) {
+    const sample = (fields, config = defaults) => mlxCodec.toOpenAI({...base, stream, ...fields}, config);
+    const explicit = {temperature: 0, top_k: 7};
+    assert.equal(sample(explicit).temperature, 0);
+    assert.equal(sample(explicit).top_k, 7);
+    assert.equal(sample({top_k: 0}).top_k, 0);
+    assert.equal(sample({}).temperature, 0.7);
+    assert.equal(Object.hasOwn(sample({}), 'top_k'), false);
+    assert.equal(sample(explicit, overrides).temperature, 0.4);
+    assert.equal(sample(explicit, overrides).top_k, 3);
+    for (const temperature of [null, '0', -1, NaN, Infinity]) assert.equal(sample({temperature}).temperature, 0.7);
+    for (const top_k of [null, '7', -1, 1.5, NaN, Infinity, 2 ** 53]) assert.equal(Object.hasOwn(sample({top_k}), 'top_k'), false);
+  }
+});
+
 test('MLX tool translation forwards explicit single-call limits without changing defaults', () => {
   const request = {messages: [{role: 'user', content: 'Read one entry.'}], tools: [{name: 'read_entry'}]};
   for (const stream of [true, false]) {
