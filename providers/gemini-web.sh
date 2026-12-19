@@ -12,11 +12,11 @@ CLIENT_OUTPUT_TOKENS="128000"
 
 MODEL_OPUS="gemini-4-carbon"
 MODEL_SONNET="gemini-4-neon"
-MODEL_HAIKU="gemini-4-hydrogen"
-MODEL_SUBAGENT="gemini-4-hydrogen"
+MODEL_HAIKU="gemini-4-helium"
+MODEL_SUBAGENT="gemini-4-helium"
 
-MODEL_ALIASES="gemini-4-hydrogen gemini-4-neon gemini-4-carbon gemini-4-auto"
-MODEL_ID_ALIASES='hydrogen=gemini-4-hydrogen neon=gemini-4-neon carbon=gemini-4-carbon argon=gemini-4-carbon gemini-4-argon=gemini-4-carbon auto=gemini-4-auto'
+MODEL_ALIASES="gemini-4-helium gemini-4-neon gemini-4-carbon gemini-4-auto"
+MODEL_ID_ALIASES='helium=gemini-4-helium hydrogen=gemini-4-helium gemini-4-hydrogen=gemini-4-helium neon=gemini-4-neon carbon=gemini-4-carbon argon=gemini-4-carbon gemini-4-argon=gemini-4-carbon auto=gemini-4-auto'
 
 MODELS_DISCOVERY="remote"
 MODELS_API_URL="${BASE_URL%/}/v1/models"
