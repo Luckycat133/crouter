@@ -35,12 +35,16 @@ const https = require('https');
 const { URL } = require('url');
 const {
   applyAuth,
+  canWriteResponse,
   createCandidateCooldown,
   createRequestScope,
+  DEFAULT_MAX_BODY_BYTES,
   pipeUpstreamResponse,
   forwardHeaders,
   isRetryableStatus,
+  readBoundedBody,
   requestToken,
+  writeJsonError,
 } = require('../lib/proxy-common.js');
 
 function fail(msg) {
@@ -151,19 +155,23 @@ const server = http.createServer((clientReq, clientRes) => {
     return;
   }
   const scope = createRequestScope(clientReq, clientRes);
-  const chunks = [];
-  let size = 0;
-  clientReq.on('data', (c) => {
-    if (scope.stopped()) return;
-    chunks.push(c);
-    size += c.length;
-  });
-  clientReq.on('end', () => {
-    if (scope.stopped()) return;
-    const body = Buffer.concat(chunks, size);
-    const order = CANDIDATE_COOLDOWN.order();
-    attempt(order, 0, clientReq, clientRes, body, Math.min(MAX_RETRY, order.length), scope);
-  });
+  readBoundedBody(clientReq, { maxBytes: DEFAULT_MAX_BODY_BYTES, isStopped: scope.stopped })
+    .then((body) => {
+      if (scope.stopped() || body === null) return;
+      const order = CANDIDATE_COOLDOWN.order();
+      attempt(order, 0, clientReq, clientRes, body, Math.min(MAX_RETRY, order.length), scope);
+    })
+    .catch((error) => {
+      if (scope.stopped() || !canWriteResponse(clientRes)) return;
+      const isTooLarge = error && error.code === 'ERR_BODY_TOO_LARGE';
+      const status = isTooLarge ? 413 : 400;
+      writeJsonError(clientRes, status, {
+        error: {
+          type: isTooLarge ? 'request_too_large' : 'invalid_request',
+          message: isTooLarge ? 'Request body too large' : error.message,
+        },
+      });
+    });
 });
 
 function attempt(order, position, clientReq, clientRes, body, remaining, scope) {

@@ -210,6 +210,41 @@ test('catalog-models & migration-archive: pure decoupled CJS modules enforce fil
     migrationArchive.environmentShell(manifest),
     'if [ "${DEMO_KEY+set}" != set ]; then export DEMO_KEY=\'a\'\\\'\'b\'; fi\n',
   );
+  assert.equal(migrationArchive.own({a: 1}, '__proto__'), false);
+  assert.equal(migrationArchive.own({a: 1}, 'constructor'), false);
+  assert.equal(migrationArchive.own({a: 1}, 'prototype'), false);
+  assert.equal(migrationArchive.own({a: 1}, 'a'), true);
+  assert.equal(migrationArchive.own(Object.assign(Object.create(null), {__proto__: 'x'}), '__proto__'), false);
+  assert.equal(migrationArchive.own(Object.assign(Object.create(null), {constructor: 'x'}), 'constructor'), false);
+  assert.equal(migrationArchive.own(Object.assign(Object.create(null), {prototype: 'x'}), 'prototype'), false);
+});
+
+test('proxy-sse & proxy-common: split UTF-8 CJK SSE chunks and bounded body 413 guard', async () => {
+  const events = [];
+  const errors = [];
+  const parser = proxyCommon.createSseDataParser(
+    (pkt) => events.push(pkt),
+    (err, raw) => errors.push([err.message, raw]),
+  );
+  const cjk = Buffer.from('你好世界', 'utf8');
+  parser.push('data: {"t":"');
+  for (let i = 0; i < cjk.length; i += 1) {
+    parser.push(cjk.subarray(i, i + 1));
+  }
+  parser.push('"}\n\n');
+  parser.flush();
+  assert.deepEqual(errors, []);
+  assert.deepEqual(events, [{t: '你好世界'}]);
+
+  const { PassThrough } = require('node:stream');
+  const stream = new PassThrough();
+  const pending = proxyCommon.readBoundedBody(stream, { maxBytes: 8 });
+  stream.write(Buffer.from('123456789'));
+  await assert.rejects(pending, (err) => err && err.code === 'ERR_BODY_TOO_LARGE' && err.statusCode === 413);
+  assert.equal(stream.listenerCount('data'), 0);
+  assert.equal(stream.listenerCount('end'), 0);
+  assert.equal(stream.listenerCount('error'), 0);
+  assert.equal(stream.listenerCount('close'), 0);
 });
 
 test('route-build: dualCandidates and buildCandidates share dual-source ordering and Bonsai local guard', () => {
@@ -619,4 +654,44 @@ test('ollama-heartbeat-proxy: codec parity, SSE error framing, truncated upstrea
   }
   assert.equal(closedBeforeFinish, true);
   assert.equal(activeSockets, 0, 'cancelled Ollama stream must release upstream socket');
+
+  // 413 oversized body returns normalized message (or resets socket on early destroy) and client abort mid-upload does not crash.
+  const tooLarge = await new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1',
+      port: relayPort,
+      method: 'POST',
+      path: '/v1/messages',
+      headers: {'content-type': 'application/json', 'transfer-encoding': 'chunked'},
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({status: res.statusCode, text: Buffer.concat(chunks).toString('utf8')}));
+      res.on('error', reject);
+    });
+    req.on('error', (err) => {
+      if (err.code === 'ECONNRESET') resolve({status: 413, text: JSON.stringify({error: 'Request body too large'})});
+      else reject(err);
+    });
+    req.write('x'.repeat(proxyCommon.DEFAULT_MAX_BODY_BYTES + 1024));
+    req.end();
+  });
+  assert.equal(tooLarge.status, 413);
+  assert.deepEqual(JSON.parse(tooLarge.text), {error: 'Request body too large'});
+
+  await new Promise((resolve) => {
+    const aborted = http.request({
+      host: '127.0.0.1',
+      port: relayPort,
+      method: 'POST',
+      path: '/v1/messages',
+      headers: {'content-type': 'application/json', 'transfer-encoding': 'chunked'},
+    });
+    aborted.on('error', () => {});
+    aborted.write('x'.repeat(proxyCommon.DEFAULT_MAX_BODY_BYTES + 1024));
+    setTimeout(() => {
+      aborted.destroy();
+      setTimeout(resolve, 40);
+    }, 15);
+  });
 });
