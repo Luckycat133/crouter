@@ -2,6 +2,15 @@
 
 All notable changes to this local setup are documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Expand `scripts/check-node-syntax.sh` to cover `test/*.js` and `test/*.test.js` with safe existence guards.
+- Harden `.github/workflows/ci.yml` with least-privilege `permissions: contents: read`, `concurrency`, `timeout-minutes`, `actions/setup-node`, guarded `node --test` / `py_compile` loops, and `python3 -m py_compile lib/*.py test/*.py`.
+- Fix `bin/crouter` root-relative symlink resolution, `lib/auth.sh` portable `mktemp` usage, and `test/selection.sh` PTY stdin isolation.
+- Align `gemini-web` test fixtures (`test/antigravity-model-refresh.sh`, `test/fixtures/provider-config-2026-11-07.json`) with `gemini-4-helium` tier/alias contract.
+
 ## [0.8.7] - 2026-12-06
 
 ### Changed

@@ -1,5 +1,12 @@
 name: CI
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main, master, 'codex/**', 'chore/refactor-redundancy-*']
@@ -8,8 +15,13 @@ on:
 jobs:
   quality:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
       - name: Install shellcheck and expect
         run: sudo apt-get update && sudo apt-get install -y shellcheck expect
@@ -22,6 +34,24 @@ jobs:
 
       - name: Check Node syntax
         run: sh scripts/check-node-syntax.sh
+
+      - name: Run Node unit tests
+        run: |
+          for f in test/*.test.js; do
+            [ -f "$f" ] || continue
+            node --test "$f"
+          done
+
+      - name: Check Python syntax
+        run: |
+          py_files=""
+          for f in lib/*.py test/*.py; do
+            [ -f "$f" ] || continue
+            py_files="$py_files $f"
+          done
+          if [ -n "$py_files" ]; then
+            python3 -m py_compile $py_files
+          fi
 
       - name: Run all offline tests with sh and dash
         run: |
