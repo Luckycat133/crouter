@@ -17,8 +17,8 @@ _crouter_providers() {
 
 _crouter_complete() {
   local -a cmds providers native_apps candidates
-  local app
-  cmds=(use claude app all list doctor add remove provider config migrate logs uninstall help --version)
+  local app i model_action model_refresh
+  cmds=(use claude app all models list doctor add remove provider config migrate logs uninstall help --version)
   providers=(${(f)"$(_crouter_providers)"})
   native_apps=(claude codex gemini opencode copilot cursor kiro qoder kimi qwen amp vibe muse kilo)
   if (( CURRENT == 2 )); then
@@ -34,6 +34,26 @@ _crouter_complete() {
       if (( CURRENT == 3 )); then
         candidates=(--clear $providers)
         for app in $native_apps; do candidates+=("app/$app"); done
+      fi ;;
+    models)
+      if (( CURRENT == 3 )); then
+        candidates=(--local-json $providers)
+      elif [[ "$words[3]" != --local-json && "${words[4]:-}" != --add-local &&
+              "${words[CURRENT-1]}" != --set ]]; then
+        model_action=0 model_refresh=0
+        for ((i = 4; i < CURRENT; i++)); do
+          case "${words[i]}" in
+            --list|--list-free|--current|--set) model_action=1 ;;
+            --refresh) model_refresh=1 ;;
+          esac
+        done
+        (( model_action )) || candidates=(--list --list-free --current --set)
+        (( model_refresh )) || candidates+=(--refresh)
+        if (( CURRENT == 4 )); then
+          case "$words[3]" in
+            mlx-vlm|llama-cpp|splash|bonsai) candidates+=(--add-local) ;;
+          esac
+        fi
       fi ;;
     doctor)
       (( CURRENT != 3 )) || candidates=($providers) ;;
