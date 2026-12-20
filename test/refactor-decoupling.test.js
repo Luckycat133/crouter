@@ -142,6 +142,37 @@ test('proxy-common: createRequestScope cleans up all per-request listeners on ke
   assert.equal(res.listenerCount('error'), 1, 'only singleton noop error guard remains');
 });
 
+test('proxy-lifecycle: pipeUpstreamResponse preserves non-adapter listeners on upstream and client streams', () => {
+  const {PassThrough} = require('node:stream');
+  const upRes = new PassThrough({autoDestroy: false});
+  const clientRes = new PassThrough({autoDestroy: false});
+  clientRes.writeHead = () => clientRes;
+
+  let externalUpCloseCalls = 0;
+  let externalClientCloseCalls = 0;
+  let cancelCalls = 0;
+  const externalUpClose = () => { externalUpCloseCalls += 1; };
+  const externalClientClose = () => { externalClientCloseCalls += 1; };
+  upRes.on('close', externalUpClose);
+  clientRes.on('close', externalClientClose);
+
+  const scope = proxyCommon.createRequestScope(new EventEmitter(), clientRes);
+  const origCancel = scope.cancel;
+  scope.cancel = () => { cancelCalls += 1; origCancel(); };
+
+  proxyCommon.pipeUpstreamResponse(upRes, clientRes, scope);
+  upRes.end('ok');
+
+  assert.ok(upRes.listeners('close').includes(externalUpClose));
+  assert.ok(clientRes.listeners('close').includes(externalClientClose));
+  assert.equal(cancelCalls, 0);
+
+  upRes.emit('close');
+  clientRes.emit('close');
+  assert.equal(externalUpCloseCalls, 1);
+  assert.equal(externalClientCloseCalls, 1);
+});
+
 test('proxy-common: upstream HTTP status codes map to Anthropic error types and preserve upstream detail', () => {
   const cases = [
     [400, '{"error":"invalid max_tokens"}', 'invalid_request_error', 'MLX returned HTTP 400: invalid max_tokens'],
@@ -623,6 +654,51 @@ test('ollama-heartbeat-proxy: codec parity, SSE error framing, truncated upstrea
     body: {model: 'qwen3.8:27b-dflash', stream: true, messages: [{role: 'user', content: 'ping'}]},
   });
   assert.match(dropped.text, /event: error/);
+
+  // Upstream mid-stream reset after forwarding bytes does not replay 502 JSON or hang.
+  const midDropUpstream = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, {'content-type': 'text/event-stream'});
+      res.write('event: content_block_delta\ndata: {"type":"content_block_delta"}\n\n');
+      setTimeout(() => res.socket?.destroy(), 20);
+    });
+  });
+  const midDropPort = await startServer(midDropUpstream);
+  const midDropRelay = ollama.createOllamaHeartbeatServer({
+    listenHost: '127.0.0.1',
+    listenPort: 0,
+    upstreamHost: '127.0.0.1',
+    upstreamPort: midDropPort,
+    heartbeatMs: 50,
+    effortCap: '',
+    systemOrderModels: '',
+    preserveSystemModels: new Set(),
+  });
+  const midDropRelayPort = await startServer(midDropRelay);
+  t.after(async () => {
+    await closeServer(midDropRelay);
+    await closeServer(midDropUpstream);
+  });
+  const midDropped = await new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1',
+      port: midDropRelayPort,
+      method: 'POST',
+      path: '/v1/messages',
+      headers: {'content-type': 'application/json'},
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({status: res.statusCode, text: Buffer.concat(chunks).toString('utf8')}));
+      res.on('error', () => resolve({status: res.statusCode, text: Buffer.concat(chunks).toString('utf8')}));
+    });
+    req.on('error', reject);
+    req.end(JSON.stringify({model: 'qwen3.8:27b-dflash', stream: true, messages: [{role: 'user', content: 'ping'}]}));
+  });
+  assert.equal(midDropped.status, 200);
+  assert.match(midDropped.text, /content_block_delta/);
+  assert.doesNotMatch(midDropped.text, /upstream response interrupted/);
 
   // Client cancellation tears down upstream socket immediately.
   mode = 'hold';

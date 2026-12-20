@@ -200,17 +200,26 @@ _launch_keypool_proxy() {
   KEYPOOL_PID=$!
 
   _pool_port=""
+  _pool_offset=0
   _pool_attempt=0
   while [ "$_pool_attempt" -lt 30 ]; do
     if [ -r "$_pool_output" ]; then
-      while IFS= read -r _pool_line; do
-        case $_pool_line in
-          KEYPOOL_LISTENING_PORT=*)
-            _pool_port=${_pool_line#KEYPOOL_LISTENING_PORT=}
-            break
-            ;;
-        esac
-      done < "$_pool_output"
+      _pool_size=$(wc -c < "$_pool_output" 2>/dev/null || printf '0')
+      _pool_size=$(printf '%s' "$_pool_size" | tr -d '[:space:]')
+      if [ -n "$_pool_size" ] && [ "$_pool_size" -gt "$_pool_offset" ]; then
+        _pool_skip=$((_pool_offset + 1))
+        while IFS= read -r _pool_line; do
+          case $_pool_line in
+            KEYPOOL_LISTENING_PORT=*)
+              _pool_port=${_pool_line#KEYPOOL_LISTENING_PORT=}
+              break
+              ;;
+          esac
+        done <<EOF
+$(tail -c +"$_pool_skip" "$_pool_output" 2>/dev/null || true)
+EOF
+        _pool_offset=$_pool_size
+      fi
     fi
     [ -n "$_pool_port" ] && break
     kill -0 "$KEYPOOL_PID" 2>/dev/null || break
