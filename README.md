@@ -15,7 +15,7 @@ the final upstream HTTP status, error body and `Retry-After` header. A daily
 quota error remains 429 rather than becoming a misleading local 502.
 
 The original catalog was checked against vendor documentation on 2026-08-08,
-updated on 2026-09-26, and refreshed across all 36 provider contracts on
+updated on 2026-09-26, and refreshed across all 41 provider contracts on
 2026-11-07. See [docs/provider-audit.md](docs/provider-audit.md),
 [docs/provider-refresh-2026-11-07.md](docs/provider-refresh-2026-11-07.md), and
 the full [docs index](docs/README.md) for the source matrix, architecture
@@ -1183,9 +1183,9 @@ limits empty instead of guessing. Add an offline contract assertion to
 for shell in sh dash; do
   for test_file in test/*.sh; do "$shell" "$test_file"; done
 done
-sh -n bin/crouter bin/crouter-compat install.sh lib/*.sh providers/*.sh test/*.sh
+sh -n bin/crouter install.sh lib/*.sh providers/*.sh test/*.sh
 shellcheck --severity=warning --exclude=SC1007,SC1090,SC1091,SC2034,SC2120 \
-  .githooks/pre-push bin/crouter bin/crouter-compat completions/crouter.bash \
+  .githooks/pre-push bin/crouter completions/crouter.bash \
   config.example.sh install.sh lib/*.sh providers/*.sh test/*.sh
 for file in bin/gateway bin/keypool-proxy bin/crouter-models bin/openrouter-models lib/*.js lib/*.mjs; do node --check "$file"; done
 test "$(./bin/crouter --version)" = "crouter $(cat VERSION)"
