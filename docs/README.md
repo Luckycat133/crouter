@@ -10,7 +10,7 @@ Navigation index for all files in `docs/`. For installation, usage, provider cat
 ## Provider Audits & Refresh Evidence
 
 - [provider-audit.md](provider-audit.md) — Primary-source vendor documentation audit (2026-08-08; release check 2026-08-09 for v0.5.1)
-- [provider-refresh-2026-11-07.md](provider-refresh-2026-11-07.md) — Full 36-provider contract refresh notes and evidence boundaries (2026-11-07, 中文)
+- [provider-refresh-2026-11-07.md](provider-refresh-2026-11-07.md) — Full 36-provider baseline contract refresh notes (historical snapshot, 2026-11-07, 中文)
 - [provider-refresh-handoff.md](provider-refresh-handoff.md) — 2026-11-07 development handoff and local acceptance gate status (中文)
 - [provider-review-2026-11-07.json](provider-review-2026-11-07.json) — Machine-readable provider review record (2026-11-07)
 

@@ -90,7 +90,7 @@ $$\text{cooldownMs} = \max\left(\text{CROUTER\_CANDIDATE\_COOLDOWN\_MS},\, \text
 
 ---
 
-## 3. Comprehensive Provider Catalog (36 Providers)
+## 3. Comprehensive Provider Catalog (41 Providers)
 
 `crouter` provides pre-audited configuration files in `providers/*.sh`. Every provider strictly defines model tiers, endpoints, authentication headers, context bounds, and sampling defaults.
 

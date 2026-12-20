@@ -40,7 +40,7 @@ cmd_list() {
       *) die "list: unknown argument '$_arg' (try: crouter list [--all])" ;;
     esac
   done
-  _rows=$(mktemp -d "${TMPDIR:-/tmp}/crouter-list.XXXXXX") || die 'list: cannot create a temporary directory'
+  _rows=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/crouter-list.XXXXXX") || die 'list: cannot create a temporary directory'
   provider_scan "$_rows" list
   printf '%-22s %-7s %-11s %-30s %s\n' PROVIDER STATUS AUTH 'DEFAULT MODEL' ENDPOINT
   _shown=0 _total=0

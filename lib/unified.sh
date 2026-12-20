@@ -84,8 +84,8 @@ cmd_all() {
   trap '_all_cleanup' EXIT
   trap '_all_cleanup; exit 130' INT
   trap '_all_cleanup; exit 143' TERM
-  _routes_file=$(mktemp "${TMPDIR:-/tmp}/call-routes-arr.XXXXXX") || die 'failed to create unified route file'
-  _build_routes_file=$(mktemp "${TMPDIR:-/tmp}/call-routes.XXXXXX") || die 'failed to create unified route build file'
+  _routes_file=$(umask 077 && mktemp "${TMPDIR:-/tmp}/call-routes-arr.XXXXXX") || die 'failed to create unified route file'
+  _build_routes_file=$(umask 077 && mktemp "${TMPDIR:-/tmp}/call-routes.XXXXXX") || die 'failed to create unified route build file'
   _route_catalog_network=1
   [ "$_check" -eq 0 ] || _route_catalog_network=0
   build_all_routes "$_routes_file" "$_build_routes_file" "$_route_catalog_network" || die 'failed to build unified provider routes'
