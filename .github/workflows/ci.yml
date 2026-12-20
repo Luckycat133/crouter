@@ -24,7 +24,8 @@ jobs:
           node-version: '22'
 
       - name: Install shellcheck and expect
-        run: sudo apt-get update && sudo apt-get install -y shellcheck expect
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck expect
 
       - name: Run shellcheck
         run: |
