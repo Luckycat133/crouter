@@ -284,7 +284,8 @@ function handleMessage(clientReq, clientRes) {
     runCandidateChain({
       candidateOrder, maxRetries: MAX_CANDIDATE_RETRIES, stopped, clientRes, prefix,
       signal, delay, log, attemptCand, pipeUpstreamResponse, scope,
-    }).catch(() => {
+    }).catch((err) => {
+      log('runCandidateChain error: ' + (err && (err.stack || err.message || String(err))));
       if (stopped()) return;
       if (clientRes.headersSent) clientRes.destroy();
       else clientRes.writeHead(502, { 'content-type': 'application/json' }).end(
