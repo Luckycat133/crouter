@@ -14,6 +14,8 @@ Navigation index for all files in `docs/`. For installation, usage, provider cat
 - [provider-refresh-handoff.md](provider-refresh-handoff.md) — 2026-11-07 development handoff and local acceptance gate status (中文)
 - [provider-review-2026-11-07.json](provider-review-2026-11-07.json) — Machine-readable provider review record (2026-11-07)
 
+- [generic-local-models.md](generic-local-models.md) — Generic local model integration notes
+- [local-fast-entry.md](local-fast-entry.md) — Local fast-entry launch, readiness gating, and worker cleanup
 - [Inkling Claude Code output budgets](inkling-claude-output.md): client fallback, explicit-budget precedence and model-capability boundaries.
 
 - [Local model Claude budgets](local-client-output.md): exact-model fallback scope and native defaults inheritance.
