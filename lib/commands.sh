@@ -149,13 +149,13 @@ cmd_doctor() {
   return "$_fail"
 }
 cmd_doctor_overview() {
-  _dr=$(mktemp -d "${TMPDIR:-/tmp}/crouter-doctor.XXXXXX") || {
+  _dr=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/crouter-doctor.XXXXXX") || {
     info 'note  cannot create a temporary directory; printing providers unsorted'
     for _n in $(provider_names); do status_one "$_n" || :; done
     return 0
   }
   provider_scan "$_dr" doctor
-  _pending=$(mktemp "${TMPDIR:-/tmp}/crouter-doctor-rows.XXXXXX") || {
+  _pending=$(umask 077 && mktemp "${TMPDIR:-/tmp}/crouter-doctor-rows.XXXXXX") || {
     for _n in $(provider_names); do
       [ -f "$_dr/$_n" ] || continue
       IFS= read -r _line < "$_dr/$_n" || continue

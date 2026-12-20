@@ -96,7 +96,7 @@ cmd_all() {
     _all_cleanup; trap - EXIT INT TERM; return "$_check_rc"
   fi
   check_claude_binary
-  _out=$(mktemp "${TMPDIR:-/tmp}/call-gw.XXXXXX") || die 'failed to create unified gateway output file'
+  _out=$(umask 077 && mktemp "${TMPDIR:-/tmp}/call-gw.XXXXXX") || die 'failed to create unified gateway output file'
   _gateway_token=$(_new_local_proxy_token) || die 'failed to generate a local gateway token'
   CROUTER_ROUTES_FILE="$_routes_file" CROUTER_GATEWAY_PORT="${CROUTER_GATEWAY_PORT:-18799}" \
   CROUTER_GATEWAY_TOKEN="$_gateway_token" CROUTER_CANDIDATE_COOLDOWN_MS="${CROUTER_CANDIDATE_COOLDOWN_MS:-300000}" \

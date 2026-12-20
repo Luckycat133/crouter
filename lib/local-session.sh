@@ -46,7 +46,7 @@ local_session_worker() {
 }
 
 local_session_start() {
-  _LOCAL_SESSION_DIR=$(mktemp -d "${TMPDIR:-/tmp}/crouter-local-session.XXXXXX") || die 'Could not create local provider session'
+  _LOCAL_SESSION_DIR=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/crouter-local-session.XXXXXX") || die 'Could not create local provider session'
   chmod 700 "$_LOCAL_SESSION_DIR"
   _LOCAL_SYNC_PRE_START=$PRE_START
   _LOCAL_SYNC_POST_STOP=$POST_STOP

@@ -22,7 +22,7 @@ the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
 
-Malformed gateway JSON shapes now return HTTP 400 without interrupting other requests, and `lib/http-proxy-utils.js` centralizes zero-dependency HTTP header, JSON, and bounded-body helpers used by `lib/proxy-common.js` and the local proxies.
+Malformed gateway JSON shapes now return HTTP 400 without interrupting other requests, and `lib/http-proxy-utils.js` centralizes zero-dependency HTTP header, JSON, and bounded-body helpers used by the local proxies.
 
 `VERSION` is 0.8.7. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
