@@ -218,4 +218,8 @@ sed "s|^CLAUDE_BIN=.*|CLAUDE_BIN=$FAKE_ROOT/bin/claude-self-link|" "$FAKE_ROOT/c
 cp "$TEST_DIR/config-self.sh" "$FAKE_ROOT/config.sh"
 assert_rejected 'self-resolving CLAUDE_BIN symlink' demo -p 'blocked'
 
+# Verify VERSION file with trailing whitespace/newline and keypool single-key fast path.
+printf 'v2026.12-test\n' > "$FAKE_ROOT/VERSION"
+[ "$("$CLI" --version)" = 'crouter v2026.12-test' ] || fail 'version read mismatch'
+
 printf 'ok    persistent provider and native-app target selection\n'

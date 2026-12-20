@@ -202,7 +202,16 @@ _launch_keypool_proxy() {
   _pool_port=""
   _pool_attempt=0
   while [ "$_pool_attempt" -lt 30 ]; do
-    _pool_port=$(sed -n '/^KEYPOOL_LISTENING_PORT=/{s/^KEYPOOL_LISTENING_PORT=//;p;q;}' "$_pool_output")
+    if [ -r "$_pool_output" ]; then
+      while IFS= read -r _pool_line; do
+        case $_pool_line in
+          KEYPOOL_LISTENING_PORT=*)
+            _pool_port=${_pool_line#KEYPOOL_LISTENING_PORT=}
+            break
+            ;;
+        esac
+      done < "$_pool_output"
+    fi
     [ -n "$_pool_port" ] && break
     kill -0 "$KEYPOOL_PID" 2>/dev/null || break
     sleep 0.1

@@ -76,7 +76,9 @@ case ${1:-} in
     set -- "$CROUTER_SELECTION_NAME" "$@"
     ;;
 esac
-VERSION=$(cat "$ROOT_DIR/VERSION" 2>/dev/null || printf unknown)
+VERSION=
+[ -r "$ROOT_DIR/VERSION" ] && IFS= read -r VERSION < "$ROOT_DIR/VERSION" 2>/dev/null || true
+VERSION=${VERSION:-unknown}
 CLAUDE_BIN=${CLAUDE_BIN:-}
 LOG_DIR=${LOG_DIR:-$ROOT_DIR/logs}
 STATE_DIR=${STATE_DIR:-$ROOT_DIR/.state}
@@ -258,10 +260,15 @@ cmd_run() {
     if is_dual_source; then resolve_dual_source; start_dual_failover
     elif [ "${AUTH_MODE:-}" = surfaces ]; then start_surface_pool
     elif [ "${AUTH_MODE:-}" = keypool ]; then
-      _main_count=$(set -- $AUTH_KEYS; echo $#)
-      _plus_count=$(set -- ${PLUS_KEYS:-}; echo $#)
+      _main_count=0 _main_first=
+      for _k in $AUTH_KEYS; do
+        _main_count=$((_main_count + 1))
+        [ -n "$_main_first" ] || _main_first=$_k
+      done
+      _plus_count=0
+      for _k in ${PLUS_KEYS:-}; do _plus_count=$((_plus_count + 1)); done
       if [ "$_main_count" -eq 1 ] && [ "$_plus_count" -eq 0 ]; then
-        AUTH_REFERENCE=$(set -- $AUTH_KEYS; printf '%s' "$1"); AUTH_MODE=keychain; resolve_auth
+        AUTH_REFERENCE=$_main_first; AUTH_MODE=keychain; resolve_auth
       else start_keypool; fi
     else resolve_auth; fi
     prepare_provider_assets

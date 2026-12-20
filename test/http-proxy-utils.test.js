@@ -75,8 +75,25 @@ test('canWriteResponse and writeJsonError guard closed sockets', () => {
 
 test('headerValue, stripHopHeaders, and forwardHeaders strip hop/auth headers', () => {
   assert.equal(headerValue({ 'X-Test': ['one', 'two'] }, 'x-test'), 'one');
+  const mapHeaders = new Map([['content-type', 'application/json']]);
+  assert.equal(headerValue(mapHeaders, 'content-type'), 'application/json');
   const stripped = stripHopHeaders({ Connection: 'keep-alive', 'Content-Length': '10', 'X-Keep': '1' }, { 'X-Over': '2' });
   assert.deepEqual(stripped, { 'X-Keep': '1', 'X-Over': '2' });
   const forwarded = forwardHeaders({ host: 'x', authorization: 'Bearer y', 'x-api-key': 'z', 'content-length': '9', 'x-custom': 'ok' }, true);
   assert.deepEqual(forwarded, { 'x-custom': 'ok' });
+  assert.equal(proxyCommon.HOP_BY_HOP_HEADERS, require('../lib/http-proxy-utils.js').HOP_BY_HOP_HEADERS);
+  assert.equal(proxyCommon.STRIPPED_HEADERS, require('../lib/http-proxy-utils.js').STRIPPED_HEADERS);
+});
+
+test('readBoundedBody rejects premature close and supports isStopped', async () => {
+  const premature = new PassThrough();
+  const promise = readBoundedBody(premature, { maxBytes: 64 });
+  premature.write('partial');
+  premature.destroy();
+  await assert.rejects(promise, (err) => err.code === 'ERR_STREAM_PREMATURE_CLOSE');
+
+  const stoppedStream = new PassThrough();
+  const stoppedResult = readBoundedBody(stoppedStream, { maxBytes: 64, isStopped: () => true });
+  stoppedStream.end('ignored');
+  assert.equal(await stoppedResult, null);
 });

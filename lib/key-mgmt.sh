@@ -18,7 +18,7 @@ cmd_add_interactive() {
     esac
   done
 
-  _cai_file=$(mktemp "${TMPDIR:-/tmp}/crouter-add.XXXXXX") || die "add: cannot create a temporary file"
+  _cai_file=$(umask 077 && mktemp "${TMPDIR:-/tmp}/crouter-add.XXXXXX") || die "add: cannot create a temporary file"
   _cai_cleanup() { rm -f "${_cai_file:-}"; }
   trap '_cai_cleanup' EXIT
   trap '_cai_cleanup; exit 130' INT
