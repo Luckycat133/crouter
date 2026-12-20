@@ -159,7 +159,7 @@ test('real CLI: inventory, models and unified honor account switch and failures;
   const beforeCheck = hits;
   const check = await run(['all', '--check']);
   assert.equal(hits, beforeCheck);
-  assert.match(check.stdout, /antigravity: 0 model/);
+  assert.match(check.stdout, /openrouter: 1 model/);
   assert.match(check.stdout, /account model availability: unknown \(not-queried\)/);
   for (const [value, expected] of [
     ['a', ['antigravity/gemini-4-carbon-medium', 'antigravity/gemini-4-argon-medium', 'antigravity-claude/claude-sonnet-5-5-medium']],
