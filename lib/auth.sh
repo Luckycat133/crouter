@@ -72,13 +72,22 @@ resolve_mode_token() {
         kc_get "$AUTH_KEYCHAIN_FALLBACK" || true
       fi
       ;;
-    command)
-      [ -z "${AUTH_REFERENCE:-}" ] || eval "$AUTH_REFERENCE" 2>/dev/null || true
-      ;;
-    static)
-      printf '%s' "${AUTH_REFERENCE:-}"
+    *)
+      return 1
       ;;
   esac
+}
+
+_eval_auth_command() {
+  _cmd=$1
+  [ -n "$_cmd" ] || return 1
+  if [ "${CROUTER_ALLOW_AUTH_COMMAND:-0}" != "1" ]; then
+    return 1
+  fi
+  case $_cmd in
+    *';'*|*'&&'*|*'|'*|*'`'*|*'$('*) return 1 ;;
+  esac
+  eval "$_cmd"
 }
 
 _new_local_proxy_token() {
@@ -97,7 +106,7 @@ resolve_auth() {
       [ -n "$AUTH_TOKEN" ] || die "provider '$PROVIDER_NAME': no key in \$$AUTH_REFERENCE${AUTH_KEYCHAIN_FALLBACK:+ or keychain item '$AUTH_KEYCHAIN_FALLBACK'}"
       ;;
     command)
-      AUTH_TOKEN=$(eval "$AUTH_REFERENCE") ||
+      AUTH_TOKEN=$(_eval_auth_command "$AUTH_REFERENCE") ||
         die "auth command failed (provider '$PROVIDER_NAME')"
       [ -n "$AUTH_TOKEN" ] || die "auth command returned empty output (provider '$PROVIDER_NAME')"
       ;;
@@ -440,7 +449,7 @@ check_auth() {
         false
       fi ;;
     command)
-      _v=$(eval "$AUTH_REFERENCE" 2>/dev/null) && [ -n "$_v" ] ;;
+      _v=$(_eval_auth_command "$AUTH_REFERENCE" 2>/dev/null) && [ -n "$_v" ] ;;
     static|none|native)
       true ;;
     keypool)
