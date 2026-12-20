@@ -415,3 +415,63 @@ if (KEYPOOL) {
     assert.ok(f.healthy(), f.diagnostics());
   });
 }
+
+test('lifecycle: pipeUpstreamResponse tears down listeners idempotently and handles interrupted streams', () => {
+  const { EventEmitter } = require('node:events');
+  const { PassThrough } = require('node:stream');
+  const { pipeUpstreamResponse } = require(path.join(ROOT, 'lib/proxy-lifecycle.js'));
+
+  const upRes = new PassThrough();
+  upRes.statusCode = 200;
+  upRes.headers = { 'content-type': 'text/event-stream' };
+  upRes.complete = false;
+
+  const clientRes = new EventEmitter();
+  clientRes.headersSent = false;
+  clientRes.writableFinished = false;
+  clientRes.destroyed = false;
+  clientRes.writableEnded = false;
+  let headStatus = null;
+  let body = '';
+  clientRes.writeHead = (status, headers) => {
+    headStatus = status;
+    clientRes.headersSent = true;
+    clientRes.headers = headers;
+    return clientRes;
+  };
+  clientRes.write = (chunk) => {
+    body += chunk.toString('utf8');
+    return true;
+  };
+  clientRes.end = (chunk) => {
+    if (chunk) body += chunk.toString('utf8');
+    clientRes.writableFinished = true;
+    clientRes.writableEnded = true;
+  };
+  clientRes.destroy = () => { clientRes.destroyed = true; };
+
+  let cancelCalls = 0;
+  let stopped = false;
+  pipeUpstreamResponse(upRes, clientRes, {
+    cancel: () => { cancelCalls += 1; },
+    stopped: () => stopped,
+  });
+
+  upRes.write('data: partial\n\n');
+  assert.equal(headStatus, 200);
+  assert.ok(body.includes('partial'));
+
+  // Trigger multiple interruption paths; cleanup and cancel must stay idempotent.
+  upRes.emit('error', new Error('socket reset'));
+  upRes.emit('aborted');
+  upRes.emit('close');
+  clientRes.emit('close');
+  stopped = true;
+
+  assert.equal(cancelCalls, 1);
+  assert.equal(upRes.listenerCount('error'), 0);
+  assert.equal(upRes.listenerCount('aborted'), 0);
+  assert.equal(upRes.listenerCount('close'), 0);
+  assert.equal(upRes.listenerCount('end'), 0);
+  assert.equal(clientRes.listenerCount('close'), 0);
+});

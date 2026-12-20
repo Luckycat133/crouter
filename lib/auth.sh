@@ -204,21 +204,42 @@ _launch_keypool_proxy() {
   _pool_attempt=0
   while [ "$_pool_attempt" -lt 30 ]; do
     if [ -r "$_pool_output" ]; then
-      _pool_size=$(wc -c < "$_pool_output" 2>/dev/null || printf '0')
-      _pool_size=$(printf '%s' "$_pool_size" | tr -d '[:space:]')
-      if [ -n "$_pool_size" ] && [ "$_pool_size" -gt "$_pool_offset" ]; then
-        _pool_skip=$((_pool_offset + 1))
-        while IFS= read -r _pool_line; do
-          case $_pool_line in
-            KEYPOOL_LISTENING_PORT=*)
-              _pool_port=${_pool_line#KEYPOOL_LISTENING_PORT=}
-              break
-              ;;
-          esac
-        done <<EOF
-$(tail -c +"$_pool_skip" "$_pool_output" 2>/dev/null || true)
-EOF
-        _pool_offset=$_pool_size
+      _pool_delta=$(LC_ALL=C awk -v off="$_pool_offset" '
+        BEGIN {
+          file = ARGV[1]
+          pos = off + 0
+          n = 0
+          port = ""
+          while ((rc = (getline line < file)) > 0) {
+            line_end = pos + length(line) + 1
+            n++
+            lines[n] = line
+            ends[n] = line_end
+            pos = line_end
+          }
+          if (n > 0) {
+            for (i = 1; i <= n; i++) {
+              if (index(lines[i], "KEYPOOL_LISTENING_PORT=") == 1) {
+                port = substr(lines[i], 24)
+              }
+            }
+            printf "%d\t%s\n", ends[n], port
+          }
+          exit 0
+        }
+      ' "$_pool_output" 2>/dev/null || true)
+      if [ -n "$_pool_delta" ]; then
+        _pool_next_off=${_pool_delta%%	*}
+        _pool_cand_port=${_pool_delta#*	}
+        if [ "$_pool_next_off" -gt "$_pool_offset" ]; then
+          _pool_last_byte=$(LC_ALL=C dd if="$_pool_output" bs=1 skip="$((_pool_next_off - 1))" count=1 2>/dev/null || true)
+          if [ "$_pool_last_byte" = "$(printf '\n')" ]; then
+            _pool_offset=$_pool_next_off
+            if [ -n "$_pool_cand_port" ]; then
+              _pool_port=$_pool_cand_port
+            fi
+          fi
+        fi
       fi
     fi
     [ -n "$_pool_port" ] && break
