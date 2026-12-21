@@ -85,7 +85,7 @@ _eval_auth_command() {
     return 1
   fi
   case $_cmd in
-    *';'*|*'&&'*|*'|'*|*'`'*|*'$('*) return 1 ;;
+    *';'*|*'&&'*|*'|'*|*'`'*|*'$('*|*'\\'*|*"$(printf '\n\r\t')"*) return 1 ;;
   esac
   eval "$_cmd"
 }
