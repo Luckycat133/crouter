@@ -107,7 +107,7 @@ launch_claude() {
 
   _native_pass_names=${PASSTHROUGH_ENV:-}
   if [ "${NATIVE_BACKEND:-}" = vertex ]; then
-    _vertex_region_names=$(set | LC_ALL=C sed -n 's/^\(VERTEX_REGION_CLAUDE_[A-Z0-9_]*\)=.*/\1/p')
+    _vertex_region_names=$(env -0 2>/dev/null | LC_ALL=C awk -F= 'BEGIN{RS="\0"} /^VERTEX_REGION_CLAUDE_[A-Z0-9_]*=/{print $1}' || env | LC_ALL=C sed -n '/^VERTEX_REGION_CLAUDE_[A-Z0-9_]*=/s/=.*//p')
     for _vertex_name in $_vertex_region_names; do
       if _vertex_region_name_ok "$_vertex_name"; then
         _native_pass_names="${_native_pass_names:+$_native_pass_names }$_vertex_name"
@@ -189,7 +189,13 @@ launch_claude() {
   _crouter_launch_cleanup() {
     [ "${_crouter_cleanup_done:-0}" -eq 0 ] || return 0
     _crouter_cleanup_done=1
-    [ -n "${POST_STOP:-}" ] && eval "$POST_STOP" || true
+    if [ -n "${POST_STOP:-}" ]; then
+      if command -v crouter_safe_eval >/dev/null 2>&1; then
+        crouter_safe_eval "$POST_STOP" || true
+      else
+        info 'warn: skipping POST_STOP hook because crouter_safe_eval is unavailable'
+      fi
+    fi
     if [ -n "${KEYPOOL_PID:-}" ]; then
       kill "$KEYPOOL_PID" 2>/dev/null || true
       wait "$KEYPOOL_PID" 2>/dev/null || true

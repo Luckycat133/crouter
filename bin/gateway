@@ -178,8 +178,8 @@ function handleMessage(clientReq, clientRes) {
         const cand = route.candidates[candidateIndex];
         // A surface may expose a provider-specific model for the same logical
         // route (for example a plan router versus a pay-as-you-go model ID).
-        parsed.model = candidateModel(cand, realModel);
-        const newBody = Buffer.from(JSON.stringify(parsed), 'utf8');
+        const candidatePayload = { ...parsed, model: candidateModel(cand, realModel) };
+        const newBody = Buffer.from(JSON.stringify(candidatePayload), 'utf8');
         const headers = buildHeaders(cand, clientReq, forwardHeaders, applyAuth);
         // The model prefix rewrite changes the UTF-8 body length. Native
         // Messages servers such as Splash reject chunked request bodies.
