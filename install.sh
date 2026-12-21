@@ -15,10 +15,19 @@ mkdir -p "$INSTALL_DIR"
 # file or an unrelated symlink.
 _crouter_owned_link() {
   [ -L "$1" ] || return 1
-  case $(readlink "$1" 2>/dev/null) in
-    */bin/crouter) return 0 ;;
+  _link_target=$(readlink "$1" 2>/dev/null) || return 1
+  case $_link_target in
+    "$ROOT_DIR/bin/crouter"|*/bin/crouter) ;;
     *) return 1 ;;
   esac
+  case $_link_target in
+    /*) ;;
+    *) _link_target=$(CDPATH= cd -- "$(dirname -- "$1")" && pwd)/$_link_target ;;
+  esac
+  _link_dir=$(CDPATH= cd -- "$(dirname -- "$_link_target")" && pwd) || return 1
+  _resolved="$_link_dir/${_link_target##*/}"
+  [ -f "$_resolved" ] || return 1
+  grep -q '^# crouter - Claude Code model and credential routing\.' "$_resolved" 2>/dev/null
 }
 destination="$INSTALL_DIR/crouter"
 if { [ -e "$destination" ] || [ -L "$destination" ]; } && ! _crouter_owned_link "$destination"; then
