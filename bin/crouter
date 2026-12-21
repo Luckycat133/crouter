@@ -88,8 +88,16 @@ crouter_safe_source() {
   [ ! -L "$_src_file" ] || die "refusing symlinked config file: $_src_file"
   if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then
     _src_mode=$(stat -f '%Lp' "$_src_file" 2>/dev/null || true)
+    _src_uid=$(stat -f '%u' "$_src_file" 2>/dev/null || true)
   else
     _src_mode=$(stat -c '%a' "$_src_file" 2>/dev/null || true)
+    _src_uid=$(stat -c '%u' "$_src_file" 2>/dev/null || true)
+  fi
+  if [ -n "$_src_uid" ] && command -v id >/dev/null 2>&1; then
+    _cur_uid=$(id -u 2>/dev/null || true)
+    if [ -n "$_cur_uid" ] && [ "$_src_uid" != "$_cur_uid" ] && [ "$_src_uid" != 0 ]; then
+      die "refusing untrusted config owner: $_src_file"
+    fi
   fi
   case $_src_mode in
     *2|*3|*6|*7) die "refusing world-writable config file: $_src_file" ;;

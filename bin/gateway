@@ -309,6 +309,7 @@ function handleMessage(clientReq, clientRes) {
 
 function tokensMatch(actual, expected) {
   if (typeof actual !== 'string' || typeof expected !== 'string') return false;
+  if (actual.length === 0 || expected.length === 0) return false;
   const a = crypto.createHash('sha256').update(actual).digest();
   const b = crypto.createHash('sha256').update(expected).digest();
   return crypto.timingSafeEqual(a, b);
