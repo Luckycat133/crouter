@@ -27,12 +27,9 @@ Mitigation: Review moderation, autoreview, and maintainer workflows before use a
 ## Reference(s): <br>
 - [ClawHub Skill Page](https://clawhub.ai/ivangdavila/github-actions) <br>
 - [Skill Homepage](https://clawic.com/skills/github-actions) <br>
-- [Setup](artifact/setup.md) <br>
-- [Workflow Patterns](artifact/workflow-patterns.md) <br>
-- [Security Model](artifact/security-model.md) <br>
-- [Debugging Playbook](artifact/debugging-playbook.md) <br>
-- [Release Patterns](artifact/release-patterns.md) <br>
-- [Performance Tuning](artifact/performance-tuning.md) <br>
+- [GitHub Actions Documentation](https://docs.github.com/en/actions) <br>
+- [GitHub Actions Workflow Syntax](https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions) <br>
+- [GitHub Actions Security Hardening](https://docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments) <br>
 
 
 ## Skill Output: <br>

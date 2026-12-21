@@ -100,7 +100,19 @@ launch_claude() {
     IFS='
 '
     for _pair in $_env_block; do
-      [ -n "$_pair" ] && set -- "$_pair" "$@"
+      [ -n "$_pair" ] || continue
+      case $_pair in
+        [A-Za-z_]*=*)
+          _env_key=${_pair%%=*}
+          case $_env_key in
+            *[!A-Za-z0-9_]*|LD_*|DYLD_*|PATH|IFS) continue ;;
+          esac
+          case $_pair in
+            *"$(printf '\r')"*|*"$(printf '\0')"*) continue ;;
+          esac
+          set -- "$_pair" "$@"
+          ;;
+      esac
     done
     IFS=$_old_ifs
   done
@@ -192,10 +204,25 @@ launch_claude() {
     if [ -n "${POST_STOP:-}" ]; then
       if command -v crouter_safe_eval >/dev/null 2>&1; then
         crouter_safe_eval "$POST_STOP" "POST_STOP" || true
-      else
-        eval "$POST_STOP" || true
+      elif [ "$POST_STOP" = '_crouter_internal_post_stop' ]; then
+        if command -v crouter_internal_post_stop_cleanup >/dev/null 2>&1; then
+          crouter_internal_post_stop_cleanup || true
+        else
+          if [ -n "${CROUTER_GATEWAY_PID:-}" ]; then
+            case ${CROUTER_GATEWAY_PID} in
+              *[!0-9]*|'') ;;
+              *) kill "${CROUTER_GATEWAY_PID}" 2>/dev/null || true; wait "${CROUTER_GATEWAY_PID}" 2>/dev/null || true ;;
+            esac
+          fi
+          if [ -n "${CROUTER_GATEWAY_ROUTES_FILE:-}" ]; then
+            rm -f "${CROUTER_GATEWAY_ROUTES_FILE}" 2>/dev/null || true
+          fi
+        fi
+      elif [ "${CROUTER_ALLOW_UNSAFE_HOOKS:-0}" = 1 ]; then
+        info "warn: ignoring unsafe POST_STOP hook fallback in cleanup"
       fi
     fi
+    exec 3<&- 2>/dev/null || true
     if [ -n "${KEYPOOL_PID:-}" ]; then
       kill "$KEYPOOL_PID" 2>/dev/null || true
       wait "$KEYPOOL_PID" 2>/dev/null || true

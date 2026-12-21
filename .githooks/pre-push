@@ -22,9 +22,17 @@ for _test in test/*.sh; do
   # A test must never read the push ref list that git feeds this hook on
   # stdin, so close it off. Set CROUTER_PREPUSH_VERBOSE=1 to trace runs.
   for _shell in sh dash; do
-    if ! TEST_SHELL="$_shell" "$_shell" "$_test" </dev/null >/dev/null 2>&1; then
-      printf 'FAIL  %s (%s)\n' "$_test" "$_shell" >&2
-      fail=1
+    if [ "${CROUTER_PREPUSH_VERBOSE:-0}" = 1 ]; then
+      if ! TEST_SHELL="$_shell" "$_shell" "$_test" </dev/null; then
+        printf 'FAIL  %s (%s)\n' "$_test" "$_shell" >&2
+        fail=1
+      fi
+    else
+      _out=$(TEST_SHELL="$_shell" "$_shell" "$_test" </dev/null 2>&1) || {
+        printf 'FAIL  %s (%s)\n' "$_test" "$_shell" >&2
+        [ -z "$_out" ] || printf '%s\n' "$_out" >&2
+        fail=1
+      }
     fi
   done
 done

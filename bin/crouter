@@ -102,7 +102,15 @@ crouter_safe_source() {
   case $_src_mode in
     *2|*3|*6|*7) die "refusing world-writable config file: $_src_file" ;;
   esac
-  . "$_src_file"
+  if { true >&9; } 2>/dev/null; then
+    . "$_src_file"
+    return $?
+  fi
+  exec 9< "$_src_file" || return 0
+  . /dev/fd/9
+  _src_rc=$?
+  exec 9<&-
+  return "$_src_rc"
 }
 crouter_safe_source "$ROOT_DIR/.state/migration-env.sh"
 crouter_safe_source "$ROOT_DIR/config.sh"

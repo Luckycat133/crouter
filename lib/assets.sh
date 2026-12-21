@@ -3,6 +3,7 @@
 # mode-600 temporary file and passed with Claude Code's session-only flags.
 
 prepare_provider_assets() {
+  cleanup_provider_assets
   PROVIDER_MCP_CONFIG=""
   PROVIDER_PLUGIN_DIRS=""
   PROVIDER_ASSET_ENV=""

@@ -208,8 +208,10 @@ function handleMessage(clientReq, clientRes) {
           settle(attempt < MAX_CANDIDATE_RETRIES ? { kind: 'retry' } : { kind: 'failover' });
         }
         function openUpstream(peer) {
-          if (peer) options.createConnection = () => peer;
-          const up = transport.request(options, (upRes) => {
+          const reqOptions = peer
+            ? { ...options, createConnection: () => peer }
+            : options;
+          const up = transport.request(reqOptions, (upRes) => {
             upstreamResponses.add(upRes);
             upRes.once('close', () => upstreamResponses.delete(upRes));
             // Discarded error responses may fail while another candidate is active.
@@ -310,8 +312,8 @@ function handleMessage(clientReq, clientRes) {
 function tokensMatch(actual, expected) {
   if (typeof actual !== 'string' || typeof expected !== 'string') return false;
   if (actual.length === 0 || expected.length === 0) return false;
-  const a = crypto.createHash('sha256').update(actual).digest();
-  const b = crypto.createHash('sha256').update(expected).digest();
+  const a = crypto.createHash('sha256').update(actual, 'utf8').digest();
+  const b = crypto.createHash('sha256').update(expected, 'utf8').digest();
   return crypto.timingSafeEqual(a, b);
 }
 

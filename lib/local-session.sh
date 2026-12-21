@@ -12,8 +12,12 @@ local_session_worker() {
     trap '' INT TERM
     if [ -n "$_local_guard" ]; then kill "$_local_guard" 2>/dev/null || true; wait "$_local_guard" 2>/dev/null || true; fi
     [ -s "$_LOCAL_SESSION_DIR/backend.json" ] || : >"$_LOCAL_SESSION_DIR/failed"
-    if [ -n "$_LOCAL_SYNC_POST_STOP" ] && ! eval "$_LOCAL_SYNC_POST_STOP"; then
-      : >"$_LOCAL_SESSION_DIR/cleanup-failed"
+    if [ -n "$_LOCAL_SYNC_POST_STOP" ]; then
+      if command -v crouter_safe_eval >/dev/null 2>&1; then
+        crouter_safe_eval "$_LOCAL_SYNC_POST_STOP" "POST_STOP" || : >"$_LOCAL_SESSION_DIR/cleanup-failed"
+      elif ! eval "$_LOCAL_SYNC_POST_STOP"; then
+        : >"$_LOCAL_SESSION_DIR/cleanup-failed"
+      fi
     fi
   }
   trap '_local_worker_cleanup' EXIT
@@ -34,7 +38,13 @@ local_session_worker() {
     if [ "$(LC_ALL=C ps -p "$_local_self" -o lstart= 2>/dev/null)" = "$_local_self_stamp" ]; then kill -TERM "$_local_self" 2>/dev/null || true; fi
   ) &
   _local_guard=$!
-  eval "$_LOCAL_SYNC_PRE_START" || exit 1
+  if [ -n "$_LOCAL_SYNC_PRE_START" ]; then
+    if command -v crouter_safe_eval >/dev/null 2>&1; then
+      crouter_safe_eval "$_LOCAL_SYNC_PRE_START" "PRE_START" || exit 1
+    else
+      exit 1
+    fi
+  fi
   "$NODE_BIN" -e '
     const fs=require("fs"),path=require("path");
     const [dir,url,context,model,service]=process.argv.slice(1);
