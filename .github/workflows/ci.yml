@@ -66,6 +66,7 @@ jobs:
       - name: Verify release metadata
         run: |
           git diff --check
+          git status --short
           version=$(cat VERSION)
           test "$(./bin/crouter --version)" = "crouter $version"
           grep -F "version-$version-blue" README.md
