@@ -18,8 +18,9 @@ catalog_binding() {
 }
 catalog_exec() (
   catalog_binding
+  _cat_live=${CR_MODELS_ACCOUNT_LIVE:-${MODELS_ACCOUNT_LIVE:-}}
   _cat_api_url=${MODELS_API_URL:-}
-  if [ -z "$_cat_api_url" ] && [ "${MODELS_ACCOUNT_LIVE:-}" = 1 ]; then
+  if [ -z "$_cat_api_url" ] && [ "$_cat_live" = 1 ]; then
     case $_cat_source in
       http://127.0.0.1:*) _cat_api_url="${_cat_source%/}/v1/models"; _cat_auth=none ;;
       http://127.0.0.1) _cat_api_url="${_cat_source}/v1/models"; _cat_auth=none ;;
@@ -27,7 +28,7 @@ catalog_exec() (
   fi
   CR_ACCOUNT_LIVE_NETWORK="${CR_ACCOUNT_LIVE_NETWORK:-1}" \
   CR_PROVIDER="$PROVIDER_NAME" CR_CATALOG_SOURCE_URL="$_cat_source" CR_CATALOG_KEY_ENV="$_cat_env" CR_MODEL_BLOCKED="$MODEL_BLOCKED_IDS" \
-  CR_MODELS_ACCOUNT_LIVE="${CR_MODELS_ACCOUNT_LIVE:-${MODELS_ACCOUNT_LIVE:-}}" \
+  CR_MODELS_ACCOUNT_LIVE="$_cat_live" \
   CR_MODELS_DISCOVERY="$_cat_mode" CR_MODELS_API_URL="$_cat_api_url" \
   CR_MODELS_API_AUTH="$_cat_auth" CR_MODELS_API_SURFACE="$_cat_surface" \
     "$@"
