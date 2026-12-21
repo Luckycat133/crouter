@@ -219,7 +219,7 @@ launch_claude() {
           fi
         fi
       elif [ "${CROUTER_ALLOW_UNSAFE_HOOKS:-0}" = 1 ]; then
-        info "warn: ignoring unsafe POST_STOP hook fallback in cleanup"
+        eval "$POST_STOP" || true
       fi
     fi
     exec 3<&- 2>/dev/null || true
