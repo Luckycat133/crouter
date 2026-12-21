@@ -140,7 +140,9 @@ Keychain. This checks local recovery, not remote provider/account access; use
 
 Configuration/provider source is preserved in the encrypted package. Import
 rebases only literal known machine-path settings such as `STATE_DIR`,
-`CLAUDE_BIN`, and `ANTIGRAVITY_PROXY_DIR`; arbitrary text, credentials, models
+`LOG_DIR`, `CLAUDE_BIN`, `NODE_BIN`, `INSTALL_DIR`, `CLAUDE_CONFIG_DIR`,
+`ANTIGRAVITY_PROXY_DIR`, `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE`, and
+`GOOGLE_APPLICATION_CREDENTIALS`; arbitrary text, credentials, models
 and URLs stay unchanged. Source permission switches (including
 `BYPASS_PERMISSIONS=1`) are preserved and reported, never silently activated by
 migration itself. Before a normal launch, review external paths, custom helper
