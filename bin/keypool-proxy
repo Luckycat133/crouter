@@ -52,7 +52,9 @@ function fail(msg) {
   process.exit(1);
 }
 
-const PORT = parseInt(process.env.KEYPOOL_PORT, 10);
+const RAW_PORT = (process.env.KEYPOOL_PORT || '').trim();
+if (!/^(?:0|[1-9][0-9]*)$/.test(RAW_PORT)) fail('KEYPOOL_PORT missing/invalid');
+const PORT = Number(RAW_PORT);
 if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) fail('KEYPOOL_PORT missing/invalid');
 const CLIENT_TOKEN = process.env.KEYPOOL_CLIENT_TOKEN || '';
 
@@ -126,10 +128,13 @@ if (USE_CANDIDATES) {
   }
 }
 
-const MAX_RETRY = process.env.KEYPOOL_MAX_RETRY
-  ? parseInt(process.env.KEYPOOL_MAX_RETRY, 10)
-  : ATTEMPTS.length;
-if (!MAX_RETRY || MAX_RETRY < 1) fail('KEYPOOL_MAX_RETRY invalid');
+let MAX_RETRY = ATTEMPTS.length;
+if (process.env.KEYPOOL_MAX_RETRY !== undefined && process.env.KEYPOOL_MAX_RETRY !== '') {
+  const RAW_MAX_RETRY = process.env.KEYPOOL_MAX_RETRY.trim();
+  if (!/^(?:0|[1-9][0-9]*)$/.test(RAW_MAX_RETRY)) fail('KEYPOOL_MAX_RETRY invalid');
+  MAX_RETRY = Number(RAW_MAX_RETRY);
+}
+if (!Number.isInteger(MAX_RETRY) || MAX_RETRY < 1) fail('KEYPOOL_MAX_RETRY invalid');
 let CANDIDATE_COOLDOWN;
 try {
   CANDIDATE_COOLDOWN = createCandidateCooldown(
