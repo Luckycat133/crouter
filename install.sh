@@ -39,7 +39,8 @@ chmod +x "$ROOT_DIR/bin/crouter"
 ln -sf "$ROOT_DIR/bin/crouter" "$INSTALL_DIR/crouter"
 
 if [ ! -f "$ROOT_DIR/config.sh" ]; then
-  cp "$ROOT_DIR/config.example.sh" "$ROOT_DIR/config.sh"
+  (umask 077 && cp "$ROOT_DIR/config.example.sh" "$ROOT_DIR/config.sh")
+  chmod 600 "$ROOT_DIR/config.sh" 2>/dev/null || true
   echo "Created config.sh from config.example.sh (edit as needed; it is gitignored)."
 fi
 

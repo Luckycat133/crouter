@@ -219,7 +219,11 @@ launch_claude() {
           fi
         fi
       elif [ "${CROUTER_ALLOW_UNSAFE_HOOKS:-0}" = 1 ]; then
-        eval "$POST_STOP" || true
+        if command -v crouter_safe_eval >/dev/null 2>&1; then
+          crouter_safe_eval "$POST_STOP" "POST_STOP" || true
+        else
+          eval "$POST_STOP" || true
+        fi
       fi
     fi
     exec 3<&- 2>/dev/null || true
