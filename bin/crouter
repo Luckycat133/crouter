@@ -155,7 +155,8 @@ crouter_safe_eval() {
   fi
   if [ "${CROUTER_ALLOW_UNSAFE_HOOKS:-0}" != 1 ]; then
     case $_eval_cmd in
-      *';'*|*'&'*|*'|'*|*'`'*|*'<'*|*'>'*)
+      *';'*|*'&'*|*'|'*|*'`'*|*'<'*|*'>'*|*'$('*|*'
+'*|*''*|*'	'*)
         die "refusing unsafe $_eval_label hook; set CROUTER_ALLOW_UNSAFE_HOOKS=1 to override" ;;
     esac
   fi
