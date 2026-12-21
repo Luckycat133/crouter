@@ -40,6 +40,7 @@ prepare_provider_assets() {
   _asset_config=$(umask 077 && mktemp "${TMPDIR:-/tmp}/crouter-mcp.XXXXXX") || \
     die "failed to create provider MCP profile '$_asset_profile'"
   chmod 600 "$_asset_config"
+  PROVIDER_MCP_CONFIG=$_asset_config
   # Own the file before Node renders into it, so a signal during rendering
   # lets the caller's prelaunch trap remove even a partial credentialed file.
   _rendered_mcp_config=""
@@ -52,7 +53,6 @@ prepare_provider_assets() {
       die "failed to render provider MCP profile '$_asset_profile'"
     }
   chmod 600 "$_asset_config"
-  PROVIDER_MCP_CONFIG=$_asset_config
 
   case $_asset_profile in
     minimax)

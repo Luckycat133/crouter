@@ -222,6 +222,9 @@ launch_claude() {
   trap '_crouter_launch_signal 143' TERM
 
   [ "$_crouter_pending_signal" -eq 0 ] || exit "$_crouter_pending_signal"
+  if { true >&3; } 2>/dev/null; then
+    info 'warn: fd 3 already open before launch_claude stdin capture'
+  fi
   exec 3<&0
   env -i "$@" <&3 3<&- &
   _cg_pid=$!

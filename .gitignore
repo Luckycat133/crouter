@@ -39,3 +39,6 @@ providers/*.local.sh
 
 # Encrypted device migration archives and rollback packages contain credentials.
 *.crm
+.ruff_cache/
+__pycache__/
+*.py[cod]
