@@ -19,9 +19,9 @@ catalog_binding() {
 catalog_exec() (
   catalog_binding
   _cat_api_url=${MODELS_API_URL:-}
-  if [ -z "$_cat_api_url" ] && [ "${MODELS_ACCOUNT_LIVE:-}" = 1 ] && [ "$_cat_auth" = none ]; then
+  if [ -z "$_cat_api_url" ] && [ "${MODELS_ACCOUNT_LIVE:-}" = 1 ]; then
     case $_cat_source in
-      http://127.0.0.1:*) _cat_api_url="${_cat_source%/}/v1/models" ;;
+      http://127.0.0.1:*) _cat_api_url="${_cat_source%/}/v1/models"; _cat_auth=none ;;
     esac
   fi
   CR_ACCOUNT_LIVE_NETWORK="${CR_ACCOUNT_LIVE_NETWORK:-1}" \
