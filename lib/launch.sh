@@ -193,7 +193,7 @@ launch_claude() {
       if command -v crouter_safe_eval >/dev/null 2>&1; then
         crouter_safe_eval "$POST_STOP" "POST_STOP" || true
       else
-        info 'warn: skipping POST_STOP hook because crouter_safe_eval is unavailable'
+        eval "$POST_STOP" || true
       fi
     fi
     if [ -n "${KEYPOOL_PID:-}" ]; then
