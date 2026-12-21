@@ -704,7 +704,7 @@ precedence. An explicit `thinking.type=disabled` remains off. Anthropic
 `budget_tokens` is not enforced by Ollama and is removed when converting an
 enabled request to adaptive; effort does not change `max_tokens`.
 
-This DFlash2 profile sets the Claude client request fallback to128,000 tokens,
+This DFlash2 profile sets the Claude client request fallback to 128,000 tokens,
 the documented unknown-model software ceiling; an explicit model/user output
 limit still wins. This is separate from native model output capability; see
 [the local client contract](docs/local-client-output.md). The reasoning effort remains `xhigh`. Configure the
@@ -871,7 +871,7 @@ or a speed comparison against the previous backend. `crouter all` does not
 start this backend.
 
 The configured Qwen3.8 DFlash variants, Qwen3.6 Hauhau and Bonsai2.5 now use
-Claude Code's supported128,000-token unknown-model client budget too. This is
+Claude Code's supported 128,000-token unknown-model client budget too. This is
 scoped to their exact IDs/aliases; the Ollama selections use the direct relay
 and other Ollama models keep their existing policy. Native Ollama sampling, batch,
 context and drafting defaults are inherited, not copied into crouter. See
@@ -879,7 +879,7 @@ context and drafting defaults are inherited, not copied into crouter. See
 
 For the configured Inkling model IDs, crouter sets a Claude Code-specific
 output request budget of 128,000 tokens. Claude Code 2.1.332 treats these IDs as
-unknown: its default is32,000 and its documented software ceiling is128,000.
+unknown: its default is 32,000 and its documented software ceiling is 128,000.
 This uses that supported ceiling; it does not claim an Inkling model-output
 cap or unlimited generation. An explicit model/user `MAX_OUTPUT_TOKENS` wins.
 `--plan` keeps unknown model `maxOutputTokens` null and reports the effective

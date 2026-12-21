@@ -1,13 +1,13 @@
 # Inkling output budgets in Claude Code
 
-Verified against Claude Code2.1.332 and its current official documentation on
+Verified against Claude Code 2.1.332 and its current official documentation on
 2026-11-28. Inkling keeps its real IDs, `inkling-2-mini-unbound-v3` and
 `inkling-2-mini:latest`; it is not presented as a Claude model.
 
 ## Client fallback and model capability are separate
 
-Claude Code treats these IDs as unknown and defaults requests to32,000 output
-tokens. Its supported unknown-model ceiling is128,000. Zero and negative values
+Claude Code treats these IDs as unknown and defaults requests to 32,000 output
+tokens. Its supported unknown-model ceiling is 128,000. Zero and negative values
 do not mean unlimited; setting a larger value is capped by the client. Its
 custom-model boolean capabilities do not declare a numeric output ceiling.
 There is no supported unrestricted-output setting or gateway capability field
@@ -43,7 +43,7 @@ A separate acceptance run uses the installed Claude Code binary through the
 real crouter dispatcher against a synthetic loopback Messages server; the
 model-service lifecycle is replaced only in that temporary fixture. Capturing
 its `max_tokens` proves the actual client request setting without loading a
-model. It does not establish128K-output quality or physical capacity.
+model. It does not establish 128K-output quality or physical capacity.
 
 Sources:
 
