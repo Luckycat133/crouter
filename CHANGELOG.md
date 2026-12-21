@@ -15,6 +15,7 @@ All notable changes to this local setup are documented in this file.
 - Harden `.github/workflows/ci.yml` with least-privilege `permissions: contents: read`, `concurrency`, `timeout-minutes`, `actions/setup-node`, guarded `node --test` / `py_compile` loops, and `python3 -m py_compile lib/*.py test/*.py`.
 - Fix `bin/crouter` root-relative symlink resolution, `lib/auth.sh` portable `mktemp` usage, and `test/selection.sh` PTY stdin isolation.
 - Align `gemini-web` test fixtures (`test/antigravity-model-refresh.sh`, `test/fixtures/provider-config-2026-11-07.json`) with `gemini-4-helium` tier/alias contract.
+- Harden gateway token timing-safe checks, hook guards, loopback account-live models API URL inference, and `CR_MODELS_ACCOUNT_LIVE` propagation across route-build candidates (`ef2cfca`, `790d0a3`, `9a86a59`).
 
 ## [0.8.7] - 2026-12-06
 
