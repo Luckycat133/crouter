@@ -142,10 +142,11 @@ crouter_safe_eval() {
   _eval_label=${2:-hook}
   [ -n "$_eval_cmd" ] || return 0
   if [ "${CROUTER_ALLOW_UNSAFE_HOOKS:-0}" != 1 ]; then
+    _eval_tab=$(printf '	')
     case $_eval_cmd in
-      *';'*|*'&'*|*'|'*|*'`'*|*'$('*|*'<'*|*'>'*|*"$(printf '\n')"*|*"$(printf '\r')"*|*"$(printf '\t')"*|*'\'*)
-        die "refusing unsafe $_eval_label hook; set CROUTER_ALLOW_UNSAFE_HOOKS=1 to override"
-        ;;
+      *';'*|*'&'*|*'|'*|*'`'*|*'$('*|*'<'*|*'>'*|*'
+'*|*''*|*"$_eval_tab"*|*'\'*)
+        die "refusing unsafe $_eval_label hook; set CROUTER_ALLOW_UNSAFE_HOOKS=1 to override" ;;
     esac
   fi
   eval "$_eval_cmd"
