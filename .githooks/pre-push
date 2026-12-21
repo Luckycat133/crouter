@@ -21,10 +21,12 @@ for _test in test/*.sh; do
   [ "${CROUTER_PREPUSH_VERBOSE:-0}" = 1 ] && printf '  %s\n' "$_test"
   # A test must never read the push ref list that git feeds this hook on
   # stdin, so close it off. Set CROUTER_PREPUSH_VERBOSE=1 to trace runs.
-  if ! sh "$_test" </dev/null >/dev/null 2>&1; then
-    printf 'FAIL  %s\n' "$_test" >&2
-    fail=1
-  fi
+  for _shell in sh dash; do
+    if ! TEST_SHELL="$_shell" "$_shell" "$_test" </dev/null >/dev/null 2>&1; then
+      printf 'FAIL  %s (%s)\n' "$_test" "$_shell" >&2
+      fail=1
+    fi
+  done
 done
 
 if command -v node >/dev/null 2>&1; then
