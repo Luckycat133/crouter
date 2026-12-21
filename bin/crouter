@@ -149,6 +149,10 @@ crouter_safe_eval() {
   _eval_cmd=$1
   _eval_label=${2:-hook}
   [ -n "$_eval_cmd" ] || return 0
+  if [ "$_eval_cmd" = '_crouter_internal_post_stop' ]; then
+    crouter_internal_post_stop_cleanup
+    return $?
+  fi
   if [ "${CROUTER_ALLOW_UNSAFE_HOOKS:-0}" != 1 ]; then
     case $_eval_cmd in
       *';'*|*'&'*|*'|'*|*'`'*|*'<'*|*'>'*)
@@ -156,6 +160,17 @@ crouter_safe_eval() {
     esac
   fi
   eval "$_eval_cmd"
+}
+crouter_internal_post_stop_cleanup() {
+  if [ -n "${CROUTER_GATEWAY_PID:-}" ]; then
+    case ${CROUTER_GATEWAY_PID} in
+      *[!0-9]*|'') ;;
+      *) kill "${CROUTER_GATEWAY_PID}" 2>/dev/null || true; wait "${CROUTER_GATEWAY_PID}" 2>/dev/null || true ;;
+    esac
+  fi
+  if [ -n "${CROUTER_GATEWAY_ROUTES_FILE:-}" ]; then
+    rm -f "${CROUTER_GATEWAY_ROUTES_FILE}" 2>/dev/null || true
+  fi
 }
 run_pre_start() {
   [ -n "$PRE_START" ] || return 0

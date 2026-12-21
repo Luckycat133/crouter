@@ -116,7 +116,9 @@ cmd_all() {
   rm -f "$_out"; _out=
   info "crouter all: unified gateway on http://127.0.0.1:$_port — switch providers with /model <provider>/<model>"
   GATEWAY_PID=$_gwpid
-  POST_STOP='kill "${GATEWAY_PID:-}" 2>/dev/null || true; wait "${GATEWAY_PID:-}" 2>/dev/null || true; rm -f "${_routes_file:-}" 2>/dev/null || true'
+  CROUTER_GATEWAY_PID=$_gwpid
+  CROUTER_GATEWAY_ROUTES_FILE=$_routes_file
+  POST_STOP='_crouter_internal_post_stop'
   _def=$(_default_namespaced_model "$_routes_file")
   BASE_URL="http://127.0.0.1:$_port"
   MODEL=$_def MODEL_OPUS=$_def MODEL_SONNET=$_def MODEL_HAIKU=$_def MODEL_SUBAGENT=$_def
