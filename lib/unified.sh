@@ -44,6 +44,9 @@ build_all_routes() {
       if [ -z "$_api_key" ] && [ -z "${API_KEY_REF:-}" ]; then
         _api_key=$(resolve_mode_token)
       fi
+      if [ -z "$_api_key" ] && [ "$AUTH_MODE" = static ]; then
+        _api_key=static-placeholder
+      fi
       _def_token=$(resolve_default_account_token)
       _te=
       if [ "$AUTH_MODE" = none ]; then
