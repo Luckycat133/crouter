@@ -191,7 +191,7 @@ launch_claude() {
     _crouter_cleanup_done=1
     if [ -n "${POST_STOP:-}" ]; then
       if command -v crouter_safe_eval >/dev/null 2>&1; then
-        crouter_safe_eval "$POST_STOP" || true
+        crouter_safe_eval "$POST_STOP" "POST_STOP" || true
       else
         info 'warn: skipping POST_STOP hook because crouter_safe_eval is unavailable'
       fi

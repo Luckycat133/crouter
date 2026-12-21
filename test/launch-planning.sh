@@ -41,9 +41,7 @@ MODEL_ALIASES='small unknown'
 MODELS_DISCOVERY=static
 AUTH_MODE=none
 PRE_START='PRE_START_SPY=$SPY; printf "hook:%s\n" "$_main_model" >> "$PRE_START_SPY"' # note: safe hook
-CROUTER_ALLOW_UNSAFE_HOOKS=1
-export CROUTER_ALLOW_UNSAFE_HOOKS
-POST_STOP=
+POST_STOP=''
 PROVIDER
 cat > "$TMP_DIR/claude" <<'CLAUDE'
 #!/bin/sh
