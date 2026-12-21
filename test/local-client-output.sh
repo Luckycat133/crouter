@@ -51,7 +51,7 @@ CLAUDE
 chmod +x "$TMP_DIR/claude with spaces"
 NODE_BIN=$(command -v node)
 invoke() {
-  HOME="$FIXTURE_HOME" XDG_STATE_HOME="$TMP_DIR/state" FIXTURE_SPY="$TMP_DIR/spy" \
+  HOME="$FIXTURE_HOME" XDG_STATE_HOME="$TMP_DIR/state" FIXTURE_SPY="$TMP_DIR/spy" CROUTER_ALLOW_UNSAFE_HOOKS=1 \
     USER=crouter-fixture OLLAMA_QWEN38_PRICING_ALIASES="$pricing" OLLAMA_SONGE="$songe" \
     OLLAMA_SONGE_HUIHUI_MLX="${huihui_mlx:-0}" MLX_UPSTREAM_HOST=mlx.fixture.invalid MLX_UPSTREAM_PORT=18080 \
     CLAUDE_BIN="$TMP_DIR/claude with spaces" NODE_BIN="$NODE_BIN" PATH="$TMP_DIR/bin:$PATH" \
