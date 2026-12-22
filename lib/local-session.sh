@@ -15,7 +15,7 @@ local_session_worker() {
     if [ -n "$_LOCAL_SYNC_POST_STOP" ]; then
       if command -v crouter_safe_eval >/dev/null 2>&1; then
         crouter_safe_eval "$_LOCAL_SYNC_POST_STOP" "POST_STOP" || : >"$_LOCAL_SESSION_DIR/cleanup-failed"
-      elif ! eval "$_LOCAL_SYNC_POST_STOP"; then
+      else
         : >"$_LOCAL_SESSION_DIR/cleanup-failed"
       fi
     fi
@@ -32,6 +32,7 @@ local_session_worker() {
     sleep 0.05
   done
   _local_self=$("$NODE_BIN" -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid))' "$_LOCAL_SESSION_DIR/worker.json") || exit 1
+  case $_local_self in ''|*[!0-9]*) exit 1 ;; esac
   _local_self_stamp=$(LC_ALL=C ps -p "$_local_self" -o lstart=) || exit 1
   (
     while [ "$(LC_ALL=C ps -p "$_LOCAL_PARENT_PID" -o lstart= 2>/dev/null)" = "$_LOCAL_PARENT_STAMP" ]; do sleep 1; done

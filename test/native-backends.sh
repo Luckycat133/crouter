@@ -3,7 +3,7 @@
 # model IDs or unowned localhost proxy processes.
 set -eu
 
-ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ROOT_DIR=${CROUTER_TEST_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}
 TMP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t crouter-native)
 trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 # Keep deployment-name assertions independent of the caller's Azure setup.

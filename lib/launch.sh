@@ -17,7 +17,13 @@ _vertex_region_name_ok() {
   esac
   case $_vr_suffix in
     OPUS_*|SONNET_*|HAIKU_*|FABLE_*) _vr_version=${_vr_suffix#*_} ;;
-    *_OPUS|*_SONNET|*_HAIKU|*_FABLE) _vr_version=${_vr_suffix%_*} ;;
+    *_OPUS|*_SONNET|*_HAIKU|*_FABLE)
+      _vr_prefix=${_vr_suffix%_*}
+      case $_vr_prefix in
+        *_OPUS|*_SONNET|*_HAIKU|*_FABLE) return 1 ;;
+      esac
+      _vr_version=$_vr_prefix
+      ;;
     *) return 1 ;;
   esac
   case $_vr_version in
@@ -106,7 +112,7 @@ launch_claude() {
         [A-Za-z_]*=*)
           _env_key=${_pair%%=*}
           case $_env_key in
-            *[!A-Za-z0-9_]*|LD_*|DYLD_*|PATH|IFS)
+            *[!A-Za-z0-9_]*|LD_*|DYLD_*|PATH|IFS|BASH_ENV|ENV)
               info "warn: skipping disallowed env key in launch_claude: $_env_key"
               continue ;;
           esac
@@ -158,11 +164,11 @@ launch_claude() {
       ;;
   esac
   set -- "ANTHROPIC_MODEL=$_main_model" "$@"
-  _client_context_tokens=${RUNTIME_CONTEXT_TOKENS:-$CONTEXT_TOKENS}
+  _client_context_tokens=${RUNTIME_CONTEXT_TOKENS:-${CONTEXT_TOKENS:-}}
   if [ -n "${RUNTIME_CONTEXT_TOKENS:-}" ]; then
     case $RUNTIME_CONTEXT_TOKENS in ''|*[!0-9]*|??????????*) die 'invalid runtime context limit' ;; esac
     [ "$RUNTIME_CONTEXT_TOKENS" -gt 0 ] || die 'invalid runtime context limit'
-    if [ -n "$CONTEXT_TOKENS" ] && [ "$RUNTIME_CONTEXT_TOKENS" -gt "$CONTEXT_TOKENS" ]; then die 'runtime context exceeds planned context'; fi
+    if [ -n "${CONTEXT_TOKENS:-}" ] && [ "$RUNTIME_CONTEXT_TOKENS" -gt "$CONTEXT_TOKENS" ]; then die 'runtime context exceeds planned context'; fi
   fi
   [ -z "$_client_context_tokens" ] || set -- "CLAUDE_CODE_MAX_CONTEXT_TOKENS=$_client_context_tokens" "$@"
   _client_output_tokens=${MAX_OUTPUT_TOKENS:-${CLIENT_OUTPUT_TOKENS:-}}
@@ -185,7 +191,7 @@ launch_claude() {
     set -- "ANTHROPIC_AUTH_TOKEN=${KEYPOOL_AUTH_TOKEN:-keypool-local}" "$@"
   elif [ "${AUTH_MODE:-}" = "keypool" ] && [ "$_bypass" -eq 0 ]; then
     die "keypool proxy not started"
-  elif [ -n "$AUTH_TOKEN" ]; then
+  elif [ -n "${AUTH_TOKEN:-}" ]; then
     case "${_AUTH_SCHEME:-both}" in
       bearer)
         set -- "ANTHROPIC_AUTH_TOKEN=$AUTH_TOKEN" "$@" ;;

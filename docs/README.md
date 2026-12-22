@@ -16,8 +16,7 @@ Navigation index for all files in `docs/`. For installation, usage, provider cat
 
 - [generic-local-models.md](generic-local-models.md) — Generic local model integration notes
 - [local-fast-entry.md](local-fast-entry.md) — Local fast-entry launch, readiness gating, and worker cleanup
-- [Inkling Claude Code output budgets](inkling-claude-output.md): client fallback, explicit-budget precedence and model-capability boundaries.
-
-- [Local model Claude budgets](local-client-output.md): exact-model fallback scope and native defaults inheritance.
+- [inkling-claude-output.md](inkling-claude-output.md) — Inkling Claude Code output budgets: client fallback, explicit-budget precedence and model-capability boundaries
+- [local-client-output.md](local-client-output.md) — Local model Claude budgets: exact-model fallback scope and native defaults inheritance
 
 - [splash-provider.md](splash-provider.md) — Native Messages routes, automatic backend defaults, local source configuration and lease ownership
