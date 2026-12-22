@@ -117,7 +117,7 @@ launch_claude() {
         [A-Za-z_]*=*)
           _env_key=${_pair%%=*}
           case $_env_key in
-            *[!A-Za-z0-9_]*|LD_*|DYLD_*|PATH|IFS|BASH_ENV|ENV|NODE_OPTIONS|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|CURL_CA_BUNDLE|GIT_SSH_COMMAND|SHELLOPTS|PS4)
+            *[!A-Za-z0-9_]*|LD_*|DYLD_*|PATH|IFS|BASH_ENV|ENV|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|CURL_CA_BUNDLE|GIT_SSH_COMMAND|SHELLOPTS|PS4|HOSTALIASES|TMPDIR|SHELL)
               info "warn: skipping disallowed env key in launch_claude: $_env_key"
               continue ;;
           esac
