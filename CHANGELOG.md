@@ -354,6 +354,19 @@ All notable changes to this local setup are documented in this file.
 
 ## [0.7.15] - 2026-11-28
 
+### Added
+- Add local fast-entry lifecycle and `splash` deferred startup documentation.
+
+## [0.7.14] - 2026-11-27
+
+### Fixed
+- Harden provider catalog normalization and gateway route token checks.
+
+## [0.7.13] - 2026-11-26
+
+### Fixed
+- Improve model state write-back locking and account-live cache scoping.
+
 ### Fixed
 
 - Pass Antigravity Gemini 4 family IDs through to the proxy so Claude Code can

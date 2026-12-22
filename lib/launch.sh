@@ -182,6 +182,19 @@ launch_claude() {
         set -- "ANTHROPIC_API_KEY=$AUTH_TOKEN" "$@"
         set -- "ANTHROPIC_AUTH_TOKEN=$AUTH_TOKEN" "$@" ;;
     esac
+  elif [ "${AUTH_MODE:-}" = "none" ] && [ -n "${EXTRA_ENV:-}" ]; then
+    _old_ifs=$IFS
+    IFS='
+'
+    for _pair in $EXTRA_ENV; do
+      case $_pair in
+        ANTHROPIC_AUTH_TOKEN=*)
+          _gw_tok=${_pair#ANTHROPIC_AUTH_TOKEN=}
+          [ -n "$_gw_tok" ] && set -- "ANTHROPIC_AUTH_TOKEN=$_gw_tok" "$@"
+          ;;
+      esac
+    done
+    IFS=$_old_ifs
   fi
   if [ -z "${NATIVE_BACKEND:-}" ]; then
     set -- "ANTHROPIC_BASE_URL=${KEYPOOL_URL:-$BASE_URL}" "$@"
