@@ -20,4 +20,4 @@ Navigation index for all files in `docs/`. For installation, usage, provider cat
 
 - [Local model Claude budgets](local-client-output.md): exact-model fallback scope and native defaults inheritance.
 
-- [Splash provider](splash-provider.md): native Messages routes, automatic backend defaults, local source configuration and lease ownership.
+- [splash-provider.md](splash-provider.md) — Native Messages routes, automatic backend defaults, local source configuration and lease ownership

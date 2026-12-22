@@ -342,6 +342,7 @@ limit; the selected vendor model or native backend remains authoritative.
 | `deepseek` | API | `deepseek-flash[1m]` | 1,000,000 | native web search |
 | `fireworks` | API | `accounts/fireworks/models/glm-5p3-flash` | — | — |
 | `foundry` | native Azure credentials, Bearer token, or Foundry API key | `sonnet` alias | — | — |
+| `gemini-web` | local sticky-session HTTP gateway | `gemini-4-neon` | 1,048,576 | — |
 | `huawei` | Token Plan + API | `glm-5.3` | 262,144 | — |
 | `infini` | GenStudio API | `glm-5.1` | — | — |
 | `longcat` | Token Pack + pay-as-you-go on one API key | `LongCat-2.5` | 1,000,000 | — |

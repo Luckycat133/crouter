@@ -337,10 +337,10 @@ these readiness and cleanup checks.
 (`inkling-2-mini`), HauhauCS Qwen3.6 vision MLX
 (`hauhau/qwen3.6-35b-a3b`), EigenLabs Qwen3.8 27B original-weight 4bit MLX
 (`splash/qwen3.8-27b`), Huihui Qwen3.8 27B Abliterated 4bit MLX
-(`splash-huihui/qwen3.8-27b`) or Inkling 2 Mini Unbound v3 Q4_K_M GGUF
+(`splash-huihui/qwen3.8-27b`), Qwen4 35B A3B (`splash/qwen4-35b-a3b`), or Inkling 2 Mini Unbound v3 Q4_K_M GGUF
 (`inkling-2-mini-unbound-v3`). `MODEL_SETUP` resolves the model-specific source
 paths, loopback port and service name without I/O. The respective default
-ports are 11570, 11571, 11572, 11573 and 11574. All logical Claude tiers, subagents
+ports are 11570, 11571, 11572, 11573, 11574, and 11577. All logical Claude tiers, subagents
 and the small/fast model route to the selected ID, and no provider-specific effort
 or output budget is declared. The native client environment sets
 `CLAUDE_CODE_AUTO_MODE_SERVER=0`; it does not modify user permission mode or
