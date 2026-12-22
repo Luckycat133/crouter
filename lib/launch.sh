@@ -94,6 +94,7 @@ launch_claude() {
     fi
   fi
 
+  _seen_env_keys=''
   for _env_block in "${EXTRA_ENV:-}" "${PROVIDER_ASSET_ENV:-}"; do
     [ -n "$_env_block" ] || continue
     _old_ifs=$IFS
@@ -105,12 +106,23 @@ launch_claude() {
         [A-Za-z_]*=*)
           _env_key=${_pair%%=*}
           case $_env_key in
-            *[!A-Za-z0-9_]*|LD_*|DYLD_*|PATH|IFS) continue ;;
+            *[!A-Za-z0-9_]*|LD_*|DYLD_*|PATH|IFS)
+              info "warn: skipping disallowed env key in launch_claude: $_env_key"
+              continue ;;
           esac
           case $_pair in
-            *"$(printf '\r')"*|*"$(printf '\0')"*) continue ;;
+            *"$(printf '\r')"*|*"$(printf '\0')"*)
+              info "warn: skipping control-char env entry in launch_claude: $_env_key"
+              continue ;;
           esac
+          case " $_seen_env_keys " in
+            *" $_env_key "*) continue ;;
+          esac
+          _seen_env_keys="$_seen_env_keys $_env_key"
           set -- "$_pair" "$@"
+          ;;
+        *)
+          info "warn: ignoring malformed env entry in launch_claude: $_pair"
           ;;
       esac
     done
@@ -240,16 +252,24 @@ launch_claude() {
       fi
     fi
     exec 3<&- 2>/dev/null || true
-    if [ -n "${KEYPOOL_PID:-}" ]; then
-      kill "$KEYPOOL_PID" 2>/dev/null || true
-      wait "$KEYPOOL_PID" 2>/dev/null || true
+    if command -v stop_reap_pid >/dev/null 2>&1; then
+      stop_reap_pid "${KEYPOOL_PID:-}"
+    elif [ -n "${KEYPOOL_PID:-}" ]; then
+      case ${KEYPOOL_PID} in
+        *[!0-9]*|'') ;;
+        *) kill "${KEYPOOL_PID}" 2>/dev/null || true; wait "${KEYPOOL_PID}" 2>/dev/null || true ;;
+      esac
     fi
     if command -v cleanup_provider_assets >/dev/null 2>&1; then
       cleanup_provider_assets || true
     fi
-    if [ -n "${_cg_pid:-}" ]; then
-      kill "$_cg_pid" 2>/dev/null || true
-      wait "$_cg_pid" 2>/dev/null || true
+    if command -v stop_reap_pid >/dev/null 2>&1; then
+      stop_reap_pid "${_cg_pid:-}"
+    elif [ -n "${_cg_pid:-}" ]; then
+      case ${_cg_pid} in
+        *[!0-9]*|'') ;;
+        *) kill "${_cg_pid}" 2>/dev/null || true; wait "${_cg_pid}" 2>/dev/null || true ;;
+      esac
     fi
     return 0
   }

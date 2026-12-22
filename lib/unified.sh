@@ -51,7 +51,7 @@ build_all_routes() {
       _te=
       if [ "$AUTH_MODE" = none ]; then
         _ifs=$IFS; IFS='
-;'
+'
         for _kv in $EXTRA_ENV; do
           case $_kv in ANTHROPIC_AUTH_TOKEN=*) _te=${_kv#ANTHROPIC_AUTH_TOKEN=} ;; esac
         done
