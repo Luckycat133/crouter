@@ -17,6 +17,9 @@ stop_owned_gateway_pid() {
   _poll_sleep=${5:-0.25}
   _do_wait=${6:-0}
   [ -n "$_pid" ] || return 0
+  case $_pid in
+    ''|*[!0-9]*) return 0 ;;
+  esac
   if [ -n "$_port" ] && command -v lsof >/dev/null 2>&1; then
     _listener_pid=$(lsof -t -a -iTCP:"$_port" -sTCP:LISTEN 2>/dev/null | head -n 1 || true)
     if [ -n "$_listener_pid" ] && [ "$_listener_pid" != "$_pid" ]; then
@@ -32,6 +35,13 @@ stop_owned_gateway_pid() {
     _i=$((_i + 1))
   done
   if kill -0 "$_pid" 2>/dev/null; then
+    if [ -n "$_port" ] && command -v lsof >/dev/null 2>&1; then
+      _listener_pid=$(lsof -t -a -iTCP:"$_port" -sTCP:LISTEN 2>/dev/null | head -n 1 || true)
+      if [ -n "$_listener_pid" ] && [ "$_listener_pid" != "$_pid" ]; then
+        printf '%s ownership changed before SIGKILL; leaving PID %s running.\n' "$_label" "$_listener_pid" >&2
+        return 2
+      fi
+    fi
     kill -KILL "$_pid" 2>/dev/null || true
     printf 'Force-killed %s (PID %s).\n' "$_label" "$_pid"
   else
