@@ -16,8 +16,13 @@ _vertex_region_name_ok() {
     *) return 1 ;;
   esac
   case $_vr_suffix in
-    OPUS_*|SONNET_*|HAIKU_*|FABLE_*) _vr_version=${_vr_suffix#*_} ;;
-    *_OPUS|*_SONNET|*_HAIKU|*_FABLE)
+    OPUS_*|SONNET_*|HAIKU_*|FABLE_*)
+      _vr_version=${_vr_suffix#*_}
+      case $_vr_version in
+        OPUS_*|SONNET_*|HAIKU_*|FABLE_*) return 1 ;;
+      esac
+      ;;
+    [0-9]*_OPUS|[0-9]*_SONNET|[0-9]*_HAIKU|[0-9]*_FABLE)
       _vr_prefix=${_vr_suffix%_*}
       case $_vr_prefix in
         *_OPUS|*_SONNET|*_HAIKU|*_FABLE) return 1 ;;
