@@ -60,11 +60,14 @@ local_session_start() {
   chmod 700 "$_LOCAL_SESSION_DIR"
   _LOCAL_SYNC_PRE_START=$PRE_START
   _LOCAL_SYNC_POST_STOP=$POST_STOP
+  export _LOCAL_SYNC_PRE_START _LOCAL_SYNC_POST_STOP
   _LOCAL_WORKER_PID=
   _LOCAL_GATE_PID=
   POST_STOP=local_session_stop
   _LOCAL_PARENT_PID=$$
+  export _LOCAL_PARENT_PID
   _LOCAL_PARENT_STAMP=$(LC_ALL=C ps -p "$$" -o lstart=) || die 'Could not identify local session owner'
+  export _LOCAL_PARENT_STAMP
   local_session_worker </dev/null >"$_LOCAL_SESSION_DIR/startup.log" 2>&1 &
   _LOCAL_WORKER_PID=$!
   "$NODE_BIN" -e '

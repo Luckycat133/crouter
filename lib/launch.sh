@@ -110,8 +110,9 @@ launch_claude() {
               info "warn: skipping disallowed env key in launch_claude: $_env_key"
               continue ;;
           esac
+          _cr=$(printf '\r')
           case $_pair in
-            *"$(printf '\r')"*|*"$(printf '\0')"*)
+            *"$_cr"*)
               info "warn: skipping control-char env entry in launch_claude: $_env_key"
               continue ;;
           esac

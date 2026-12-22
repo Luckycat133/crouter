@@ -302,6 +302,8 @@ load_last_selected_model() {
   _clsm_file=$(crouter_model_state_file "$1")
   [ -f "$_clsm_file" ] && [ ! -L "$_clsm_file" ] || return 0
   _clsm_model=$(cat "$_clsm_file" 2>/dev/null) || return 1
+  _clsm_model=${_clsm_model%"$(printf '\r')"}
+  _clsm_model=${_clsm_model%"$(printf '\n')"}
   case $_clsm_model in ''|*[!A-Za-z0-9._:/@_\[\]-]*) return 0 ;; esac
   printf '%s' "$_clsm_model"
 }
