@@ -4,6 +4,9 @@
 # Stop and reap a session-spawned background PID without failing under `set -eu`.
 stop_reap_pid() {
   [ -n "${1:-}" ] || return 0
+  case $1 in
+    ''|[!0-9]*|0) return 0 ;;
+  esac
   kill "$1" 2>/dev/null || true
   wait "$1" 2>/dev/null || true
 }

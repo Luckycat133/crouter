@@ -105,3 +105,11 @@ test('readBoundedBody rejects close without end even when complete flag is set o
   stream.emit('close');
   await assert.rejects(promise, (err) => err.code === 'ERR_STREAM_PREMATURE_CLOSE');
 });
+
+test('readBoundedBody handles synchronous destroy throw on maxBytes', async () => {
+  const stream = new PassThrough();
+  stream.destroy = () => { throw new Error('sync destroy boom'); };
+  const promise = readBoundedBody(stream, { maxBytes: 4 });
+  stream.write('12345');
+  await assert.rejects(promise, (err) => err.code === 'ERR_BODY_TOO_LARGE' && err.statusCode === 413);
+});

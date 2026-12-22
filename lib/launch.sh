@@ -117,7 +117,7 @@ launch_claude() {
         [A-Za-z_]*=*)
           _env_key=${_pair%%=*}
           case $_env_key in
-            *[!A-Za-z0-9_]*|LD_*|DYLD_*|PATH|IFS|BASH_ENV|ENV)
+            *[!A-Za-z0-9_]*|LD_*|DYLD_*|PATH|IFS|BASH_ENV|ENV|NODE_OPTIONS|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|CURL_CA_BUNDLE|GIT_SSH_COMMAND|SHELLOPTS|PS4)
               info "warn: skipping disallowed env key in launch_claude: $_env_key"
               continue ;;
           esac
@@ -143,7 +143,7 @@ launch_claude() {
 
   _native_pass_names=${PASSTHROUGH_ENV:-}
   if [ "${NATIVE_BACKEND:-}" = vertex ]; then
-    _vertex_region_names=$(env -0 2>/dev/null | LC_ALL=C awk -F= 'BEGIN{RS="\0"} /^VERTEX_REGION_CLAUDE_[A-Z0-9_]*=/{print $1}' || env | LC_ALL=C sed -n '/^VERTEX_REGION_CLAUDE_[A-Z0-9_]*=/s/=.*//p')
+    _vertex_region_names=$(env -0 2>/dev/null | tr '\0' '\n' | LC_ALL=C sed -n '/^VERTEX_REGION_CLAUDE_[A-Z0-9_]*=/s/=.*//p' || env | LC_ALL=C sed -n '/^VERTEX_REGION_CLAUDE_[A-Z0-9_]*=/s/=.*//p')
     for _vertex_name in $_vertex_region_names; do
       if _vertex_region_name_ok "$_vertex_name"; then
         _native_pass_names="${_native_pass_names:+$_native_pass_names }$_vertex_name"

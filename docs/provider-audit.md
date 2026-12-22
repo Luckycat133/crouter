@@ -13,8 +13,7 @@ including mainland-China provider entries. Counts include separate products when
 their credentials or endpoints cannot safely share a route, such as
 DashScope/Coding Plan, Qianfan personal/team/legacy Coding Plan, and Tencent
 personal/Coding Plan. The published README catalog table tracks the current
-provider catalog; the local experimental `bonsai` route is intentionally
-excluded from that table.
+provider catalog, including `bonsai`.
 
 ## Official Ollama Qwen3.8 DFlash2 profile — 2026-10-18
 

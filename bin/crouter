@@ -37,8 +37,8 @@ while [ -h "$SELF" ]; do
   link=$(readlink "$SELF")
   case $link in /*) SELF=$link ;; *) SELF=$self_dir/$link ;; esac
 done
-BIN_DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)
-ROOT_DIR=$(CDPATH= cd -- "$BIN_DIR/.." && pwd)
+BIN_DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd -P)
+ROOT_DIR=$(CDPATH= cd -- "$BIN_DIR/.." && pwd -P)
 PROVIDERS_DIR=$ROOT_DIR/providers
 LIB_DIR=$ROOT_DIR/lib
 
@@ -150,7 +150,7 @@ check_claude_binary() {
         _ccb_path=$_ccb_dir/$_ccb_link ;;
     esac
   done
-  _ccb_real=$(CDPATH= cd -- "$(dirname -- "$_ccb_path")" && pwd)/${_ccb_path##*/}
+  _ccb_real=$(CDPATH= cd -- "$(dirname -- "$_ccb_path")" && pwd -P)/${_ccb_path##*/}
   [ "$_ccb_real" != "$BIN_DIR/crouter" ] || die 'CLAUDE_BIN resolves to crouter itself; set it to the real Claude executable'
 }
 crouter_safe_eval() {

@@ -20,6 +20,7 @@ All notable changes to this local setup are documented in this file.
 - Rework audit follow-ups: normalize candidate auth defaults in `lib/route-build.js`, guard fd 3 before `exec 3<&0` in `lib/launch.sh`, register `PROVIDER_MCP_CONFIG` before rendering in `lib/assets.sh`, and ignore `.ruff_cache/` / Python cache artifacts in `.gitignore`.
 - Add `crouter_stop_pid_wait` helper and `CROUTER_ALLOW_UNSAFE_HOOKS` warning in `bin/crouter`, align `.githooks/pre-push` / `AGENTS.md` / `README.md` with `node --test` and `py_compile`.
 - Harden launch environment handling, local session exports, and device-migration rollback guards across `lib/launch.sh`, `lib/local-runtime.sh`, `lib/local-session.sh`, `lib/device-migration.js`, `lib/migration-archive.js`, `lib/provider.sh`, and `lib/unified.sh` (`41c2f5c`, `b5e9e37`, `624ca20`, `1df31ea`).
+- Harden `bin/crouter` PID validation (`KEYPOOL_PID`), `lib/launch.sh` Vertex region validation, and `docs/README.md` indexing (`cb9740c`, `4310244`, `9056ba1`).
 
 ## [0.8.7] - 2026-12-06
 
