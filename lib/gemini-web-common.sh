@@ -109,24 +109,15 @@ gemini_web_stop_gateway() {
     GEMINI_WEB_GATEWAY_PID_FILE=""
     return 0
   fi
-  if command -v lsof >/dev/null 2>&1; then
-    _listener_pid=$(lsof -t -a -iTCP:"$_port" -sTCP:LISTEN 2>/dev/null | head -n 1)
-    if [ -n "$_listener_pid" ] && [ "$_listener_pid" != "$_pid" ]; then
-      rm -f "$_pid_file"
-      GEMINI_WEB_GATEWAY_OWNED=0
-      GEMINI_WEB_GATEWAY_PID=""
-      GEMINI_WEB_GATEWAY_PID_FILE=""
-      return 0
-    fi
+  stop_owned_gateway_pid "$_pid" "$_port" "Gemini Web API gateway" 20 0.25 0
+  _rc=$?
+  if [ "$_rc" -eq 2 ]; then
+    rm -f "$_pid_file"
+    GEMINI_WEB_GATEWAY_OWNED=0
+    GEMINI_WEB_GATEWAY_PID=""
+    GEMINI_WEB_GATEWAY_PID_FILE=""
+    return 0
   fi
-  kill -TERM "$_pid" 2>/dev/null || true
-  _i=0
-  while [ "$_i" -lt 20 ]; do
-    kill -0 "$_pid" 2>/dev/null || break
-    sleep 0.25
-    _i=$((_i + 1))
-  done
-  kill -0 "$_pid" 2>/dev/null && kill -KILL "$_pid" 2>/dev/null || true
   rm -f "$_pid_file"
   GEMINI_WEB_GATEWAY_OWNED=0
   GEMINI_WEB_GATEWAY_PID=""

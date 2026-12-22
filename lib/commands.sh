@@ -41,10 +41,11 @@ cmd_list() {
     esac
   done
   _rows=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/crouter-list.XXXXXX") || die 'list: cannot create a temporary directory'
-  provider_scan "$_rows" list
+  _names=$(provider_names)
+  provider_scan "$_rows" list "$_names"
   printf '%-22s %-7s %-11s %-30s %s\n' PROVIDER STATUS AUTH 'DEFAULT MODEL' ENDPOINT
   _shown=0 _total=0
-  for _n in $(provider_names); do
+  for _n in $_names; do
     [ -f "$_rows/$_n" ] || continue
     _total=$((_total + 1))
     IFS='	' read -r _n _st _mode _model _url < "$_rows/$_n" || continue

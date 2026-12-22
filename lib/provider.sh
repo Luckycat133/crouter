@@ -75,7 +75,7 @@ load_provider() {
   . "$_file"
   case $_name in
     mlx-vlm|llama-cpp|splash|bonsai)
-      . "$ROOT_DIR/lib/local-models.sh"
+      command -v local_models_catalog >/dev/null 2>&1 || . "$ROOT_DIR/lib/local-models.sh"
       _LOCAL_LEGACY_MODEL_SETUP=$MODEL_SETUP
       MODEL_SETUP=local_model_plan
       local_models_catalog || die 'Could not read local model catalog'
