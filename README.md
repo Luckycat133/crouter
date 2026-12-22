@@ -1189,6 +1189,8 @@ shellcheck --severity=warning --exclude=SC1007,SC1090,SC1091,SC2034,SC2120 \
   .githooks/pre-push bin/crouter completions/crouter.bash \
   config.example.sh install.sh lib/*.sh providers/*.sh test/*.sh
 for file in bin/gateway bin/keypool-proxy bin/crouter-models bin/openrouter-models lib/*.js lib/*.mjs; do node --check "$file"; done
+for f in test/*.test.js; do [ -f "$f" ] && node --test "$f"; done
+python3 -m py_compile lib/*.py
 test "$(./bin/crouter --version)" = "crouter $(cat VERSION)"
 git diff --check
 ```
