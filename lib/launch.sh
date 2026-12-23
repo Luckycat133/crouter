@@ -143,7 +143,7 @@ launch_claude() {
 
   _native_pass_names=${PASSTHROUGH_ENV:-}
   if [ "${NATIVE_BACKEND:-}" = vertex ]; then
-    _vertex_region_names=$(env -0 2>/dev/null | tr '\0' '\n' | LC_ALL=C sed -n '/^VERTEX_REGION_CLAUDE_[A-Z0-9_]*=/s/=.*//p' || env | LC_ALL=C sed -n '/^VERTEX_REGION_CLAUDE_[A-Z0-9_]*=/s/=.*//p')
+    _vertex_region_names=$(env 2>/dev/null | LC_ALL=C sed -n '/^VERTEX_REGION_CLAUDE_[A-Z0-9_]*=/s/=.*//p' || true)
     for _vertex_name in $_vertex_region_names; do
       if _vertex_region_name_ok "$_vertex_name"; then
         _native_pass_names="${_native_pass_names:+$_native_pass_names }$_vertex_name"
