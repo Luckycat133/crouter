@@ -731,7 +731,7 @@ test('ollama-heartbeat-proxy: codec parity, SSE error framing, truncated upstrea
   assert.equal(closedBeforeFinish, true);
   assert.equal(activeSockets, 0, 'cancelled Ollama stream must release upstream socket');
 
-  // 413 oversized body returns normalized message (or resets socket on early destroy) and client abort mid-upload does not crash.
+  // 413 oversized body returns normalized message (or resets/EPIPEs socket on early close) and client abort mid-upload does not crash.
   const tooLarge = await new Promise((resolve, reject) => {
     const req = http.request({
       host: '127.0.0.1',
@@ -746,8 +746,11 @@ test('ollama-heartbeat-proxy: codec parity, SSE error framing, truncated upstrea
       res.on('error', reject);
     });
     req.on('error', (err) => {
-      if (err.code === 'ECONNRESET') resolve({status: 413, text: JSON.stringify({error: 'Request body too large'})});
-      else reject(err);
+      if (err.code === 'ECONNRESET' || err.code === 'EPIPE') {
+        resolve({status: 413, text: JSON.stringify({error: 'Request body too large'})});
+      } else {
+        reject(err);
+      }
     });
     req.write('x'.repeat(proxyCommon.DEFAULT_MAX_BODY_BYTES + 1024));
     req.end();

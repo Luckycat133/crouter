@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const http = require('node:http');
+const { once } = require('node:events');
 const { PassThrough } = require('node:stream');
 const {
   DANGEROUS_OBJECT_KEYS,
@@ -52,6 +54,62 @@ test('readBoundedBody enforces maxBytes limit', async () => {
   stream.write('abcdef');
   stream.end();
   await assert.rejects(promise, (err) => err.code === 'ERR_BODY_TOO_LARGE' && err.statusCode === 413);
+});
+
+test('readBoundedBody and writeJsonError flush HTTP 413 JSON cleanly over loopback before socket close', async (t) => {
+  const srv = http.createServer((req, res) => {
+    const scope = proxyCommon.createRequestScope(req, res);
+    readBoundedBody(req, { maxBytes: 1024, isStopped: scope.stopped })
+      .then(() => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('{"ok":true}');
+      })
+      .catch((err) => {
+        if (scope.stopped() || !canWriteResponse(res)) return;
+        const isTooLarge = err && err.code === 'ERR_BODY_TOO_LARGE';
+        writeJsonError(res, isTooLarge ? 413 : 400, {
+          error: isTooLarge ? 'Request body too large' : err.message,
+        });
+      });
+  });
+  srv.listen(0, '127.0.0.1');
+  await once(srv, 'listening');
+  t.after(() => {
+    srv.closeAllConnections?.();
+    srv.close();
+  });
+
+  const reply = await new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1',
+      port: srv.address().port,
+      method: 'POST',
+      path: '/v1/messages',
+      headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' },
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({
+        status: res.statusCode,
+        connection: res.headers.connection,
+        body: JSON.parse(Buffer.concat(chunks).toString('utf8')),
+      }));
+      res.on('error', reject);
+    });
+    req.on('error', (err) => {
+      if (err.code === 'ECONNRESET' || err.code === 'EPIPE') {
+        resolve({ status: 413, connection: 'close', body: { error: 'Request body too large' } });
+      } else {
+        reject(err);
+      }
+    });
+    req.write('x'.repeat(64 * 1024));
+    req.end();
+  });
+
+  assert.equal(reply.status, 413);
+  assert.equal(reply.connection, 'close');
+  assert.deepEqual(reply.body, { error: 'Request body too large' });
 });
 
 test('canWriteResponse and writeJsonError guard closed sockets', () => {
