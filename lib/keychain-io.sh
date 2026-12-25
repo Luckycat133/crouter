@@ -97,8 +97,14 @@ _registry_remove() {
   _rr_provider=$1 _rr_surface=$2 _rr_service=$3
   _rr_file=$(provider_registry_file "$_rr_provider") || return 0
   [ -f "$_rr_file" ] || return 0
-  _rr_tmp=$(umask 077 && mktemp "${_rr_file}.tmp.XXXXXX") ||
-    die "cannot create temporary key registry file: $_rr_file"
+  if command -v mktemp >/dev/null 2>&1; then
+    _rr_tmp=$(umask 077 && mktemp "${_rr_file}.tmp.XXXXXX") ||
+      die "cannot create temporary key registry file: $_rr_file"
+  else
+    _rr_tmp="${_rr_file}.tmp.$$"
+    (set -C; umask 077; : > "$_rr_tmp") 2>/dev/null ||
+      die "cannot create temporary key registry file: $_rr_file"
+  fi
   (umask 077; awk -F '\t' -v s="$_rr_surface" -v n="$_rr_service" \
     '!( $1 == s && $2 == n )' "$_rr_file" > "$_rr_tmp") || {
       rm -f "$_rr_tmp"
