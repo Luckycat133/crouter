@@ -239,7 +239,7 @@ printf 'ok    _launch_keypool_proxy rejects partial port bytes and tracks multi-
   NO_SEC_BIN="$TMP_DIR/no-sec-bin"
   REG_STATE="$TMP_DIR/reg-state"
   mkdir -p "$NO_SEC_BIN" "$REG_STATE"
-  for _tool in id dirname mkdir chmod awk rm mv mktemp; do
+  for _tool in id dirname mkdir chmod awk rm mv mktemp cat grep sed tr wc; do
     _tp=$(command -v "$_tool" 2>/dev/null || true)
     [ -n "$_tp" ] && ln -sf "$_tp" "$NO_SEC_BIN/$_tool"
   done
@@ -264,7 +264,8 @@ EOF
   _registry_add demo api svc-b
   _registry_remove demo plan svc-a
   [ "$(cat "$REG_STATE/demo.tsv")" = "$(printf 'api\tsvc-b')" ]
-  _leftover=$(ls "$REG_STATE"/demo.tsv.tmp.* 2>/dev/null || true)
-  [ -z "$_leftover" ]
+  for _tmpf in "$REG_STATE"/demo.tsv.tmp.*; do
+    [ ! -e "$_tmpf" ]
+  done
 )
 printf 'ok    non-macOS missing security(1) returns 127 cleanly and _registry_remove uses atomic mktemp\n'
