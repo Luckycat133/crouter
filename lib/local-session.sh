@@ -12,8 +12,12 @@ local_session_worker() {
     trap '' INT TERM
     if [ -n "$_local_guard" ]; then kill "$_local_guard" 2>/dev/null || true; wait "$_local_guard" 2>/dev/null || true; fi
     [ -s "$_LOCAL_SESSION_DIR/backend.json" ] || : >"$_LOCAL_SESSION_DIR/failed"
-    if [ -n "$_LOCAL_SYNC_POST_STOP" ] && ! eval "$_LOCAL_SYNC_POST_STOP"; then
-      : >"$_LOCAL_SESSION_DIR/cleanup-failed"
+    if [ -n "$_LOCAL_SYNC_POST_STOP" ]; then
+      if command -v crouter_safe_eval >/dev/null 2>&1; then
+        crouter_safe_eval "$_LOCAL_SYNC_POST_STOP" "POST_STOP" || : >"$_LOCAL_SESSION_DIR/cleanup-failed"
+      else
+        : >"$_LOCAL_SESSION_DIR/cleanup-failed"
+      fi
     fi
   }
   trap '_local_worker_cleanup' EXIT
@@ -28,13 +32,20 @@ local_session_worker() {
     sleep 0.05
   done
   _local_self=$("$NODE_BIN" -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid))' "$_LOCAL_SESSION_DIR/worker.json") || exit 1
+  case $_local_self in ''|*[!0-9]*) exit 1 ;; esac
   _local_self_stamp=$(LC_ALL=C ps -p "$_local_self" -o lstart=) || exit 1
   (
     while [ "$(LC_ALL=C ps -p "$_LOCAL_PARENT_PID" -o lstart= 2>/dev/null)" = "$_LOCAL_PARENT_STAMP" ]; do sleep 1; done
     if [ "$(LC_ALL=C ps -p "$_local_self" -o lstart= 2>/dev/null)" = "$_local_self_stamp" ]; then kill -TERM "$_local_self" 2>/dev/null || true; fi
   ) &
   _local_guard=$!
-  eval "$_LOCAL_SYNC_PRE_START" || exit 1
+  if [ -n "$_LOCAL_SYNC_PRE_START" ]; then
+    if command -v crouter_safe_eval >/dev/null 2>&1; then
+      crouter_safe_eval "$_LOCAL_SYNC_PRE_START" "PRE_START" || exit 1
+    else
+      exit 1
+    fi
+  fi
   "$NODE_BIN" -e '
     const fs=require("fs"),path=require("path");
     const [dir,url,context,model,service]=process.argv.slice(1);
@@ -46,15 +57,18 @@ local_session_worker() {
 }
 
 local_session_start() {
-  _LOCAL_SESSION_DIR=$(mktemp -d "${TMPDIR:-/tmp}/crouter-local-session.XXXXXX") || die 'Could not create local provider session'
+  _LOCAL_SESSION_DIR=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/crouter-local-session.XXXXXX") || die 'Could not create local provider session'
   chmod 700 "$_LOCAL_SESSION_DIR"
   _LOCAL_SYNC_PRE_START=$PRE_START
   _LOCAL_SYNC_POST_STOP=$POST_STOP
+  export _LOCAL_SYNC_PRE_START _LOCAL_SYNC_POST_STOP
   _LOCAL_WORKER_PID=
   _LOCAL_GATE_PID=
   POST_STOP=local_session_stop
   _LOCAL_PARENT_PID=$$
+  export _LOCAL_PARENT_PID
   _LOCAL_PARENT_STAMP=$(LC_ALL=C ps -p "$$" -o lstart=) || die 'Could not identify local session owner'
+  export _LOCAL_PARENT_STAMP
   local_session_worker </dev/null >"$_LOCAL_SESSION_DIR/startup.log" 2>&1 &
   _LOCAL_WORKER_PID=$!
   "$NODE_BIN" -e '

@@ -38,6 +38,7 @@ const http = require('http');
 const net = require('node:net');
 const https = require('https');
 const fs = require('fs');
+const crypto = require('crypto');
 const { setTimeout: delay } = require('timers/promises');
 const {
   candidateModel,
@@ -177,8 +178,8 @@ function handleMessage(clientReq, clientRes) {
         const cand = route.candidates[candidateIndex];
         // A surface may expose a provider-specific model for the same logical
         // route (for example a plan router versus a pay-as-you-go model ID).
-        parsed.model = candidateModel(cand, realModel);
-        const newBody = Buffer.from(JSON.stringify(parsed), 'utf8');
+        const candidatePayload = { ...parsed, model: candidateModel(cand, realModel) };
+        const newBody = Buffer.from(JSON.stringify(candidatePayload), 'utf8');
         const headers = buildHeaders(cand, clientReq, forwardHeaders, applyAuth);
         // The model prefix rewrite changes the UTF-8 body length. Native
         // Messages servers such as Splash reject chunked request bodies.
@@ -207,8 +208,10 @@ function handleMessage(clientReq, clientRes) {
           settle(attempt < MAX_CANDIDATE_RETRIES ? { kind: 'retry' } : { kind: 'failover' });
         }
         function openUpstream(peer) {
-          if (peer) options.createConnection = () => peer;
-          const up = transport.request(options, (upRes) => {
+          const reqOptions = peer
+            ? { ...options, createConnection: () => peer }
+            : options;
+          const up = transport.request(reqOptions, (upRes) => {
             upstreamResponses.add(upRes);
             upRes.once('close', () => upstreamResponses.delete(upRes));
             // Discarded error responses may fail while another candidate is active.
@@ -306,13 +309,21 @@ function handleMessage(clientReq, clientRes) {
     });
 }
 
+function tokensMatch(actual, expected) {
+  if (typeof actual !== 'string' || typeof expected !== 'string') return false;
+  if (actual.length === 0 || expected.length === 0) return false;
+  const a = crypto.createHash('sha256').update(actual, 'utf8').digest();
+  const b = crypto.createHash('sha256').update(expected, 'utf8').digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
 const server = http.createServer((req, res) => {
   if (req.method === 'GET' && req.url.split('?')[0] === '/v1/models') {
     handleModels(ROUTES, res);
     return;
   }
   if (req.method === 'POST' && req.url.split('?')[0] === '/v1/messages') {
-    if (requestToken(req.headers) !== GATEWAY_TOKEN) {
+    if (!tokensMatch(requestToken(req.headers), GATEWAY_TOKEN)) {
       req.resume();
       rejectUnauthorized(res);
       return;

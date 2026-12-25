@@ -66,7 +66,7 @@ splash_start() {
   _SPLASH_SESSION_PID=
   _SPLASH_LEASE=
   if [ "${_SPLASH_DEFER_START:-0}" != 1 ]; then splash_start_sync; return; fi
-  _SPLASH_SESSION_DIR=$(mktemp -d "${TMPDIR:-/tmp}/crouter-splash-session.XXXXXX") || die 'Could not create Splash session'
+  _SPLASH_SESSION_DIR=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/crouter-splash-session.XXXXXX") || die 'Could not create Splash session'
   chmod 700 "$_SPLASH_SESSION_DIR"
   set -- "$_splash_kind" "$_splash_state" "$_splash_model" "$_splash_target" "$_splash_draft" "$_splash_port" "$CONTEXT_TOKENS" "$$" "$_splash_binary" "$_splash_wait"
   if [ -n "$_splash_mmproj" ]; then set -- "$@" "$_splash_mmproj"; fi

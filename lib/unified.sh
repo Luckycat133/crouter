@@ -2,6 +2,7 @@
 # Unified gateway lifecycle and route snapshots (formerly in bin/crouter).
 _emit_all_route_candidates() {
   CR_ACCOUNT_LIVE_NETWORK="$_route_catalog_network" \
+  CR_MODELS_ACCOUNT_LIVE="${CR_MODELS_ACCOUNT_LIVE:-${MODELS_ACCOUNT_LIVE:-}}" \
   CR_PREFIX="$PROVIDER_NAME" CR_MODELS="$1" CR_KEYPOOL_KEYS= CR_EXACT_MODELS="$3" CR_BONSAI_LOCAL_GUARD="${4:-}" \
   CR_PRIMARY_MODEL="$MODEL" CR_CONTEXT_TOKENS="$CONTEXT_TOKENS" CR_MAX_OUTPUT_TOKENS="$MAX_OUTPUT_TOKENS" \
   CR_MODEL_CONTEXT_OVERRIDES="$MODEL_CONTEXT_OVERRIDES" \
@@ -43,11 +44,14 @@ build_all_routes() {
       if [ -z "$_api_key" ] && [ -z "${API_KEY_REF:-}" ]; then
         _api_key=$(resolve_mode_token)
       fi
+      if [ -z "$_api_key" ] && [ "$AUTH_MODE" = static ]; then
+        _api_key=static-placeholder
+      fi
       _def_token=$(resolve_default_account_token)
       _te=
       if [ "$AUTH_MODE" = none ]; then
         _ifs=$IFS; IFS='
-;'
+'
         for _kv in $EXTRA_ENV; do
           case $_kv in ANTHROPIC_AUTH_TOKEN=*) _te=${_kv#ANTHROPIC_AUTH_TOKEN=} ;; esac
         done
@@ -84,8 +88,8 @@ cmd_all() {
   trap '_all_cleanup' EXIT
   trap '_all_cleanup; exit 130' INT
   trap '_all_cleanup; exit 143' TERM
-  _routes_file=$(mktemp "${TMPDIR:-/tmp}/call-routes-arr.XXXXXX") || die 'failed to create unified route file'
-  _build_routes_file=$(mktemp "${TMPDIR:-/tmp}/call-routes.XXXXXX") || die 'failed to create unified route build file'
+  _routes_file=$(umask 077 && mktemp "${TMPDIR:-/tmp}/call-routes-arr.XXXXXX") || die 'failed to create unified route file'
+  _build_routes_file=$(umask 077 && mktemp "${TMPDIR:-/tmp}/call-routes.XXXXXX") || die 'failed to create unified route build file'
   _route_catalog_network=1
   [ "$_check" -eq 0 ] || _route_catalog_network=0
   build_all_routes "$_routes_file" "$_build_routes_file" "$_route_catalog_network" || die 'failed to build unified provider routes'
@@ -96,7 +100,7 @@ cmd_all() {
     _all_cleanup; trap - EXIT INT TERM; return "$_check_rc"
   fi
   check_claude_binary
-  _out=$(mktemp "${TMPDIR:-/tmp}/call-gw.XXXXXX") || die 'failed to create unified gateway output file'
+  _out=$(umask 077 && mktemp "${TMPDIR:-/tmp}/call-gw.XXXXXX") || die 'failed to create unified gateway output file'
   _gateway_token=$(_new_local_proxy_token) || die 'failed to generate a local gateway token'
   CROUTER_ROUTES_FILE="$_routes_file" CROUTER_GATEWAY_PORT="${CROUTER_GATEWAY_PORT:-18799}" \
   CROUTER_GATEWAY_TOKEN="$_gateway_token" CROUTER_CANDIDATE_COOLDOWN_MS="${CROUTER_CANDIDATE_COOLDOWN_MS:-300000}" \
@@ -112,7 +116,9 @@ cmd_all() {
   rm -f "$_out"; _out=
   info "crouter all: unified gateway on http://127.0.0.1:$_port — switch providers with /model <provider>/<model>"
   GATEWAY_PID=$_gwpid
-  POST_STOP='kill "${GATEWAY_PID:-}" 2>/dev/null || true; wait "${GATEWAY_PID:-}" 2>/dev/null || true; rm -f "${_routes_file:-}" 2>/dev/null || true'
+  CROUTER_GATEWAY_PID=$_gwpid
+  CROUTER_GATEWAY_ROUTES_FILE=$_routes_file
+  POST_STOP='_crouter_internal_post_stop'
   _def=$(_default_namespaced_model "$_routes_file")
   BASE_URL="http://127.0.0.1:$_port"
   MODEL=$_def MODEL_OPUS=$_def MODEL_SONNET=$_def MODEL_HAIKU=$_def MODEL_SUBAGENT=$_def

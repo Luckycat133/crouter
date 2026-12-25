@@ -3,7 +3,7 @@
 # model IDs or unowned localhost proxy processes.
 set -eu
 
-ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ROOT_DIR=${CROUTER_TEST_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)}
 TMP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t crouter-native)
 trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 # Keep deployment-name assertions independent of the caller's Azure setup.
@@ -140,6 +140,8 @@ grep -q '^sonnet_pin_present=$' "$TMP_DIR/vertex"
 grep -q '^haiku_pin_present=$' "$TMP_DIR/vertex"
 grep -q '^subagent_pin_present=$' "$TMP_DIR/vertex"
 grep -q '^base=$' "$TMP_DIR/vertex"
+grep -q '^api_key=$' "$TMP_DIR/vertex"
+grep -q '^auth_token=$' "$TMP_DIR/vertex"
 
 CLAUDE_BIN="$TMP_DIR/claude" \
   ANTHROPIC_VERTEX_PROJECT_ID=audit-project \

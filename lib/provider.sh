@@ -75,7 +75,7 @@ load_provider() {
   . "$_file"
   case $_name in
     mlx-vlm|llama-cpp|splash|bonsai)
-      . "$ROOT_DIR/lib/local-models.sh"
+      command -v local_models_catalog >/dev/null 2>&1 || . "$ROOT_DIR/lib/local-models.sh"
       _LOCAL_LEGACY_MODEL_SETUP=$MODEL_SETUP
       MODEL_SETUP=local_model_plan
       local_models_catalog || die 'Could not read local model catalog'
@@ -302,6 +302,8 @@ load_last_selected_model() {
   _clsm_file=$(crouter_model_state_file "$1")
   [ -f "$_clsm_file" ] && [ ! -L "$_clsm_file" ] || return 0
   _clsm_model=$(cat "$_clsm_file" 2>/dev/null) || return 1
+  _clsm_model=${_clsm_model%"$(printf '\r')"}
+  _clsm_model=${_clsm_model%"$(printf '\n')"}
   case $_clsm_model in ''|*[!A-Za-z0-9._:/@_\[\]-]*) return 0 ;; esac
   printf '%s' "$_clsm_model"
 }

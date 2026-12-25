@@ -19,12 +19,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@395ad3262231945c25e8478fd51236989f1c212d # v4
         with:
           node-version: '22'
 
       - name: Install shellcheck and expect
-        run: sudo apt-get update && sudo apt-get install -y shellcheck expect
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck expect
 
       - name: Run shellcheck
         run: |
@@ -64,6 +65,8 @@ jobs:
 
       - name: Verify release metadata
         run: |
+          git diff --check
+          git status --short
           version=$(cat VERSION)
           test "$(./bin/crouter --version)" = "crouter $version"
           grep -F "version-$version-blue" README.md

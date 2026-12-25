@@ -40,9 +40,11 @@ MODEL_CONTEXT_OVERRIDES='small=4096'
 MODEL_ALIASES='small unknown'
 MODELS_DISCOVERY=static
 AUTH_MODE=none
-PRE_START='printf "hook:%s\n" "$_main_model" >> "$SPY"'
-POST_STOP=
+PRE_START='PRE_START_SPY=$SPY; printf "hook:%s\n" "$_main_model" >> "$PRE_START_SPY"' # note: safe hook
+POST_STOP=''
 PROVIDER
+CROUTER_ALLOW_UNSAFE_HOOKS=1
+export CROUTER_ALLOW_UNSAFE_HOOKS
 cat > "$TMP_DIR/claude" <<'CLAUDE'
 #!/bin/sh
 printf 'native\n'

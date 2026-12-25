@@ -34,6 +34,14 @@ shellcheck --severity=warning --exclude=SC1007,SC1090,SC1091,SC2034,SC2120 \
   .githooks/pre-push scripts/check-node-syntax.sh bin/crouter completions/crouter.bash \
   config.example.sh install.sh lib/*.sh providers/*.sh test/*.sh || exit 1
 sh scripts/check-node-syntax.sh || exit 1
+for f in test/*.test.js; do
+  [ -f "$f" ] && node --test "$f" || exit 1
+done
+py_files=""
+for f in lib/*.py test/*.py; do
+  [ -f "$f" ] && py_files="$py_files $f"
+done
+[ -z "$py_files" ] || python3 -m py_compile $py_files || exit 1
 ./bin/crouter --version || exit 1
 git diff --check
 ```

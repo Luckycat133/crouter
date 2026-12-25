@@ -1,19 +1,19 @@
 # Provider audit
 
 Primary-source audit date: 2026-08-08. Release documentation checked:
-2026-08-09 for crouter 0.5.1.
+2026-08-09 for crouter 0.5.1 (current `VERSION`: 0.8.7).
 
 This document records the primary sources used for crouter's provider
 contracts. It is a configuration audit, not a promise that an account owns a
 particular plan or model. Vendor catalogs can vary by region, plan tier, and
 account entitlements.
 
-The catalog contains 38 provider contracts, including 22 mainland-China
-provider entries. Counts include separate products when their credentials or
-endpoints cannot safely share a route, such as DashScope/Coding Plan,
-Qianfan personal/team/legacy Coding Plan, and Tencent personal/Coding Plan.
-The published README catalog table documents 37 of them; the local experimental
-`bonsai` route is intentionally excluded from that table.
+The catalog contains 41 provider contracts (up from 38 at the 0.5.1 audit),
+including mainland-China provider entries. Counts include separate products when
+their credentials or endpoints cannot safely share a route, such as
+DashScope/Coding Plan, Qianfan personal/team/legacy Coding Plan, and Tencent
+personal/Coding Plan. The published README catalog table tracks the current
+provider catalog, including `bonsai`.
 
 ## Official Ollama Qwen3.8 DFlash2 profile — 2026-10-18
 

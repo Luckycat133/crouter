@@ -25,7 +25,7 @@ POST_STOP='printf x >> "$TEST_DIR/stops"'
 cleanup_provider_assets() { printf x >> "$TEST_DIR/assets-cleaned"; }
 launch_claude demo 0 -p --input-format stream-json
 RUN
-export ROOT_DIR TEST_DIR CROUTER_FORBIDDEN_ENV=must-not-leak
+export ROOT_DIR TEST_DIR CROUTER_FORBIDDEN_ENV=must-not-leak CROUTER_ALLOW_UNSAFE_HOOKS=1
 printf '{"type":"user","message":{"role":"user","content":"你好 \\n test"}}\n\n' > "$TEST_DIR/input"
 # Exceed a pipe buffer, include a NUL and omit the final newline: preservation
 # cannot be accidentally satisfied by reading just one line or shell variable.

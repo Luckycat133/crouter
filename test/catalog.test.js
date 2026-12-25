@@ -268,7 +268,8 @@ esac
   const env = {PATH: path.join(dir, 'stubs') + ':' + process.env.PATH, LANG: 'C.UTF-8', USER: 'fixture',
     HOME: path.join(dir, 'home'), XDG_STATE_HOME: path.join(dir, 'state'), TMPDIR: dir,
     NODE_BIN: process.execPath, CLAUDE_BIN: claude, FIXTURE_BASE: base, FIXTURE_DECRYPT_LOG: decryptLog,
-    FIXTURE_API_KEY: 'fixture-api-account-a', CROUTER_GATEWAY_PORT: '0', CROUTER_PROVIDER_ASSETS: '0'};
+    FIXTURE_API_KEY: 'fixture-api-account-a', CROUTER_GATEWAY_PORT: '0', CROUTER_PROVIDER_ASSETS: '0',
+    CROUTER_ALLOW_UNSAFE_HOOKS: '1'};
   const exec = promisify(execFile);
   const run = (args, envOverrides) => exec(process.env.TEST_SHELL || 'sh', [path.join(dir, 'bin', 'crouter'), ...args], {
     cwd: dir, env: {...env, ...envOverrides}, timeout: 12000,

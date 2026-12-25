@@ -21,15 +21,40 @@ for _test in test/*.sh; do
   [ "${CROUTER_PREPUSH_VERBOSE:-0}" = 1 ] && printf '  %s\n' "$_test"
   # A test must never read the push ref list that git feeds this hook on
   # stdin, so close it off. Set CROUTER_PREPUSH_VERBOSE=1 to trace runs.
-  if ! sh "$_test" </dev/null >/dev/null 2>&1; then
-    printf 'FAIL  %s\n' "$_test" >&2
-    fail=1
-  fi
+  for _shell in sh dash; do
+    if [ "${CROUTER_PREPUSH_VERBOSE:-0}" = 1 ]; then
+      if ! TEST_SHELL="$_shell" "$_shell" "$_test" </dev/null; then
+        printf 'FAIL  %s (%s)\n' "$_test" "$_shell" >&2
+        fail=1
+      fi
+    else
+      _out=$(TEST_SHELL="$_shell" "$_shell" "$_test" </dev/null 2>&1) || {
+        printf 'FAIL  %s (%s)\n' "$_test" "$_shell" >&2
+        [ -z "$_out" ] || printf '%s\n' "$_out" >&2
+        fail=1
+      }
+    fi
+  done
 done
 
 if command -v node >/dev/null 2>&1; then
   sh scripts/check-node-syntax.sh --pre-push || fail=1
+  for _js_test in test/*.test.js; do
+    [ -f "$_js_test" ] || continue
+    node --test "$_js_test" || fail=1
+  done
 fi
+
+if command -v python3 >/dev/null 2>&1; then
+  _py_files=
+  for _py in lib/*.py test/*.py; do
+    [ -f "$_py" ] || continue
+    _py_files="$_py_files $_py"
+  done
+  [ -z "$_py_files" ] || python3 -m py_compile $_py_files || fail=1
+fi
+
+git diff --check || fail=1
 
 if [ "$fail" -ne 0 ]; then
   printf '\nPush blocked: the offline contract suite is red.\n' >&2

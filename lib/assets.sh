@@ -3,6 +3,7 @@
 # mode-600 temporary file and passed with Claude Code's session-only flags.
 
 prepare_provider_assets() {
+  cleanup_provider_assets
   PROVIDER_MCP_CONFIG=""
   PROVIDER_PLUGIN_DIRS=""
   PROVIDER_ASSET_ENV=""
@@ -39,14 +40,14 @@ prepare_provider_assets() {
 
   _asset_config=$(umask 077 && mktemp "${TMPDIR:-/tmp}/crouter-mcp.XXXXXX") || \
     die "failed to create provider MCP profile '$_asset_profile'"
-  # Own the file before Node renders into it, so a signal during rendering
-  # lets the caller's prelaunch trap remove even a partial credentialed file.
+  chmod 600 "$_asset_config"
   PROVIDER_MCP_CONFIG=$_asset_config
   CR_PLAN_TOKEN="${_PLAN_FIRST_TOKEN:-}" CR_API_TOKEN="${_API_FIRST_TOKEN:-}" \
   CR_TENCENT_MCP_URL="${TENCENT_MCP_URL:-}" \
   CR_QINIU_MCP_URLS="${QINIU_MCP_URLS:-}" \
     "$NODE_BIN" "$LIB_DIR/provider-assets.js" render "$_asset_profile" "$_asset_config" || {
       rm -f "$_asset_config"
+      PROVIDER_MCP_CONFIG=""
       die "failed to render provider MCP profile '$_asset_profile'"
     }
   chmod 600 "$_asset_config"

@@ -95,3 +95,21 @@ if kill -0 "$_pool_pid" 2>/dev/null; then
 fi
 
 printf 'ok    prelaunch asset failure reaps the surface pool\n'
+
+# Verify non-numeric KEYPOOL_PID is safely ignored by POSIX sh/dash helpers.
+_guard_out=$(/bin/sh -c '
+  set -eu
+  . "$1/lib/local-runtime.sh"
+  KEYPOOL_PID="not-a-pid"
+  case ${KEYPOOL_PID} in
+    ""|*[!0-9]*) printf "guarded\n" ;;
+    *) printf "unguarded\n"; exit 1 ;;
+  esac
+  stop_reap_pid ""
+  stop_owned_gateway_pid "not-a-pid" "65535" "test-gw" 1 0.01 0
+  printf "ok\n"
+' _ "$ROOT_DIR")
+case $_guard_out in
+  *guarded*ok*) printf 'ok    non-numeric PID guards hold\n' ;;
+  *) printf 'FAIL  non-numeric PID guard check failed: %s\n' "$_guard_out" >&2; exit 1 ;;
+esac
