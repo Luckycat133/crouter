@@ -194,7 +194,7 @@ run_unset_user() {
     "$FAKE_ROOT/bin/crouter" "$@"
 }
 
-printf -- '-or-test-secret\n' | run_unset_user add openrouter --stdin >/dev/null
+printf '%s\n' '-or-test-secret' | run_unset_user add openrouter --stdin >/dev/null
 [ "$(cat "$KC_DIR/openrouter-api-key")" = "-or-test-secret" ]
 run_unset_user list keys openrouter | grep -q 'keychain:openrouter-api-key in Keychain'
 _all_check=$(run_unset_user all --check)
@@ -241,7 +241,9 @@ printf 'ok    _launch_keypool_proxy rejects partial port bytes and tracks multi-
   mkdir -p "$NO_SEC_BIN" "$REG_STATE"
   for _tool in id dirname mkdir chmod awk rm mv mktemp cat grep sed tr wc; do
     _tp=$(command -v "$_tool" 2>/dev/null || true)
-    [ -n "$_tp" ] && ln -sf "$_tp" "$NO_SEC_BIN/$_tool"
+    if [ -n "$_tp" ]; then
+      ln -sf "$_tp" "$NO_SEC_BIN/$_tool"
+    fi
   done
   cat > "$NO_SEC_BIN/expect" <<'EOF'
 #!/bin/sh
