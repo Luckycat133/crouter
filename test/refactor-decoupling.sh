@@ -253,8 +253,8 @@ EOF
   PATH="$NO_SEC_BIN"
   export PATH
   die() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
-  provider_registry_file() { printf '%s/%s.tsv' "$REG_STATE" "$1"; }
   . "$ROOT_DIR/lib/keychain-io.sh"
+  provider_registry_file() { printf '%s/%s.tsv' "$REG_STATE" "$1"; }
   _put_rc=0
   _put_err=$(_keychain_put demo-svc demo-secret 2>&1) || _put_rc=$?
   [ "$_put_rc" -eq 127 ]
