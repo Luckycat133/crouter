@@ -149,6 +149,15 @@ launch_claude() {
         _native_pass_names="${_native_pass_names:+$_native_pass_names }$_vertex_name"
       fi
     done
+    # Include unexported VERTEX_REGION_CLAUDE_* variables set by config.sh in the current shell.
+    for _vertex_name in $(set 2>/dev/null | LC_ALL=C sed -n '/^VERTEX_REGION_CLAUDE_[A-Z0-9_]*=/s/=.*//p' || true); do
+      if _vertex_region_name_ok "$_vertex_name"; then
+        case " $_native_pass_names " in
+          *" $_vertex_name "*) ;;
+          *) _native_pass_names="${_native_pass_names:+$_native_pass_names }$_vertex_name" ;;
+        esac
+      fi
+    done
   fi
   for _pass_name in $_native_pass_names; do
     case $_pass_name in
