@@ -96,7 +96,7 @@ async function cli(...args) {
   const child = spawn(process.env.TEST_SHELL, [path.join(root, 'bin/crouter'), 'all', ...args], {
     cwd: root, env: {PATH: (denyLookup ? path.join(root, 'unavailable') + ':' : '') + process.env.PATH, HOME: path.join(root, 'home'), XDG_STATE_HOME: path.join(root, 'state'),
       NODE_BIN: process.env.NODE_BIN, CLAUDE_BIN: path.join(root, 'claude'), USER: 'crouter-fixture',
-      CROUTER_GATEWAY_PORT: '0', CROUTER_PROVIDER_ASSETS: '0', TMPDIR: root, BONSAI_FIXTURE_TOKEN: 'fake-override-token'}
+      CROUTER_GATEWAY_PORT: '0', CROUTER_PROVIDER_ASSETS: '0', CROUTER_ALLOW_UNSAFE_HOOKS: '1', TMPDIR: root, BONSAI_FIXTURE_TOKEN: 'fake-override-token'}
   });
   let stdout = '', stderr = '';
   child.stdout.on('data', chunk => {stdout += chunk;});

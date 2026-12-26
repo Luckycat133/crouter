@@ -141,7 +141,8 @@ test('real CLI: inventory, models and unified honor account switch and failures;
   const env = {PATH: path.join(dir, 'stubs') + ':' + process.env.PATH, LANG: 'C.UTF-8', USER: 'fixture',
     HOME: path.join(dir, 'home'), XDG_STATE_HOME: path.join(dir, 'state'), XDG_DATA_HOME: path.join(dir, 'data'), TMPDIR: dir,
     NODE_BIN: process.execPath, CLAUDE_BIN: claude, ANTIGRAVITY_PORT: new URL(base).port,
-    FIXTURE_SECURITY_LOG: securityLog, FIXTURE_OR_KEY: 'fixture-not-real', CROUTER_GATEWAY_PORT: '0', CROUTER_PROVIDER_ASSETS: '0'};
+    FIXTURE_SECURITY_LOG: securityLog, FIXTURE_OR_KEY: 'fixture-not-real', CROUTER_GATEWAY_PORT: '0', CROUTER_PROVIDER_ASSETS: '0',
+    CROUTER_ALLOW_UNSAFE_HOOKS: '1'};
   // A fully scoped, fresh old-account cache must not leak extra variants.
   const cacheFile = path.join(env.XDG_STATE_HOME, 'crouter', 'models-antigravity.json');
   const cacheScope = catalogOptions(policy(base));
@@ -159,7 +160,7 @@ test('real CLI: inventory, models and unified honor account switch and failures;
   const beforeCheck = hits;
   const check = await run(['all', '--check']);
   assert.equal(hits, beforeCheck);
-  assert.match(check.stdout, /antigravity: 0 model/);
+  assert.match(check.stdout, /openrouter: 1 model/);
   assert.match(check.stdout, /account model availability: unknown \(not-queried\)/);
   for (const [value, expected] of [
     ['a', ['antigravity/gemini-4-carbon-medium', 'antigravity/gemini-4-argon-medium', 'antigravity-claude/claude-sonnet-5-5-medium']],

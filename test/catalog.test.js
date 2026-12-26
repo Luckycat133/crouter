@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
-const {execFile, execFileSync} = require('node:child_process');
+const {execFile, execFileSync, spawnSync} = require('node:child_process');
 const {once} = require('node:events');
 const {promisify} = require('node:util');
 const {normalizeModels, pricingOf, isFree, fmtPrice, requestJson, loadCatalog, scopeKey} = require('../lib/catalog.js');
@@ -18,11 +18,14 @@ test('catalog normalization: IDs, modalities, provider caps and API capabilities
     {id: 'emb', type: 'embedding'}, {id: 'chat:batch'}, {name: 'not-an-id'},
     {id: 'chat'}, {id: '\x1b[2J'},
     {id: 'claude', display_name: 'Claude', max_input_tokens: 1000000, max_tokens: 128000},
+    {id: 'aliases', context_length: ' 32000 ', context_window: 24000, max_output_tokens: '4e3', max_tokens: 3000},
   ]});
-  assert.deepEqual(models.map((m) => m.id), ['chat', 'claude']);
+  assert.deepEqual(models.map((m) => m.id), ['chat', 'claude', 'aliases']);
   assert.equal(models[0].context_length, 262144);
   assert.equal(models[1].context_length, 1000000);
   assert.equal(models[1].max_output_tokens, 128000);
+  assert.equal(models[2].context_length, 32000, 'keep the precedence of the first valid provider alias');
+  assert.equal(models[2].max_output_tokens, 4000);
 });
 test('prices: no slug inference, no partial/free or malformed-number inference', () => {
   assert.equal(isFree({id: 'unknown:free'}), false);
@@ -30,6 +33,8 @@ test('prices: no slug inference, no partial/free or malformed-number inference',
   assert.equal(isFree({pricing: {prompt: '0', completion: '0'}}), true);
   assert.equal(fmtPrice({pricing: {input: '0.000001', output: '0.000002'}}), '$1.00/$2.00');
   assert.equal(fmtPrice({pricing: {prompt: '0garbage', completion: '0'}}), 'unknown');
+  assert.equal(fmtPrice({pricing: {input: false, output: 0}}), 'unknown');
+  assert.equal(fmtPrice({pricing: {prompt: ' 1e-6 ', completion: '+.000002'}}), '$1.00/$2.00');
   assert.equal(fmtPrice({pricing: [{prompt_tokens_threshold: 0, input_price: 0, output_price: 0}]}), 'FREE');
   assert.equal(pricingOf({pricing: {prompt: -1, completion: 0}}).prompt, null);
 });
@@ -39,6 +44,68 @@ async function server(t, handler) {
   t.after(() => { srv.closeAllConnections(); srv.close(); });
   return `http://127.0.0.1:${srv.address().port}`;
 }
+test('catalog CLI preserves verified limits and reserves FREE for explicit zero rates', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-price-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  for (const folder of ['bin', 'lib']) {
+    fs.cpSync(path.join(__dirname, '..', folder), path.join(dir, folder), {recursive: true});
+  }
+  fs.mkdirSync(path.join(dir, 'providers'));
+  fs.writeFileSync(path.join(dir, 'providers', 'demo.sh'), [
+    'PROVIDER_NAME=demo', 'MODEL=declared', 'AUTH_MODE=none', 'BASE_URL="$FIXTURE_CATALOG"',
+    'MODELS_DISCOVERY=remote', 'MODELS_API_URL="$FIXTURE_CATALOG/v1/models"',
+  ].join('\n') + '\n');
+  const models = [
+    {id: 'known-zero-numbers', pricing: {prompt: 0, completion: 0}},
+    {id: 'known-zero-decimals', pricing: {input: '0.0', output: ' 0e-8 '}},
+    {id: 'known-charged', pricing: {prompt: '1e-6', completion: '0'},
+      operations: [{endpoints: [null, 17, {}, {path: '/v1/messages'}]}]},
+    {id: 'unknown-bool', pricing: {prompt: false, completion: 0},
+      context_length: true, max_output_tokens: [1]},
+    {id: 'typed-limit-fallback', context_length: true, context_window: '32000',
+      max_output_tokens: [1], max_tokens: '4096', top_provider: {context_length: '16384'}},
+    {id: 'unknown-object-limits', context_length: {}, max_output_tokens: '0x1000'},
+    {id: 'unknown-array', pricing: {input: [0], output: '0'}},
+    {id: 'unknown-hex', pricing: {prompt: '0x0', completion: 0}},
+    {id: 'unknown-fraction-underflow', pricing: {prompt: '1e-999', completion: 0}},
+    {id: 'unknown-tier-null', pricing: [{prompt_tokens_threshold: null, input_price: 0, output_price: 0}]},
+    {id: 'unknown-tier-empty', pricing: [{prompt_tokens_threshold: '', input_price: 0, output_price: 0}]},
+    {id: 'known-zero-base-tier', pricing: [
+      {prompt_tokens_threshold: false, input_price: 1, output_price: 1},
+      {prompt_tokens_threshold: '0', input_price: 0, output_price: '0'},
+      {prompt_tokens_threshold: 1000, input_price: 1, output_price: 1},
+    ]},
+  ];
+  let hits = 0;
+  const base = await server(t, (req, res) => {
+    assert.equal(req.method, 'GET');
+    assert.equal(req.url, '/v1/models');
+    assert.equal(req.headers.authorization, undefined);
+    hits++;
+    res.end(JSON.stringify({data: [...models, {id: 'not-chat',
+      operations: [{endpoints: [null, {path: '/v1/embeddings'}]}]}]}));
+  });
+  const env = {HOME: dir, XDG_STATE_HOME: dir, PATH: process.env.PATH, NODE_BIN: process.execPath, FIXTURE_CATALOG: base};
+  const exec = promisify(execFile);
+  const run = async (...options) => {
+    const {stdout} = await exec(process.env.TEST_SHELL || 'sh',
+      [path.join(dir, 'bin', 'crouter'), 'models', 'demo', ...options], {cwd: dir, env, timeout: 10000});
+    return JSON.parse(stdout);
+  };
+  const ids = (rows) => rows.map((model) => model.id);
+  const rows = await run('--list', '--refresh');
+  assert.deepEqual(ids(rows), models.map((model) => model.id));
+  const limits = (id) => {
+    const row = rows.find((model) => model.id === id);
+    return [row.context_length, row.max_output_tokens];
+  };
+  assert.deepEqual(limits('unknown-bool'), [0, 0]);
+  assert.deepEqual(limits('typed-limit-fallback'), [16384, 4096]);
+  assert.deepEqual(limits('unknown-object-limits'), [0, 0]);
+  assert.deepEqual(ids(await run('--list-free', '--refresh')), ['known-zero-numbers', 'known-zero-decimals', 'known-zero-base-tier']);
+  assert.deepEqual(ids(await run('--list-free')), ['known-zero-numbers', 'known-zero-decimals', 'known-zero-base-tier']);
+  assert.equal(hits, 2, 'cached read should not make a new directory request');
+});
 test('query and explicit x-api-key are preserved; origin mismatches do not send', async (t) => {
   let hits = 0;
   const base = await server(t, (req, res) => {
@@ -110,6 +177,54 @@ test('model state binds context to exact selected model and clears unknown', (t)
   assert.equal(readContext('demo', 'later-default'), 4096);
 });
 
+test('planning and saving preserve tighter limits on transient or malformed state reads', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'saved-limits-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  for (const folder of ['bin', 'lib']) fs.cpSync(path.join(__dirname, '..', folder), path.join(dir, folder), {recursive: true});
+  fs.mkdirSync(path.join(dir, 'providers'));
+  fs.writeFileSync(path.join(dir, 'providers/demo.sh'), [
+    'PROVIDER_NAME=demo', 'BASE_URL=https://unused.invalid', 'MODEL=standard', 'AUTH_MODE=none',
+    'MODELS_DISCOVERY=static', 'CONTEXT_TOKENS=65536', 'MAX_OUTPUT_TOKENS=8192',
+  ].join('\n') + '\n');
+  const env = {HOME: dir, PATH: process.env.PATH, NODE_BIN: process.execPath, XDG_STATE_HOME: dir};
+  const cli = (action, extra = {}) => spawnSync('sh', [path.join(dir, 'bin/crouter'), 'demo', '--model', 'standard', action],
+    {env: {...env, ...extra}, encoding: 'utf8'});
+  const state = path.join(dir, 'crouter');
+  const record = path.join(state, 'selection-demo.json');
+  const context = path.join(state, 'demo-context');
+  execFileSync(process.execPath, [path.join(dir, 'lib/model-state.js'), 'write-default', 'demo', 'standard', '4096', '512'], {env});
+  const snapshot = () => fs.readdirSync(state).sort().map((name) => [name, fs.readFileSync(path.join(state, name), 'utf8')]);
+  const fault = path.join(dir, 'fault.cjs');
+  fs.writeFileSync(fault, `
+    const fs = require('node:fs'), read = fs.readFileSync;
+    fs.readFileSync = (file, ...args) => {
+      if (process.argv[2] === 'limits' && file === process.env.FAIL_READ)
+        throw Object.assign(new Error('fixture'), {code: 'EIO'});
+      return read(file, ...args);
+    };`);
+  function rejected(file) {
+    const before = snapshot();
+    for (const action of ['--plan', '--apply-only']) {
+      const result = cli(action, file ? {NODE_OPTIONS: '--require=' + JSON.stringify(fault), FAIL_READ: file} : {});
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /cannot read saved model limits/);
+      assert.equal(result.stdout, '');
+      assert.deepEqual(snapshot(), before);
+    }
+  }
+  rejected(record);
+  assert.equal(cli('--apply-only').status, 0);
+  const saved = JSON.parse(fs.readFileSync(record, 'utf8'));
+  assert.deepEqual([saved.context_length, saved.max_output_tokens], [4096, 512]);
+  fs.writeFileSync(record, '{');
+  rejected();
+  fs.unlinkSync(record);
+  rejected(context);
+  assert.equal(JSON.parse(cli('--plan').stdout).contextTokens, 4096);
+  fs.unlinkSync(context);
+  assert.equal(JSON.parse(cli('--plan').stdout).contextTokens, 65536);
+});
+
 test('CAT-06: directory, home inventory, plan and live unified list share one scoped cache', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-consumers-'));
   t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
@@ -153,7 +268,8 @@ esac
   const env = {PATH: path.join(dir, 'stubs') + ':' + process.env.PATH, LANG: 'C.UTF-8', USER: 'fixture',
     HOME: path.join(dir, 'home'), XDG_STATE_HOME: path.join(dir, 'state'), TMPDIR: dir,
     NODE_BIN: process.execPath, CLAUDE_BIN: claude, FIXTURE_BASE: base, FIXTURE_DECRYPT_LOG: decryptLog,
-    FIXTURE_API_KEY: 'fixture-api-account-a', CROUTER_GATEWAY_PORT: '0', CROUTER_PROVIDER_ASSETS: '0'};
+    FIXTURE_API_KEY: 'fixture-api-account-a', CROUTER_GATEWAY_PORT: '0', CROUTER_PROVIDER_ASSETS: '0',
+    CROUTER_ALLOW_UNSAFE_HOOKS: '1'};
   const exec = promisify(execFile);
   const run = (args, envOverrides) => exec(process.env.TEST_SHELL || 'sh', [path.join(dir, 'bin', 'crouter'), ...args], {
     cwd: dir, env: {...env, ...envOverrides}, timeout: 12000,
@@ -217,4 +333,41 @@ esac
   assert.equal((await inventory(publicly)).models.find((m) => m.id === 'public-discovery').verification, 'catalog-only');
   assert.equal((await gateway(publicly)).some((m) => m.id === 'demo/public-discovery'), false);
   assert.equal(hits, 3);
+});
+
+test('models CLI preserves the last good catalog on corrupt UTF-8 and refetches unreadable cache', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-utf8-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  for (const folder of ['bin', 'lib'])
+    fs.cpSync(path.join(__dirname, '..', folder), path.join(dir, folder), {recursive: true});
+  fs.mkdirSync(path.join(dir, 'providers'));
+  fs.writeFileSync(path.join(dir, 'providers/demo.sh'),
+    'PROVIDER_NAME=demo\nMODEL=declared\nAUTH_MODE=none\nBASE_URL="$FIXTURE_CATALOG"\nMODELS_DISCOVERY=remote\n');
+  const good = {data: [{id: 'first', name: '春风'}, {id: 'second', name: '秋水'}]};
+  let body = Buffer.from(JSON.stringify(good));
+  let hits = 0;
+  const base = await server(t, (req, res) => {
+    assert.equal(req.url, '/v1/models'); hits++; res.end(body);
+  });
+  const cli = async (...flags) => JSON.parse((await promisify(execFile)(process.env.TEST_SHELL || 'sh',
+    [path.join(dir, 'bin/crouter'), 'models', 'demo', '--list', ...flags], {
+      env: {HOME: dir, XDG_STATE_HOME: dir, PATH: process.env.PATH, NODE_BIN: process.execPath, FIXTURE_CATALOG: base},
+      timeout: 10000,
+    })).stdout).map(({id, name}) => ({id, name}));
+  assert.deepEqual(await cli('--refresh'), good.data);
+  const cache = path.join(dir, 'crouter', 'models-demo.json');
+  const saved = fs.readFileSync(cache);
+  body = Buffer.concat([Buffer.from('{"data":[{"id":"first","name":"bad'), Buffer.from([0xc3]),
+    Buffer.from('"},{"id":"changed"}]}')]);
+  assert.deepEqual(await cli('--refresh'), good.data);
+  assert.deepEqual(fs.readFileSync(cache), saved, 'bad refresh must not replace usable bytes');
+  const damaged = Buffer.from(saved);
+  const offset = damaged.indexOf(Buffer.from('春风'));
+  assert.notEqual(offset, -1); damaged[offset] = 0xff;
+  fs.writeFileSync(cache, damaged);
+  const next = [{id: 'fresh', name: '已恢复�'}];
+  body = Buffer.from(JSON.stringify({data: next}));
+  assert.deepEqual(await cli(), next);
+  assert.deepEqual(await cli(), next);
+  assert.equal(hits, 3, 'explicitly UTF-8-encoded replacement character is valid and cacheable');
 });

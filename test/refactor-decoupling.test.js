@@ -76,6 +76,20 @@ test('proxy-common: SSE frame parser handles CRLF, bare CR, multi-line data JSON
   assert.deepEqual(packets, [{seq: 1}, {seq: 2}, {seq: 3}, {seq: 4}, {seq: 5}, {seq: 6, final: true}]);
 });
 
+test('proxy-common: SSE packets do not depend on where a CRLF stream is split', () => {
+  const wire = 'data: {"text":\r\ndata: "叮当"}\r\n\r\ndata: {"n":2}\r\rdata: {"n":3}';
+  const inputs = [Array.from(wire)];
+  for (let i = 0; i <= wire.length; i++) inputs.push([wire.slice(0, i), '', wire.slice(i)]);
+  for (const chunks of inputs) {
+    const packets = [], errors = [];
+    const parser = proxyCommon.createSseDataParser(v => packets.push(v), e => errors.push(e));
+    for (const chunk of chunks) parser.push(chunk);
+    parser.flush();
+    assert.deepEqual(errors, []);
+    assert.deepEqual(packets, [{text: '叮当'}, {n: 2}, {n: 3}]);
+  }
+});
+
 test('proxy-common: Retry-After supports numeric seconds, RFC 9110 HTTP-date formats, mixed case, and rejects garbage/overflow', () => {
   const fixedNow = Date.parse('2026-12-04T18:00:00Z');
   assert.equal(proxyCommon.retryAfterMs({'retry-after': '12'}, fixedNow), 12_000);
@@ -126,6 +140,37 @@ test('proxy-common: createRequestScope cleans up all per-request listeners on ke
   assert.equal(res.listenerCount('finish'), 0);
   assert.equal(req.listenerCount('error'), 1, 'only singleton noop error guard remains');
   assert.equal(res.listenerCount('error'), 1, 'only singleton noop error guard remains');
+});
+
+test('proxy-lifecycle: pipeUpstreamResponse preserves non-adapter listeners on upstream and client streams', () => {
+  const {PassThrough} = require('node:stream');
+  const upRes = new PassThrough({autoDestroy: false});
+  const clientRes = new PassThrough({autoDestroy: false});
+  clientRes.writeHead = () => clientRes;
+
+  let externalUpCloseCalls = 0;
+  let externalClientCloseCalls = 0;
+  let cancelCalls = 0;
+  const externalUpClose = () => { externalUpCloseCalls += 1; };
+  const externalClientClose = () => { externalClientCloseCalls += 1; };
+  upRes.on('close', externalUpClose);
+  clientRes.on('close', externalClientClose);
+
+  const scope = proxyCommon.createRequestScope(new EventEmitter(), clientRes);
+  const origCancel = scope.cancel;
+  scope.cancel = () => { cancelCalls += 1; origCancel(); };
+
+  proxyCommon.pipeUpstreamResponse(upRes, clientRes, scope);
+  upRes.end('ok');
+
+  assert.ok(upRes.listeners('close').includes(externalUpClose));
+  assert.ok(clientRes.listeners('close').includes(externalClientClose));
+  assert.equal(cancelCalls, 0);
+
+  upRes.emit('close');
+  clientRes.emit('close');
+  assert.equal(externalUpCloseCalls, 1);
+  assert.equal(externalClientCloseCalls, 1);
 });
 
 test('proxy-common: upstream HTTP status codes map to Anthropic error types and preserve upstream detail', () => {
@@ -196,6 +241,41 @@ test('catalog-models & migration-archive: pure decoupled CJS modules enforce fil
     migrationArchive.environmentShell(manifest),
     'if [ "${DEMO_KEY+set}" != set ]; then export DEMO_KEY=\'a\'\\\'\'b\'; fi\n',
   );
+  assert.equal(migrationArchive.own({a: 1}, '__proto__'), false);
+  assert.equal(migrationArchive.own({a: 1}, 'constructor'), false);
+  assert.equal(migrationArchive.own({a: 1}, 'prototype'), false);
+  assert.equal(migrationArchive.own({a: 1}, 'a'), true);
+  assert.equal(migrationArchive.own(Object.assign(Object.create(null), {__proto__: 'x'}), '__proto__'), false);
+  assert.equal(migrationArchive.own(Object.assign(Object.create(null), {constructor: 'x'}), 'constructor'), false);
+  assert.equal(migrationArchive.own(Object.assign(Object.create(null), {prototype: 'x'}), 'prototype'), false);
+});
+
+test('proxy-sse & proxy-common: split UTF-8 CJK SSE chunks and bounded body 413 guard', async () => {
+  const events = [];
+  const errors = [];
+  const parser = proxyCommon.createSseDataParser(
+    (pkt) => events.push(pkt),
+    (err, raw) => errors.push([err.message, raw]),
+  );
+  const cjk = Buffer.from('你好世界', 'utf8');
+  parser.push('data: {"t":"');
+  for (let i = 0; i < cjk.length; i += 1) {
+    parser.push(cjk.subarray(i, i + 1));
+  }
+  parser.push('"}\n\n');
+  parser.flush();
+  assert.deepEqual(errors, []);
+  assert.deepEqual(events, [{t: '你好世界'}]);
+
+  const { PassThrough } = require('node:stream');
+  const stream = new PassThrough();
+  const pending = proxyCommon.readBoundedBody(stream, { maxBytes: 8 });
+  stream.write(Buffer.from('123456789'));
+  await assert.rejects(pending, (err) => err && err.code === 'ERR_BODY_TOO_LARGE' && err.statusCode === 413);
+  assert.equal(stream.listenerCount('data'), 0);
+  assert.equal(stream.listenerCount('end'), 0);
+  assert.equal(stream.listenerCount('error'), 0);
+  assert.equal(stream.listenerCount('close'), 0);
 });
 
 test('route-build: dualCandidates and buildCandidates share dual-source ordering and Bonsai local guard', () => {
@@ -229,6 +309,48 @@ test('route-build: dualCandidates and buildCandidates share dual-source ordering
     assert.equal(unified[1].auth.type, 'x-api-key');
   } finally {
     process.env = saved;
+  }
+});
+
+test('MLX sampling forwards explicit zero temperature and top_k unless deployment overrides them', () => {
+  const base = {model: 'local', messages: [{role: 'user', content: 'Sample.'}]};
+  const defaults = mlxCodec.resolveMlxConfig([], {});
+  const overrides = mlxCodec.resolveMlxConfig([], {MLX_TEMPERATURE: '0.4', MLX_TOP_K: '3'});
+  for (const stream of [false, true]) {
+    const sample = (fields, config = defaults) => mlxCodec.toOpenAI({...base, stream, ...fields}, config);
+    const explicit = {temperature: 0, top_k: 7};
+    assert.equal(sample(explicit).temperature, 0);
+    assert.equal(sample(explicit).top_k, 7);
+    assert.equal(sample({top_k: 0}).top_k, 0);
+    assert.equal(sample({}).temperature, 0.7);
+    assert.equal(Object.hasOwn(sample({}), 'top_k'), false);
+    assert.equal(sample(explicit, overrides).temperature, 0.4);
+    assert.equal(sample(explicit, overrides).top_k, 3);
+    for (const temperature of [null, '0', -1, NaN, Infinity]) assert.equal(sample({temperature}).temperature, 0.7);
+    for (const top_k of [null, '7', -1, 1.5, NaN, Infinity, 2 ** 53]) assert.equal(Object.hasOwn(sample({top_k}), 'top_k'), false);
+  }
+});
+
+test('MLX tool translation forwards explicit single-call limits without changing defaults', () => {
+  const request = {messages: [{role: 'user', content: 'Read one entry.'}], tools: [{name: 'read_entry'}]};
+  for (const stream of [true, false]) {
+    const convert = (tool_choice, overrides = {}) => mlxCodec.toOpenAI(
+      {...request, stream, tool_choice, ...overrides}, {model: 'local'},
+    );
+    for (const [choice, expected] of [
+      [{type: 'auto'}, 'auto'],
+      [{type: 'any'}, 'required'],
+      [{type: 'tool', name: 'read_entry'}, {type: 'function', function: {name: 'read_entry'}}],
+    ]) {
+      const restricted = convert({...choice, disable_parallel_tool_use: true});
+      assert.deepEqual(restricted.tool_choice, expected);
+      assert.equal(restricted.parallel_tool_calls, false);
+      for (const unrestricted of [choice, {...choice, disable_parallel_tool_use: false}]) {
+        assert.equal(Object.hasOwn(convert(unrestricted), 'parallel_tool_calls'), false);
+      }
+    }
+    assert.equal(Object.hasOwn(convert(undefined), 'parallel_tool_calls'), false);
+    assert.equal(Object.hasOwn(convert({type: 'auto', disable_parallel_tool_use: true}, {tools: []}), 'parallel_tool_calls'), false);
   }
 });
 
@@ -306,6 +428,41 @@ test('anthropic-openai-proxy: codec parity, error passthrough, empty/mid-stream 
     await closeServer(adapter);
     await closeServer(upstream);
   });
+
+  // A tool block can begin before the generation hits its token limit.
+  // Report that limit rather than inviting the client to use incomplete input.
+  const reasons = [];
+  for (const finished of ['length', 'tool_calls']) {
+    const tool = {index: 0, type: 'function', id: 'call_1', function: {
+      name: 'lookup', arguments: finished === 'length' ? '{"term":' : '{"term":"bridge"}',
+    }};
+    for (const stream of [false, true]) {
+      const chunks = [
+        {choices: [{delta: {tool_calls: [tool]}}]},
+        {choices: [{delta: {}, finish_reason: finished}]},
+      ];
+      nextReply = {
+        status: 200,
+        headers: {'content-type': stream ? 'text/event-stream' : 'application/json'},
+        body: stream ? chunks.map(chunk => 'data: ' + JSON.stringify(chunk) + '\n\n').join('') + 'data: [DONE]\n\n'
+          : JSON.stringify({choices: [{message: {tool_calls: [tool]}, finish_reason: finished}]}),
+      };
+      const reply = await sendHttp({port: adapterPort, body: {
+        model: 'qwen3.8-27b', stream, messages: [{role: 'user', content: 'look up bridge'}],
+      }});
+      assert.equal(reply.status, 200);
+      if (stream) {
+        const events = reply.text.split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)));
+        assert.equal(events.find(e => e.type === 'content_block_start').content_block.name, 'lookup');
+        reasons.push(events.find(e => e.type === 'message_delta').delta.stop_reason);
+      } else {
+        const result = JSON.parse(reply.text);
+        assert.equal(result.content[0].name, 'lookup');
+        reasons.push(result.stop_reason);
+      }
+    }
+  }
+  assert.deepEqual(reasons, ['max_tokens', 'max_tokens', 'tool_use', 'tool_use']);
 
   // 1. 429 Retry-After passthrough on non-streaming request.
   nextReply = {
@@ -498,6 +655,51 @@ test('ollama-heartbeat-proxy: codec parity, SSE error framing, truncated upstrea
   });
   assert.match(dropped.text, /event: error/);
 
+  // Upstream mid-stream reset after forwarding bytes does not replay 502 JSON or hang.
+  const midDropUpstream = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, {'content-type': 'text/event-stream'});
+      res.write('event: content_block_delta\ndata: {"type":"content_block_delta"}\n\n');
+      setTimeout(() => res.socket?.destroy(), 20);
+    });
+  });
+  const midDropPort = await startServer(midDropUpstream);
+  const midDropRelay = ollama.createOllamaHeartbeatServer({
+    listenHost: '127.0.0.1',
+    listenPort: 0,
+    upstreamHost: '127.0.0.1',
+    upstreamPort: midDropPort,
+    heartbeatMs: 50,
+    effortCap: '',
+    systemOrderModels: '',
+    preserveSystemModels: new Set(),
+  });
+  const midDropRelayPort = await startServer(midDropRelay);
+  t.after(async () => {
+    await closeServer(midDropRelay);
+    await closeServer(midDropUpstream);
+  });
+  const midDropped = await new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1',
+      port: midDropRelayPort,
+      method: 'POST',
+      path: '/v1/messages',
+      headers: {'content-type': 'application/json'},
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({status: res.statusCode, text: Buffer.concat(chunks).toString('utf8')}));
+      res.on('error', () => resolve({status: res.statusCode, text: Buffer.concat(chunks).toString('utf8')}));
+    });
+    req.on('error', reject);
+    req.end(JSON.stringify({model: 'qwen3.8:27b-dflash', stream: true, messages: [{role: 'user', content: 'ping'}]}));
+  });
+  assert.equal(midDropped.status, 200);
+  assert.match(midDropped.text, /content_block_delta/);
+  assert.doesNotMatch(midDropped.text, /upstream response interrupted/);
+
   // Client cancellation tears down upstream socket immediately.
   mode = 'hold';
   closedBeforeFinish = false;
@@ -528,4 +730,47 @@ test('ollama-heartbeat-proxy: codec parity, SSE error framing, truncated upstrea
   }
   assert.equal(closedBeforeFinish, true);
   assert.equal(activeSockets, 0, 'cancelled Ollama stream must release upstream socket');
+
+  // 413 oversized body returns normalized message (or resets/EPIPEs socket on early close) and client abort mid-upload does not crash.
+  const tooLarge = await new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1',
+      port: relayPort,
+      method: 'POST',
+      path: '/v1/messages',
+      headers: {'content-type': 'application/json', 'transfer-encoding': 'chunked'},
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({status: res.statusCode, text: Buffer.concat(chunks).toString('utf8')}));
+      res.on('error', reject);
+    });
+    req.on('error', (err) => {
+      if (err.code === 'ECONNRESET' || err.code === 'EPIPE') {
+        resolve({status: 413, text: JSON.stringify({error: 'Request body too large'})});
+      } else {
+        reject(err);
+      }
+    });
+    req.write('x'.repeat(proxyCommon.DEFAULT_MAX_BODY_BYTES + 1024));
+    req.end();
+  });
+  assert.equal(tooLarge.status, 413);
+  assert.deepEqual(JSON.parse(tooLarge.text), {error: 'Request body too large'});
+
+  await new Promise((resolve) => {
+    const aborted = http.request({
+      host: '127.0.0.1',
+      port: relayPort,
+      method: 'POST',
+      path: '/v1/messages',
+      headers: {'content-type': 'application/json', 'transfer-encoding': 'chunked'},
+    });
+    aborted.on('error', () => {});
+    aborted.write('x'.repeat(proxyCommon.DEFAULT_MAX_BODY_BYTES + 1024));
+    setTimeout(() => {
+      aborted.destroy();
+      setTimeout(resolve, 40);
+    }, 15);
+  });
 });

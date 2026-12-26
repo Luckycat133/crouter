@@ -27,6 +27,34 @@ if command -v bash >/dev/null 2>&1; then
     }
     contains() { printf "%s\n" "${COMPREPLY[@]}" | grep -qx -- "$1"; }
     excludes() { ! printf "%s\n" "${COMPREPLY[@]}" | grep -qx -- "$1"; }
+    complete_at crouter ""
+    contains models
+    complete_at crouter models ""
+    contains --local-json
+    contains demo
+    complete_at crouter models demo ""
+    contains --list
+    contains --list-free
+    contains --current
+    contains --set
+    contains --refresh
+    excludes --local-json
+    excludes --add-local
+    complete_at crouter models splash ""
+    contains --add-local
+    complete_at crouter models splash --add-local ""
+    excludes --list
+    complete_at crouter models --local-json ""
+    excludes --list
+    excludes demo
+    complete_at crouter models demo --set ""
+    excludes --refresh
+    complete_at crouter models demo --set model-id ""
+    contains --refresh
+    excludes --list
+    complete_at crouter models demo --refresh ""
+    contains --list-free
+    excludes --refresh
     complete_at crouter migrate ""
     contains export && contains import && contains verify && excludes demo
     complete_at crouter migrate import bundle.crm ""
@@ -86,6 +114,34 @@ if command -v zsh >/dev/null 2>&1; then
     }
     contains() { grep -qx -- "$1" "$RESULT_FILE"; }
     excludes() { ! grep -qx -- "$1" "$RESULT_FILE"; }
+    complete_at crouter ""
+    contains models
+    complete_at crouter models ""
+    contains --local-json
+    contains demo
+    complete_at crouter models demo ""
+    contains --list
+    contains --list-free
+    contains --current
+    contains --set
+    contains --refresh
+    excludes --local-json
+    excludes --add-local
+    complete_at crouter models splash ""
+    contains --add-local
+    complete_at crouter models splash --add-local ""
+    excludes --list
+    complete_at crouter models --local-json ""
+    excludes --list
+    excludes demo
+    complete_at crouter models demo --set ""
+    excludes --refresh
+    complete_at crouter models demo --set model-id ""
+    contains --refresh
+    excludes --list
+    complete_at crouter models demo --refresh ""
+    contains --list-free
+    excludes --refresh
     complete_at crouter migrate ""
     contains export && contains import && contains verify && excludes demo
     complete_at crouter migrate import bundle.crm ""

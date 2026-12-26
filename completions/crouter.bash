@@ -22,10 +22,10 @@ _crouter_providers() {
 }
 
 _crouter_complete() {
-  local cur cmds providers native_apps candidates app
+  local cur cmds providers native_apps candidates app i model_action model_refresh
   COMPREPLY=()
   cur="${COMP_WORDS[COMP_CWORD]:-}"
-  cmds="use claude app all list doctor add remove provider config migrate logs uninstall help --version"
+  cmds="use claude app all models list doctor add remove provider config migrate logs uninstall help --version"
   providers="$(_crouter_providers)"
   native_apps="claude codex gemini opencode copilot cursor kiro qoder kimi qwen amp vibe muse kilo"
   candidates=""
@@ -41,6 +41,27 @@ _crouter_complete() {
         if [ "$COMP_CWORD" -eq 2 ]; then
           candidates="--clear $providers"
           for app in $native_apps; do candidates="$candidates app/$app"; done
+        fi ;;
+      models)
+        if [ "$COMP_CWORD" -eq 2 ]; then
+          candidates="--local-json $providers"
+        elif [ "${COMP_WORDS[2]}" != --local-json ] &&
+             [ "${COMP_WORDS[3]:-}" != --add-local ] &&
+             [ "${COMP_WORDS[COMP_CWORD-1]}" != --set ]; then
+          model_action=0 model_refresh=0
+          for ((i = 3; i < COMP_CWORD; i++)); do
+            case "${COMP_WORDS[i]}" in
+              --list|--list-free|--current|--set) model_action=1 ;;
+              --refresh) model_refresh=1 ;;
+            esac
+          done
+          [ "$model_action" -ne 0 ] || candidates="--list --list-free --current --set"
+          [ "$model_refresh" -ne 0 ] || candidates="$candidates --refresh"
+          if [ "$COMP_CWORD" -eq 3 ]; then
+            case "${COMP_WORDS[2]}" in
+              mlx-vlm|llama-cpp|splash|bonsai) candidates="$candidates --add-local" ;;
+            esac
+          fi
         fi ;;
       doctor)
         [ "$COMP_CWORD" -ne 2 ] || candidates="$providers" ;;

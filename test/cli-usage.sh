@@ -131,11 +131,18 @@ for _marker in "$_sandbox/launched-claude" "$_sandbox/launched-node"; do
 done
 
 # `crouter logs list` prints size, mtime, and the path exactly once per file.
+mkdir -p "$_sandbox/logs/archive snapshots"
+printf 'retained historical log\n' > "$_sandbox/logs/archive snapshots/old.log"
 printf 'first\n' > "$_sandbox/logs/demo.log"
 printf 'second\n' >> "$_sandbox/logs/demo.log"
 "$_cli" logs list > "$_out" 2>&1
 if ! grep -q '^ *SIZE  *MODIFIED  *FILE$' "$_out"; then
   printf 'FAIL  logs list has no header row\n'
+  _failures=$((_failures + 1))
+fi
+if grep -Fq "$_sandbox/logs/archive snapshots" "$_out"; then
+  printf 'FAIL  logs list printed an archive directory as a log file\n'
+  sed 's/^/      /' "$_out"
   _failures=$((_failures + 1))
 fi
 _occurrences=$(grep -c "$_sandbox/logs/demo.log" "$_out" || true)
@@ -151,7 +158,24 @@ if ! grep -q "^ *$_size  " "$_out"; then
   _failures=$((_failures + 1))
 fi
 
-# An empty log directory is a normal state, not a table with no rows.
+# Log paths can be symlinks to archived/relocated files. List the target's
+# bytes and complete modification timestamp, not the reference itself.
+_archive="$_sandbox/logs/archive snapshots/old.log"
+TZ=UTC0 touch -t 200112310101 "$_archive"
+ln -s "$_archive" "$_sandbox/logs/relocated.log"
+TZ=UTC0 "$_cli" logs list > "$_out" 2>&1
+_size=$(wc -c < "$_archive" | tr -d ' ')
+if ! awk -v size="$_size" -v name="$_sandbox/logs/relocated.log" '
+  index($0, name) && $1 == size && $2 == "Dec" && $3 == "31" && $4 == "2001" { ok=1 }
+  END { exit !ok }
+' "$_out"; then
+  printf 'FAIL  logs list did not report the target size and complete date\n'
+  sed 's/^/      /' "$_out"
+  _failures=$((_failures + 1))
+fi
+rm -f "$_sandbox/logs/relocated.log"
+
+# A directory containing only an archive directory still has no log files.
 rm -f "$_sandbox/logs/demo.log"
 "$_cli" logs list > "$_out" 2>&1
 if ! grep -q '(no logs yet)' "$_out"; then

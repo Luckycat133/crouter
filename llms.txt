@@ -8,7 +8,7 @@ crouter launches Anthropic Claude Code and native coding agents against audited 
 - **Project**: crouter
 - **Repository**: https://github.com/Luckycat133/crouter
 - **License**: MIT
-- **Version**: 0.7.22
+- **Version**: 0.8.7
 - **Primary Runtime**: POSIX sh / dash / zsh / bash (zero daemon requirement for direct routes)
 - **Supported Platforms**: macOS (native Keychain support), Linux, BSD
 - **Core Integrations**: Anthropic Claude Code, Cursor, OpenAI Codex, Windsurf, Cline, Gemini CLI, OpenCode, Copilot CLI
@@ -22,7 +22,7 @@ crouter launches Anthropic Claude Code and native coding agents against audited 
 - **Managed Ephemeral MCPs & Skills**: Generates session-scoped mode-600 MCP configurations and vendor skills (MiniMax, Z.AI, DashScope, StepFun, etc.), enforcing `--strict-mcp-config` to eliminate cross-provider tool contamination.
 - **Local & Native Backend Support**: First-class handling for Ollama (with 60-second SSE keepalive heartbeat relay and DeepSeek-V4 image-to-text fallback), MLX, Bonsai 2.5, Antigravity (Gemini/Claude), and native cloud SDK chains (AWS Bedrock, Google Vertex AI, Azure Foundry).
 
-## Supported Provider Ecosystem (36 Audited Providers)
+## Supported Provider Ecosystem (41 Audited Providers)
 - **Domestic Chinese Providers**: DeepSeek, MiniMax, Moonshot (Kimi), DashScope (Qwen), DashScope Coding, Baidu Qianfan, Qianfan Team, Qianfan Coding, Tencent Cloud (TokenHub), Tencent Coding, Z.AI (GLM), StepFun, Huawei Cloud ModelArts MaaS, Xiaomi MiMo, Qiniu AI, PPIO, InfiniAI, LongCat.
 - **Global Gateways & Aggregators**: Anthropic Console API, OpenRouter, Fireworks AI, Requesty AI, Vercel AI Gateway, 302.AI, AIHubMix, NagaAI.
 - **Local Inference & Reverse Proxies**: Ollama (DFlash2 / DeepSeek), Bonsai 2.5 (`bonsai`), Inkling 2 Mini (`mlx-vlm`), Inkling Unbound v3 (`llama-cpp`), Antigravity (Gemini 3.8/Claude), Antigravity Claude, Codex Proxy (`icebear0828/codex-proxy`).

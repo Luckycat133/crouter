@@ -15,14 +15,12 @@ the final upstream HTTP status, error body and `Retry-After` header. A daily
 quota error remains 429 rather than becoming a misleading local 502.
 
 The original catalog was checked against vendor documentation on 2026-08-08,
-updated on 2026-09-26, and refreshed across all 36 provider contracts on
+updated on 2026-09-26, and refreshed across all 41 provider contracts on
 2026-11-07. See [docs/provider-audit.md](docs/provider-audit.md),
 [docs/provider-refresh-2026-11-07.md](docs/provider-refresh-2026-11-07.md), and
 the full [docs index](docs/README.md) for the source matrix, architecture
 contracts, and decisions, plus [llms.txt](llms.txt) /
 [llms-full.txt](llms-full.txt) for machine-readable LLM indexes.
-
-Malformed gateway JSON shapes now return HTTP 400 without interrupting other requests.
 
 `VERSION` is 0.8.7. Release history and in-progress changes are recorded in
 [CHANGELOG.md](CHANGELOG.md). Offline checks run under both POSIX `sh` and `dash`;
@@ -140,7 +138,9 @@ Keychain. This checks local recovery, not remote provider/account access; use
 
 Configuration/provider source is preserved in the encrypted package. Import
 rebases only literal known machine-path settings such as `STATE_DIR`,
-`CLAUDE_BIN`, and `ANTIGRAVITY_PROXY_DIR`; arbitrary text, credentials, models
+`LOG_DIR`, `CLAUDE_BIN`, `NODE_BIN`, `INSTALL_DIR`, `CLAUDE_CONFIG_DIR`,
+`ANTIGRAVITY_PROXY_DIR`, `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE`, and
+`GOOGLE_APPLICATION_CREDENTIALS`; arbitrary text, credentials, models
 and URLs stay unchanged. Source permission switches (including
 `BYPASS_PERMISSIONS=1`) are preserved and reported, never silently activated by
 migration itself. Before a normal launch, review external paths, custom helper
@@ -342,6 +342,7 @@ limit; the selected vendor model or native backend remains authoritative.
 | `deepseek` | API | `deepseek-flash[1m]` | 1,000,000 | native web search |
 | `fireworks` | API | `accounts/fireworks/models/glm-5p3-flash` | — | — |
 | `foundry` | native Azure credentials, Bearer token, or Foundry API key | `sonnet` alias | — | — |
+| `gemini-web` | local sticky-session HTTP gateway | `gemini-4-neon` | 1,048,576 | — |
 | `huawei` | Token Plan + API | `glm-5.3` | 262,144 | — |
 | `infini` | GenStudio API | `glm-5.1` | — | — |
 | `longcat` | Token Pack + pay-as-you-go on one API key | `LongCat-2.5` | 1,000,000 | — |
@@ -704,7 +705,7 @@ precedence. An explicit `thinking.type=disabled` remains off. Anthropic
 `budget_tokens` is not enforced by Ollama and is removed when converting an
 enabled request to adaptive; effort does not change `max_tokens`.
 
-This DFlash2 profile sets the Claude client request fallback to128,000 tokens,
+This DFlash2 profile sets the Claude client request fallback to 128,000 tokens,
 the documented unknown-model software ceiling; an explicit model/user output
 limit still wins. This is separate from native model output capability; see
 [the local client contract](docs/local-client-output.md). The reasoning effort remains `xhigh`. Configure the
@@ -871,7 +872,7 @@ or a speed comparison against the previous backend. `crouter all` does not
 start this backend.
 
 The configured Qwen3.8 DFlash variants, Qwen3.6 Hauhau and Bonsai2.5 now use
-Claude Code's supported128,000-token unknown-model client budget too. This is
+Claude Code's supported 128,000-token unknown-model client budget too. This is
 scoped to their exact IDs/aliases; the Ollama selections use the direct relay
 and other Ollama models keep their existing policy. Native Ollama sampling, batch,
 context and drafting defaults are inherited, not copied into crouter. See
@@ -879,7 +880,7 @@ context and drafting defaults are inherited, not copied into crouter. See
 
 For the configured Inkling model IDs, crouter sets a Claude Code-specific
 output request budget of 128,000 tokens. Claude Code 2.1.332 treats these IDs as
-unknown: its default is32,000 and its documented software ceiling is128,000.
+unknown: its default is 32,000 and its documented software ceiling is 128,000.
 This uses that supported ceiling; it does not claim an Inkling model-output
 cap or unlimited generation. An explicit model/user `MAX_OUTPUT_TOKENS` wins.
 `--plan` keeps unknown model `maxOutputTokens` null and reports the effective
@@ -1183,11 +1184,13 @@ limits empty instead of guessing. Add an offline contract assertion to
 for shell in sh dash; do
   for test_file in test/*.sh; do "$shell" "$test_file"; done
 done
-sh -n bin/crouter bin/crouter-compat install.sh lib/*.sh providers/*.sh test/*.sh
+sh -n bin/crouter install.sh lib/*.sh providers/*.sh test/*.sh
 shellcheck --severity=warning --exclude=SC1007,SC1090,SC1091,SC2034,SC2120 \
-  .githooks/pre-push bin/crouter bin/crouter-compat completions/crouter.bash \
+  .githooks/pre-push bin/crouter completions/crouter.bash \
   config.example.sh install.sh lib/*.sh providers/*.sh test/*.sh
 for file in bin/gateway bin/keypool-proxy bin/crouter-models bin/openrouter-models lib/*.js lib/*.mjs; do node --check "$file"; done
+for f in test/*.test.js; do [ -f "$f" ] && node --test "$f"; done
+python3 -m py_compile lib/*.py
 test "$(./bin/crouter --version)" = "crouter $(cat VERSION)"
 git diff --check
 ```

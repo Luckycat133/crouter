@@ -144,7 +144,7 @@ runner demo --model old-model --set-default >/dev/null
 before=$(cksum "$CR_STATE/selection" "$CR_STATE/last-model-demo" "$CR_STATE/selection-demo.json")
 home_action() {
   pty_run --send-after '请选择：' "$(printf '1\r')" --send-after 'Ctrl-S 保存为默认' "$1" \
-    --send-after '请选择：' "$(printf 'q\r')" -- env HOOK_SPY="$TMP_DIR/hook-spy" CLAUDE_BIN="$TMP_DIR/claude" \
+    --send-after '请选择：' "$(printf 'q\r')" -- env CROUTER_ALLOW_UNSAFE_HOOKS=1 HOOK_SPY="$TMP_DIR/hook-spy" CLAUDE_BIN="$TMP_DIR/claude" \
     "${TEST_SHELL:-sh}" "$FAKE_ROOT/bin/crouter"
 }
 out=$(home_action "$(printf 'failure-model\r')")
@@ -179,7 +179,7 @@ EOF
 printf '%s\n' '{"schema_version":1,"paidFallback":false}' > "$CR_STATE/ui.json"
 original_state=$(cksum "$CR_STATE/selection" "$CR_STATE/last-model-demo" "$CR_STATE/selection-demo.json" "$CR_STATE/ui.json")
 home_steps() {
-  pty_run "$@" -- env HOOK_SPY="$TMP_DIR/hook-spy" CLAUDE_BIN="$TMP_DIR/claude" \
+  pty_run "$@" -- env CROUTER_ALLOW_UNSAFE_HOOKS=1 HOOK_SPY="$TMP_DIR/hook-spy" CLAUDE_BIN="$TMP_DIR/claude" \
     "${TEST_SHELL:-sh}" "$FAKE_ROOT/bin/crouter"
 }
 out=$(home_steps --timeout 5 --send-after '请选择：' "$(printf '1\r')" \

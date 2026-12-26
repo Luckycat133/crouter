@@ -3,10 +3,10 @@
 This audit plan preserves its original milestones and external proxy paths. For current source ownership and development commands, start with [AGENTS.md](AGENTS.md) and [the development plan](docs/development-plan.md). `antigravity-claude-proxy/` below refers to an optional, separately installed checkout; it is ignored by this repository.
 
 ## Architecture
-- **Provider Layer (`providers/*.sh`)**: 38 shell scripts exporting model tiers (`MODEL_OPUS`, `MODEL_SONNET`, `MODEL_HAIKU`, `MODEL_SUBAGENT`), API/Plan surface tiers (`API_MODEL_*`, `PLAN_MODEL_*`), context windows (`CONTEXT_TOKENS`), context overrides (`MODEL_CONTEXT_OVERRIDES`), effort, and aliases (`MODEL_ALIASES`).
+- **Provider Layer (`providers/*.sh`)**: 41 shell scripts exporting model tiers (`MODEL_OPUS`, `MODEL_SONNET`, `MODEL_HAIKU`, `MODEL_SUBAGENT`), API/Plan surface tiers (`API_MODEL_*`, `PLAN_MODEL_*`), context windows (`CONTEXT_TOKENS`), context overrides (`MODEL_CONTEXT_OVERRIDES`), effort, and aliases (`MODEL_ALIASES`).
 - **Core Runtime & Dispatcher (`bin/crouter`, `lib/provider.sh`, `lib/route-build.js`)**: Resolves active provider, evaluates surface candidates, builds candidate mapping tables (`model_map`), and sets up client runtime environment.
 - **Proxy Layer (`antigravity-claude-proxy/`, `bin/keypool-proxy`, `bin/gateway`, `lib/anthropic-openai-proxy.mjs`)**: Translates client requests to upstream endpoints, handles model rewriting, authentication token generation, key rotation, and health checks.
-- **Contract & Test Suite (`test/*.sh`, `.githooks/pre-push`)**: 38 hermetic offline contract tests asserting provider variables, routing behavior, lifecycle, and POSIX sh / dash compliance.
+- **Contract & Test Suite (`test/*.sh`, `.githooks/pre-push`)**: 79 hermetic offline contract tests asserting provider variables, routing behavior, lifecycle, and POSIX sh / dash compliance.
 
 ## Feature Inventory
 | # | Feature | Description | Milestone | Source |

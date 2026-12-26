@@ -2,6 +2,26 @@
 
 All notable changes to this local setup are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Extract zero-dependency `lib/http-proxy-utils.js` (safe JSON parsing, header helpers, bounded request body reading, long-lived server setup) and add `test/http-proxy-utils.test.js`.
+
+### Changed
+
+- Re-export `http-proxy-utils` primitives through `lib/proxy-common.js` and guard `model_map` key lookups in `bin/gateway` and `lib/gateway-helpers.js`.
+- Expand `scripts/check-node-syntax.sh` to cover `test/*.js` and `test/*.test.js` with safe existence guards.
+- Harden `.github/workflows/ci.yml` with least-privilege `permissions: contents: read`, `concurrency`, `timeout-minutes`, `actions/setup-node`, guarded `node --test` / `py_compile` loops, and `python3 -m py_compile lib/*.py test/*.py`.
+- Fix `bin/crouter` root-relative symlink resolution, `lib/auth.sh` portable `mktemp` usage, and `test/selection.sh` PTY stdin isolation.
+- Align `gemini-web` test fixtures (`test/antigravity-model-refresh.sh`, `test/fixtures/provider-config-2026-11-07.json`) with `gemini-4-helium` tier/alias contract.
+- Harden gateway token timing-safe checks, hook guards, loopback account-live models API URL inference, and `CR_MODELS_ACCOUNT_LIVE` propagation across route-build candidates (`ef2cfca`, `790d0a3`, `9a86a59`, `a541462`, `55fe7a6`, `5d8a43e`).
+- Harden `cadda86` and surrounding audit commits: shallow-copy `candidatePayload` in `bin/gateway`, enforce `0600` permissions and deferred `PROVIDER_MCP_CONFIG` export in `lib/assets.sh`, use `Map`-based conflict/label handling in `lib/device-migration.js`, add `env -0` Vertex region discovery and `crouter_safe_eval` guard on `POST_STOP` in `lib/launch.sh`, and align CI/pre-push hook fixtures (`1be420c`, `605e3b7`).
+- Rework audit follow-ups: normalize candidate auth defaults in `lib/route-build.js`, guard fd 3 before `exec 3<&0` in `lib/launch.sh`, register `PROVIDER_MCP_CONFIG` before rendering in `lib/assets.sh`, and ignore `.ruff_cache/` / Python cache artifacts in `.gitignore`.
+- Add `crouter_stop_pid_wait` helper and `CROUTER_ALLOW_UNSAFE_HOOKS` warning in `bin/crouter`, align `.githooks/pre-push` / `AGENTS.md` / `README.md` with `node --test` and `py_compile`.
+- Harden launch environment handling, local session exports, and device-migration rollback guards across `lib/launch.sh`, `lib/local-runtime.sh`, `lib/local-session.sh`, `lib/device-migration.js`, `lib/migration-archive.js`, `lib/provider.sh`, and `lib/unified.sh` (`41c2f5c`, `b5e9e37`, `624ca20`, `1df31ea`).
+- Harden `bin/crouter` PID validation (`KEYPOOL_PID`), `lib/launch.sh` Vertex region validation, and `docs/README.md` indexing (`cb9740c`, `4310244`, `9056ba1`).
+
 ## [0.8.7] - 2026-12-06
 
 ### Changed
@@ -336,6 +356,19 @@ All notable changes to this local setup are documented in this file.
   over stdio against `initialize` and `tools/list`.
 
 ## [0.7.15] - 2026-11-28
+
+### Added
+- Add local fast-entry lifecycle and `splash` deferred startup documentation.
+
+## [0.7.14] - 2026-11-27
+
+### Fixed
+- Harden provider catalog normalization and gateway route token checks.
+
+## [0.7.13] - 2026-11-26
+
+### Fixed
+- Improve model state write-back locking and account-live cache scoping.
 
 ### Fixed
 

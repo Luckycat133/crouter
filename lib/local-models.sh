@@ -84,7 +84,7 @@ local_model_result_field() {
 }
 local_model_start() {
   _LOCAL_MODEL_LEASE= _LOCAL_MODEL_KEY= _LOCAL_MODEL_ACQUIRE_PID=
-  _LOCAL_MODEL_SESSION=$(mktemp -d "${TMPDIR:-/tmp}/crouter-local-model.XXXXXX") || die 'Could not create local model lease session'
+  _LOCAL_MODEL_SESSION=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/crouter-local-model.XXXXXX") || die 'Could not create local model lease session'
   chmod 700 "$_LOCAL_MODEL_SESSION"
   printf '%s' "$_LOCAL_MODEL_PLAN" >"$_LOCAL_MODEL_SESSION/plan.json"
   # The early-entry worker has a parent-registered PID; synchronous starts

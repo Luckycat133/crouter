@@ -23,6 +23,7 @@ for (const invalid of ['0', '65536', 'abc', '1.5', '1e3']) {
 
 let upstreamPath = '';
 let upstreamModel = '';
+let upstreamReply = { choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } };
 const upstream = http.createServer((request, response) => {
   upstreamPath = request.url;
   const chunks = [];
@@ -30,7 +31,7 @@ const upstream = http.createServer((request, response) => {
   request.on('end', () => {
     upstreamModel = JSON.parse(Buffer.concat(chunks).toString()).model;
     response.writeHead(200, { 'content-type': 'application/json' });
-    response.end(JSON.stringify({ choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } }));
+    response.end(JSON.stringify(upstreamReply));
   });
 });
 let child;
@@ -61,18 +62,40 @@ try {
     const client = http.request({ host: '127.0.0.1', port: adapterPort, method, path: route, headers: { 'content-type': 'application/json' } }, response => {
       const chunks = [];
       response.on('data', chunk => chunks.push(chunk));
-      response.on('end', () => resolve(JSON.parse(Buffer.concat(chunks).toString())));
+      response.on('end', () => resolve({ status: response.statusCode, body: JSON.parse(Buffer.concat(chunks).toString()) }));
     });
     client.on('error', reject);
     client.setTimeout(2000, () => client.destroy(new Error('adapter request timed out')));
     client.end(body ? JSON.stringify(body) : undefined);
   });
   const health = await request('GET', '/health');
-  assert.equal(health.upstream, `127.0.0.1:${upstreamPort}`);
-  const response = await request('POST', '/v1/messages', { model: 'qwen3.8-27b', stream: false, messages: [{ role: 'user', content: 'ping' }] });
-  assert.equal(response.content[0].text, 'ok');
+  assert.equal(health.body.upstream, `127.0.0.1:${upstreamPort}`);
+  const send = () => request('POST', '/v1/messages', { model: 'qwen3.8-27b', stream: false, messages: [{ role: 'user', content: 'ping' }] });
+  const response = await send();
+  assert.equal(response.status, 200);
+  assert.equal(response.body.content[0].text, 'ok');
   assert.equal(upstreamPath, '/v1/chat/completions');
   assert.equal(upstreamModel, 'qwen3.8-27b');
+
+  // A provider can report failure inside an otherwise successful HTTP frame.
+  for (const [error, code, kind, detail] of [
+    [{ code: 429, message: 'queue is full' }, 429, 'rate_limit_error', 'queue is full'],
+    [{ code: 'model_offline', message: 'engine unavailable' }, 502, 'api_error', 'engine unavailable'],
+  ]) {
+    upstreamReply = { error };
+    const result = await send();
+    assert.equal(result.status, code);
+    assert.equal(result.body.type, 'error');
+    assert.equal(result.body.error.type, kind);
+    assert.ok(result.body.error.message.includes(detail));
+  }
+  upstreamReply = { choices: [] };
+  assert.equal((await send()).status, 502);
+  // Empty but genuine assistant messages are not provider failures.
+  upstreamReply = { choices: [{ message: { role: 'assistant', content: '' }, finish_reason: 'stop' }] };
+  const empty = await send();
+  assert.equal(empty.status, 200);
+  assert.deepEqual(empty.body.content, []);
 } finally {
   if (child && child.exitCode === null && child.signalCode === null) {
     const exited = once(child, 'exit');

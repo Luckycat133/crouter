@@ -40,9 +40,11 @@ MODEL_CONTEXT_OVERRIDES='small=4096'
 MODEL_ALIASES='small unknown'
 MODELS_DISCOVERY=static
 AUTH_MODE=none
-PRE_START='printf "hook:%s\n" "$_main_model" >> "$SPY"'
-POST_STOP=
+PRE_START='PRE_START_SPY=$SPY; printf "hook:%s\n" "$_main_model" >> "$PRE_START_SPY"' # note: safe hook
+POST_STOP=''
 PROVIDER
+CROUTER_ALLOW_UNSAFE_HOOKS=1
+export CROUTER_ALLOW_UNSAFE_HOOKS
 cat > "$TMP_DIR/claude" <<'CLAUDE'
 #!/bin/sh
 printf 'native\n'
@@ -57,6 +59,52 @@ run demo --model small --apply-only >/dev/null
 [ ! -e "$SPY" ] || fail 'apply-only executed a hook/auth/asset/launch'
 [ "$(cat "$XDG_STATE_HOME/crouter/last-model-demo")" = small ] || fail 'model not saved'
 [ "$(cat "$XDG_STATE_HOME/crouter/demo-context")" = 4096 ] || fail 'model override not saved'
+# A transient read error is not the same as never having selected a model.
+mkdir "$TMP_DIR/read-error"
+cat > "$TMP_DIR/read-error/cat" <<'CAT'
+#!/bin/sh
+if [ "$#" -eq 1 ] && [ "$1" = "$XDG_STATE_HOME/crouter/last-model-demo" ]; then
+  printf 'partial'
+  exit 1
+fi
+command -p cat "$@"
+CAT
+chmod +x "$TMP_DIR/read-error/cat"
+(
+  PATH="$TMP_DIR/read-error:$PATH"
+  before=$(cksum "$XDG_STATE_HOME/crouter/"*)
+  for action in --plan --apply-only --set-default --once; do
+    if run demo "$action" > "$TMP_DIR/out" 2> "$TMP_DIR/err"; then fail "$action ignored unreadable model"; fi
+    grep -q 'cannot read saved model' "$TMP_DIR/err" || fail "missing diagnostic for $action"
+    [ ! -s "$TMP_DIR/out" ] || fail "misleading output for $action"
+  done
+  run demo --model large --plan >/dev/null
+  [ "$before" = "$(cksum "$XDG_STATE_HOME/crouter/"*)" ] || fail 'read error changed state'
+  [ ! -e "$SPY" ] || fail 'read error reached launch'
+)
+run demo --plan > "$TMP_DIR/retry.json"
+run demo --model small --plan > "$TMP_DIR/explicit.json"
+cmp "$TMP_DIR/retry.json" "$TMP_DIR/explicit.json" || fail 'read retry lost model'
+# A syntactically valid but damaged saved record cannot widen an existing cap.
+record="$XDG_STATE_HOME/crouter/selection-demo.json"
+cp "$record" "$TMP_DIR/good-record"
+for bad_limit in 'true' '[1024]' '-5' '"4096"' '100000001'; do
+  printf '{"schema_version":1,"provider":"demo","model":"small","context_length":%s,"max_output_tokens":null}\n' "$bad_limit" > "$record"
+  before=$(cksum "$XDG_STATE_HOME/crouter/"*)
+  for action in --plan --apply-only --set-default --once; do
+    if run demo "$action" > "$TMP_DIR/out" 2> "$TMP_DIR/err"; then fail "$action accepted malformed context cap $bad_limit"; fi
+    grep -q 'cannot read saved model limits' "$TMP_DIR/err" || fail "missing limit diagnostic for $action"
+    [ ! -s "$TMP_DIR/out" ] || fail "misleading output for malformed cap"
+  done
+  [ "$before" = "$(cksum "$XDG_STATE_HOME/crouter/"*)" ] || fail 'malformed cap changed selection state'
+  [ ! -e "$SPY" ] || fail 'malformed cap reached launch'
+done
+printf '{"schema_version":1,"provider":"demo","model":"small","context_length":4096,"max_output_tokens":{}}\n' > "$record"
+if run demo --plan > "$TMP_DIR/out" 2> "$TMP_DIR/err"; then fail 'plan accepted malformed output cap'; fi
+grep -q 'cannot read saved model limits' "$TMP_DIR/err"
+cp "$TMP_DIR/good-record" "$record"
+run demo --plan > "$TMP_DIR/repaired-record.json"
+cmp "$TMP_DIR/retry.json" "$TMP_DIR/repaired-record.json" || fail 'repaired record lost original limits'
 run demo --model unknown --apply-only >/dev/null
 [ ! -e "$XDG_STATE_HOME/crouter/demo-context" ] || fail 'old context survived unknown'
 [ ! -e "$SPY" ] || fail 'unknown save executed side effects'

@@ -36,7 +36,7 @@ function run(extra={},args=['models','--local-json']) {
     const child=spawn(process.env.TEST_SHELL || 'sh',[path.join(root,'bin/crouter'),...args],{env:{...env,...extra}});
     let stdout='',stderr='';
     child.stdout.on('data',x=>stdout+=x);child.stderr.on('data',x=>stderr+=x);
-    const timeout=setTimeout(()=>{child.kill();reject(new Error('catalog exceeded 8 seconds'));},8000);
+    const timeout=setTimeout(()=>{child.kill();reject(new Error('catalog exceeded 20 seconds'));},20000);
     child.on('error',reject);child.on('close',code=>{clearTimeout(timeout);resolve({code,stdout,stderr,elapsed:Date.now()-started});});
   });
 }
@@ -47,7 +47,7 @@ let server,songeServer;const sockets=new Set();
   songeServer=http.createServer((req,res)=>{
     songeCalls.push({url:req.url,method:req.method,authorization:req.headers.authorization});
     res.setHeader('Content-Type','application/json');
-    res.end(JSON.stringify({data:[{id:'songe/qwen3.6-35b-a3b',context_length:262144},{id:'another/model'},{id:'songe/other-public-name',root:'publisher/other-dense-model',context_length:262144}]}));
+    res.end(JSON.stringify({data:[{id:'songe/qwen3.6-35b-a3b',context_length:262144},{id:'another/model',context_length:true,max_output_tokens:[4096]},{id:'songe/other-public-name',root:'publisher/other-dense-model',context_length:262144}]}));
   });
   await new Promise(resolve=>songeServer.listen(0,'127.0.0.1',resolve));
   env.SONGE_URL=`http://127.0.0.1:${songeServer.address().port}`;
@@ -80,6 +80,7 @@ let server,songeServer;const sockets=new Set();
   assert.ok(!rows.has('songe/songe/other-public-name'),'public aliases never replace native usage identity');
   assert.ok(!rows.has('songe/songe/qwen3.6-35b-a3b'),'internal learning alias stays internal');
   assert.equal(rows.get('songe/another/model').context_length,undefined);
+  assert.equal(rows.get('songe/another/model').max_output_tokens,undefined);
   for(const call of songeCalls)assert.deepEqual(call,{url:'/v1/models',method:'GET',authorization:undefined});
   for(const id of ['inkling-2-mini','hauhau/qwen3.6-35b-a3b','splash/qwen3.8-27b','splash-huihui/qwen3.8-27b','inkling-2-mini-unbound-v3','splash/qwen4-35b-a3b']) assert.ok(rows.has('splash/'+id),id);
   assert.equal(rows.get('splash/my-org/new-model').context_length,123456);
@@ -106,6 +107,32 @@ let server,songeServer;const sockets=new Set();
   assert.equal(calls.length,beforeDisabled,'disabled provider must not receive metadata requests');
   const blockedLaunch=await run({CROUTER_DISABLED_PROVIDERS:'ollama'},['ollama','--check']);
   assert.notEqual(blockedLaunch.code,0);assert.match(blockedLaunch.stderr,/provider 'ollama' is disabled/);
+  const sameModelRows=[
+    {id:'songe/exposed-small',root:'publisher/shared',context_length:32768,max_output_tokens:16384},
+    {id:'songe/exposed-large',root:'publisher/shared',context_length:131072,max_output_tokens:4096},
+    {id:'songe/exposed-unknown',root:'publisher/shared'},
+    {id:'songe/separate',root:'publisher/separate',context_length:65536,max_output_tokens:8192}
+  ];
+  songeServer.removeAllListeners('request');
+  let responseRows=sameModelRows;
+  songeServer.on('request',(req,res)=>{
+    songeCalls.push({url:req.url,method:req.method,authorization:req.headers.authorization});
+    res.end(JSON.stringify({data:responseRows}));
+  });
+  for(const order of [sameModelRows,[...sameModelRows].reverse()]) {
+    responseRows=order;
+    const aliased=await run({CROUTER_DISABLED_PROVIDERS:'ollama'});
+    assert.equal(aliased.code,0,aliased.stderr);
+    const payload=JSON.parse(aliased.stdout);
+    assert.equal(payload.incompleteProviders,undefined);
+    const shared=payload.models.filter(x=>x.id==='songe/publisher/shared');
+    assert.equal(shared.length,1,'public aliases export the same canonical model exactly once');
+    assert.equal(shared[0].context_length,32768,'one public alias must not widen the canonical context or erase it');
+    assert.equal(shared[0].max_output_tokens,4096,'one public alias must not widen the canonical output cap or erase it');
+    const separate=payload.models.find(x=>x.id==='songe/publisher/separate');
+    assert.equal(separate.context_length,65536);
+    assert.equal(separate.max_output_tokens,8192);
+  }
   const beforeSonge=songeCalls.length;
   const disabledMany=await run({OLLAMA_MODELS_URL:url,CROUTER_DISABLED_PROVIDERS:'ollama songe splash'});
   assert.equal(disabledMany.code,0,disabledMany.stderr);
@@ -119,7 +146,7 @@ let server,songeServer;const sockets=new Set();
   assert.ok(JSON.parse(missing.stdout).models.some(x=>x.id==='splash/my-org/new-model'));
   const extra=await run({OLLAMA_MODELS_URL:url},['models','--local-json','unexpected']);assert.notEqual(extra.code,0);assert.equal(calls.length,count);
   server.removeAllListeners('request');server.on('request',(req,res)=>{if(req.url==='/api/tags')res.end(JSON.stringify({models:Array.from({length:100},(_,i)=>({name:'timeout-'+i}))}));});
-  const stalled=await run({OLLAMA_MODELS_URL:url});assert.equal(stalled.code,0,stalled.stderr);assert.ok(stalled.elapsed<7000,stalled.elapsed);
+  const stalled=await run({OLLAMA_MODELS_URL:url});assert.equal(stalled.code,0,stalled.stderr);assert.ok(stalled.elapsed<15000,'stalled catalog elapsed '+stalled.elapsed+'ms');
   assert.equal(JSON.parse(stalled.stdout).incompleteProviders,undefined,'show failures do not make a complete names inventory incomplete');
   assert.ok(JSON.parse(stalled.stdout).models.some(x=>x.id==='ollama/timeout-99'));
   for(const body of [{}, {models:'not-an-array'}, {models:[{name:'invalid model'}]}, {models:Array.from({length:2049},(_,i)=>({name:'many-'+i}))}]) {

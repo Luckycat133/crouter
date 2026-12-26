@@ -39,6 +39,8 @@ set +e
   KEYPOOL_URL=
   KEYPOOL_PID=
   BASE_URL=https://example.invalid
+  CROUTER_ALLOW_UNSAFE_HOOKS=1
+  export CROUTER_ALLOW_UNSAFE_HOOKS
   POST_STOP="printf x >> '$STOP_FILE'"
   PROVIDER_MCP_CONFIG=
   PROVIDER_PLUGIN_DIRS=
@@ -65,12 +67,12 @@ printf 'ok    POST_STOP runs exactly once\n'
 # A signal delivered by the Claude child immediately after it starts must not
 # land before the launcher's final cleanup trap is active.
 SIGNAL_CLAUDE="$TMP_DIR/signal-claude"
-cat > "$SIGNAL_CLAUDE" <<'MOCK'
+cat > "$SIGNAL_CLAUDE" <<EOF
 #!/bin/sh
-printf '%s\n' "$$" > "$CROUTER_SIGNAL_PID_FILE"
-kill -TERM "$PPID"
+printf '%s\n' "\$\$" > "$SIGNAL_PID_FILE"
+kill -TERM "\$PPID"
 while :; do sleep 1; done
-MOCK
+EOF
 chmod +x "$SIGNAL_CLAUDE"
 
 set +e
@@ -85,6 +87,7 @@ set +e
   CONTEXT_TOKENS=
   EFFORT=
   EXTRA_ENV="CROUTER_SIGNAL_PID_FILE=$SIGNAL_PID_FILE"
+  export CROUTER_SIGNAL_PID_FILE="$SIGNAL_PID_FILE"
   AUTH_MODE=none
   AUTH_TOKEN=
   KEYPOOL_URL=

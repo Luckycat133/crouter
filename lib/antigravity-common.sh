@@ -81,29 +81,7 @@ antigravity_stop_gateway() {
     ANTIGRAVITY_GATEWAY_OWNED=0
     return 0
   fi
-  if command -v lsof >/dev/null 2>&1; then
-    _listener_pid=$(lsof -t -a -iTCP:"$(antigravity_port)" -sTCP:LISTEN 2>/dev/null | head -n 1 || true)
-    if [ -n "$_listener_pid" ] && [ "$_listener_pid" != "$_pid" ]; then
-      echo "Antigravity gateway ownership changed; leaving PID $_listener_pid running." >&2
-      ANTIGRAVITY_GATEWAY_OWNED=0
-      ANTIGRAVITY_GATEWAY_PID=""
-      return 0
-    fi
-  fi
-  kill -TERM "$_pid" 2>/dev/null || true
-  _i=0
-  while [ "$_i" -lt 20 ]; do
-    kill -0 "$_pid" 2>/dev/null || break
-    sleep 0.5
-    _i=$((_i + 1))
-  done
-  if kill -0 "$_pid" 2>/dev/null; then
-    kill -KILL "$_pid" 2>/dev/null || true
-    echo "Force-killed Antigravity gateway (PID $_pid)."
-  else
-    echo "Stopped Antigravity gateway (PID $_pid)."
-  fi
-  wait "$_pid" 2>/dev/null || true
+  stop_owned_gateway_pid "$_pid" "$(antigravity_port)" "Antigravity gateway" 20 0.5 1
   ANTIGRAVITY_GATEWAY_OWNED=0
   ANTIGRAVITY_GATEWAY_PID=""
 }

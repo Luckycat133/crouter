@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Verify the explicit Songe → managed Splash binding without loading a model."""
 import json
 import pathlib

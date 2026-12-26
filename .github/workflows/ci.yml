@@ -1,5 +1,12 @@
 name: CI
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main, master, 'codex/**', 'chore/refactor-redundancy-*']
@@ -8,20 +15,44 @@ on:
 jobs:
   quality:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - uses: actions/setup-node@395ad3262231945c25e8478fd51236989f1c212d # v4
+        with:
+          node-version: '22'
+
       - name: Install shellcheck and expect
-        run: sudo apt-get update && sudo apt-get install -y shellcheck expect
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck expect
 
       - name: Run shellcheck
         run: |
           # Dynamic provider sources and launch-time variables are intentional.
-          git ls-files -z -- '*.sh' '*.bash' bin/crouter bin/crouter-compat '.githooks/*' |
+          git ls-files -z -- '*.sh' '*.bash' bin/crouter '.githooks/*' |
             xargs -0 -r shellcheck --severity=warning --exclude=SC1007,SC1090,SC1091,SC2034,SC2120 --
 
       - name: Check Node syntax
         run: sh scripts/check-node-syntax.sh
+
+      - name: Run Node unit tests
+        run: |
+          for f in test/*.test.js; do
+            [ -f "$f" ] || continue
+            node --test "$f"
+          done
+
+      - name: Check Python syntax
+        run: |
+          py_files=""
+          for f in lib/*.py test/*.py; do
+            [ -f "$f" ] || continue
+            py_files="$py_files $f"
+          done
+          if [ -n "$py_files" ]; then
+            python3 -m py_compile $py_files
+          fi
 
       - name: Run all offline tests with sh and dash
         run: |
@@ -34,6 +65,8 @@ jobs:
 
       - name: Verify release metadata
         run: |
+          git diff --check
+          git status --short
           version=$(cat VERSION)
           test "$(./bin/crouter --version)" = "crouter $version"
           grep -F "version-$version-blue" README.md

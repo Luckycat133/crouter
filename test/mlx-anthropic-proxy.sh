@@ -22,9 +22,35 @@ http.createServer((request, response) => {
   const chunks = [];
   request.on('data', chunk => chunks.push(chunk));
   request.on('end', () => {
-    fs.writeFileSync(process.env.CAPTURE_PATH, Buffer.concat(chunks));
+    const raw = Buffer.concat(chunks);
+    fs.writeFileSync(process.env.CAPTURE_PATH, raw);
+    const input = JSON.parse(raw).messages[0]?.content;
+    if (input === 'corrupt stream' || input === 'corrupt tail') {
+      response.writeHead(200, {'content-type': 'text/event-stream'});
+      const text = value => 'data: ' + JSON.stringify({choices:[{delta:{content:value}}]}) + '\n\n';
+      response.write(text('first'));
+      const bad = 'data: {"choices":';
+      response.end(input === 'corrupt tail' ? bad : bad + '\n\n' + text('later') + 'data: [DONE]\n\n');
+      return;
+    }
+    if (input === 'complete tail') {
+      response.writeHead(200, {'content-type': 'text/event-stream'});
+      const data = obj => 'data: ' + JSON.stringify(obj);
+      // Compatible backends can batch standalone packets, or omit the final blank line.
+      response.end(data({choices:[{delta:{content:'one'}}]}) + '\n' +
+        data({choices:[{delta:{content:'two'},finish_reason:'length'}]}) + '\n\n' +
+        data({choices:[],usage:{completion_tokens:4}}));
+      return;
+    }
+    if (input === 'split CRLF') {
+      response.writeHead(200, {'content-type': 'text/event-stream'});
+      response.write('data: {"choices":\r');
+      // End a transport chunk between CR and LF in a multiline event.
+      setTimeout(() => response.end('\ndata: [{"delta":{"content":"石桥"}}]}\r\n\r\ndata: [DONE]\r\n\r\n'), 30);
+      return;
+    }
     response.writeHead(200, {'content-type': 'application/json'});
-    response.end(JSON.stringify({id:'mock', choices:[{message:{content:'ok'}, finish_reason:'stop'}], usage:{prompt_tokens:10,completion_tokens:1}}));
+    response.end(JSON.stringify({id:'mock', choices:[{message:{content:'ok'}, finish_reason:'stop'}], usage:input === 'no metrics' ? null : {prompt_tokens:10,completion_tokens:1}}));
   });
 }).listen(Number(process.env.UPSTREAM_PORT), '127.0.0.1');
 NODE
@@ -69,3 +95,67 @@ assert.deepStrictEqual(body.messages[3], {role:'user', content:[{type:'image_url
 NODE
 
 printf 'ok    MLX adapter preserves Anthropic image and video media\n'
+
+# A compatible backend can return text even when usage instrumentation is unavailable.
+curl -fsS -X POST "http://127.0.0.1:$PROXY_PORT/v1/messages" \
+  -H 'content-type: application/json' \
+  --data-binary '{"model":"qwen3.8-27b","max_tokens":32,"messages":[{"role":"user","content":"no metrics"}]}' \
+  >"$TMP_DIR/no-metrics.json"
+"$NODE_BIN" - "$TMP_DIR/no-metrics.json" <<'NODE'
+const assert = require('node:assert/strict');
+const result = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
+assert.deepEqual(result.content, [{type:'text', text:'ok'}]);
+assert.equal(result.stop_reason, 'end_turn');
+assert.deepEqual(result.usage, {
+  input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0,
+});
+NODE
+printf 'ok    MLX adapter preserves answers without usage metrics\n'
+
+curl -fsS --max-time 5 -X POST "http://127.0.0.1:$PROXY_PORT/v1/messages" \
+  -H 'content-type: application/json' \
+  --data-binary '{"model":"qwen3.8-27b","stream":true,"max_tokens":32,"messages":[{"role":"user","content":"split CRLF"}]}' \
+  >"$TMP_DIR/chunked.sse"
+"$NODE_BIN" - "$TMP_DIR/chunked.sse" <<'NODE'
+const assert = require('node:assert/strict');
+const lines = require('node:fs').readFileSync(process.argv[2], 'utf8').split('\n');
+const events = lines.filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6)));
+assert.deepEqual(events.filter(e => e.delta?.type === 'text_delta').map(e => e.delta.text), ['石桥']);
+assert.equal(events.at(-1).type, 'message_stop');
+NODE
+printf 'ok    MLX streaming preserves multiline events across CRLF chunk splits\n'
+
+# Missing middle or trailing packets cannot be reported as a complete message.
+for fixture in 'corrupt stream' 'corrupt tail'; do
+  curl -fsS --max-time 5 -X POST "http://127.0.0.1:$PROXY_PORT/v1/messages" \
+    -H 'content-type: application/json' \
+    --data-binary "{\"model\":\"qwen3.8-27b\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"$fixture\"}]}" \
+    >"$TMP_DIR/incomplete.sse"
+  "$NODE_BIN" - "$TMP_DIR/incomplete.sse" <<'NODE'
+const assert = require('node:assert/strict');
+const lines = require('node:fs').readFileSync(process.argv[2], 'utf8').split('\n');
+const events = lines.filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6)));
+assert.equal(events.at(-1).type, 'error', 'bad packet must end in an SSE error, not success');
+assert.equal(events.at(-1).error.type, 'api_error');
+assert.deepEqual(events.filter(e => e.delta?.type === 'text_delta').map(e => e.delta.text), ['first']);
+assert.equal(events.filter(e => e.type === 'error').length, 1);
+assert.equal(events.some(e => e.type === 'message_stop' || e.type === 'message_delta'), false);
+NODE
+done
+printf 'ok    MLX streaming fails closed on a malformed middle or trailing data frame\n'
+
+curl -fsS --max-time 5 -X POST "http://127.0.0.1:$PROXY_PORT/v1/messages" \
+  -H 'content-type: application/json' \
+  --data-binary '{"model":"qwen3.8-27b","stream":true,"messages":[{"role":"user","content":"complete tail"}]}' \
+  >"$TMP_DIR/complete.sse"
+"$NODE_BIN" - "$TMP_DIR/complete.sse" <<'NODE'
+const assert = require('node:assert/strict');
+const lines = require('node:fs').readFileSync(process.argv[2], 'utf8').split('\n');
+const events = lines.filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6)));
+assert.deepEqual(events.filter(e => e.delta?.type === 'text_delta').map(e => e.delta.text), ['one','two']);
+const summary = events.find(e => e.type === 'message_delta');
+assert.equal(summary.delta.stop_reason, 'max_tokens');
+assert.equal(summary.usage.output_tokens, 4);
+assert.equal(events.at(-1).type, 'message_stop');
+NODE
+printf 'ok    MLX valid batched content and trailing usage still complete normally\n'

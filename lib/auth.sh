@@ -18,14 +18,16 @@ _kc_migration_exec() {
   "$_kme_node" "${LIB_DIR:-$ROOT_DIR/lib}/device-migration.js" "$ROOT_DIR" "$1" "$2" 2>/dev/null
 }
 
-# Read a secret out of the macOS login Keychain. Prints nothing (rc 1) when the
-# item does not exist, so callers can treat "missing" as "empty".
+# Read a secret out of the macOS login Keychain. Prints nothing (non-zero rc)
+# when the item or security(1) binary does not exist, so callers can treat
+# "missing" as "empty" without forking account-lookup subshells on Linux.
 kc_get() {
   # A fallback entry is an explicitly imported credential, including multiline
   # values that cannot pass through security(1)'s line-oriented password prompt.
   if _kc_migration_exec _get "$1"; then
     return 0
   fi
+  command -v security >/dev/null 2>&1 || return 127
   security find-generic-password -a "$(_kc_account)" -s "$1" -w 2>/dev/null
 }
 
@@ -34,6 +36,7 @@ kc_has() {
   if _kc_migration_exec _has "$1"; then
     return 0
   fi
+  command -v security >/dev/null 2>&1 || return 127
   security find-generic-password -a "$(_kc_account)" -s "$1" >/dev/null 2>&1
 }
 
@@ -72,13 +75,22 @@ resolve_mode_token() {
         kc_get "$AUTH_KEYCHAIN_FALLBACK" || true
       fi
       ;;
-    command)
-      [ -z "${AUTH_REFERENCE:-}" ] || eval "$AUTH_REFERENCE" 2>/dev/null || true
-      ;;
-    static)
-      printf '%s' "${AUTH_REFERENCE:-}"
+    *)
+      return 1
       ;;
   esac
+}
+
+_eval_auth_command() {
+  _cmd=$1
+  [ -n "$_cmd" ] || return 1
+  if [ "${CROUTER_ALLOW_AUTH_COMMAND:-0}" != "1" ]; then
+    return 1
+  fi
+  case $_cmd in
+    *';'*|*'&&'*|*'|'*|*'`'*|*'$('*|*'\\'*|*"$(printf '\n\r\t')"*) return 1 ;;
+  esac
+  eval "$_cmd"
 }
 
 _new_local_proxy_token() {
@@ -97,7 +109,7 @@ resolve_auth() {
       [ -n "$AUTH_TOKEN" ] || die "provider '$PROVIDER_NAME': no key in \$$AUTH_REFERENCE${AUTH_KEYCHAIN_FALLBACK:+ or keychain item '$AUTH_KEYCHAIN_FALLBACK'}"
       ;;
     command)
-      AUTH_TOKEN=$(eval "$AUTH_REFERENCE") ||
+      AUTH_TOKEN=$(_eval_auth_command "$AUTH_REFERENCE") ||
         die "auth command failed (provider '$PROVIDER_NAME')"
       [ -n "$AUTH_TOKEN" ] || die "auth command returned empty output (provider '$PROVIDER_NAME')"
       ;;
@@ -164,8 +176,8 @@ resolve_surface_tokens() {
 }
 
 build_surface_candidates() {
-  CR_MODEL="$MODEL" CR_MODEL_OPUS="$MODEL_OPUS" CR_MODEL_SONNET="$MODEL_SONNET" \
-  CR_MODEL_HAIKU="$MODEL_HAIKU" CR_MODEL_SUBAGENT="$MODEL_SUBAGENT" \
+  CR_MODEL="${MODEL:-}" CR_MODEL_OPUS="${MODEL_OPUS:-}" CR_MODEL_SONNET="${MODEL_SONNET:-}" \
+  CR_MODEL_HAIKU="${MODEL_HAIKU:-}" CR_MODEL_SUBAGENT="${MODEL_SUBAGENT:-}" \
   CR_PLAN_URL="${PLAN_URL:-}" CR_PLAN_TYPE="${PLAN_AUTH_TYPE:-bearer}" \
   CR_PLAN_TOKENS="${_PLAN_TOKENS:-}" CR_PLAN_MODEL="${PLAN_MODEL:-}" \
   CR_PLAN_MODEL_OPUS="${PLAN_MODEL_OPUS:-}" CR_PLAN_MODEL_SONNET="${PLAN_MODEL_SONNET:-}" \
@@ -182,7 +194,7 @@ build_surface_candidates() {
 # failure aborts the launch or falls back to a direct connection.
 _launch_keypool_proxy() {
   KEYPOOL_AUTH_TOKEN=$(_new_local_proxy_token) || die "failed to generate a local keypool token"
-  _pool_output=$(mktemp -t keypool.XXXXXX) || return 1
+  _pool_output=$(umask 077 && mktemp "${TMPDIR:-/tmp}/crouter-keypool.XXXXXX") || return 1
   KEYPOOL_PID=""
   _kp_startup_cleanup() {
     rm -f "${_pool_output:-}"
@@ -200,9 +212,58 @@ _launch_keypool_proxy() {
   KEYPOOL_PID=$!
 
   _pool_port=""
+  _pool_offset=0
   _pool_attempt=0
+  _pool_nl_sentinel=$(printf '\nx')
   while [ "$_pool_attempt" -lt 30 ]; do
-    _pool_port=$(sed -n '/^KEYPOOL_LISTENING_PORT=/{s/^KEYPOOL_LISTENING_PORT=//;p;q;}' "$_pool_output")
+    if [ -r "$_pool_output" ]; then
+      _pool_size=$(LC_ALL=C wc -c < "$_pool_output" 2>/dev/null || printf '0')
+      _pool_size=$(printf '%s' "$_pool_size" | tr -d '[:space:]')
+      if [ -n "$_pool_size" ] && [ "$_pool_size" -gt "$_pool_offset" ]; then
+        _pool_delta=$(LC_ALL=C awk -v off="$_pool_offset" -v fsize="$_pool_size" '
+          BEGIN {
+            file = ARGV[1]
+            start_off = off + 0
+            limit = fsize + 0
+            pos = 0
+            complete_end = start_off
+            port = ""
+            while ((getline line < file) > 0) {
+              line_start = pos
+              line_end = pos + length(line) + 1
+              pos = line_end
+              if (line_end <= limit) {
+                if (line_end > complete_end) {
+                  complete_end = line_end
+                }
+                if (line_start >= start_off && index(line, "KEYPOOL_LISTENING_PORT=") == 1) {
+                  port = substr(line, 24)
+                }
+              }
+            }
+            close(file)
+            if (complete_end > start_off) {
+              printf "%d\t%s\n", complete_end, port
+            }
+            exit 0
+          }
+        ' "$_pool_output" 2>/dev/null || true)
+        if [ -n "$_pool_delta" ]; then
+          _pool_next_off=${_pool_delta%%	*}
+          _pool_cand_port=${_pool_delta#*	}
+          if [ "$_pool_next_off" -gt "$_pool_offset" ]; then
+            _pool_last_byte=$(LC_ALL=C dd if="$_pool_output" bs=1 skip="$((_pool_next_off - 1))" count=1 2>/dev/null || true; printf 'x')
+            if [ "$_pool_last_byte" = "$_pool_nl_sentinel" ]; then
+              _pool_offset=$_pool_next_off
+              case $_pool_cand_port in
+                ''|*[!0-9]*) ;;
+                *) _pool_port=$_pool_cand_port ;;
+              esac
+            fi
+          fi
+        fi
+      fi
+    fi
     [ -n "$_pool_port" ] && break
     kill -0 "$KEYPOOL_PID" 2>/dev/null || break
     sleep 0.1
@@ -401,7 +462,7 @@ check_auth() {
         false
       fi ;;
     command)
-      _v=$(eval "$AUTH_REFERENCE" 2>/dev/null) && [ -n "$_v" ] ;;
+      _v=$(_eval_auth_command "$AUTH_REFERENCE" 2>/dev/null) && [ -n "$_v" ] ;;
     static|none|native)
       true ;;
     keypool)
@@ -412,6 +473,6 @@ check_auth() {
 }
 
 check_health() {
-  [ -n "$HEALTH_CHECK_URL" ] || return 2
+  [ -n "${HEALTH_CHECK_URL:-}" ] || return 2
   curl -fsS --max-time 3 "$HEALTH_CHECK_URL" >/dev/null 2>&1
 }

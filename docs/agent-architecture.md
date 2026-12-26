@@ -124,7 +124,7 @@ Directory snapshots bind a provider, canonical directory URLs, the inference end
 
 `bin/keypool-proxy` accepts candidate records `{url,type,token,model_map,label}`. Managed instances require a random session token. Candidates rotate on 401/402/403/429 or connection failure, with cross-request cooldown honoring longer `Retry-After` values. Preserve endpoint/header/model ownership through failover.
 
-`bin/gateway` serves `/v1/models` and routes authenticated `/v1/messages` by the first `<provider>/` model segment. Routes contain `prefix`, `auth_mode`, `candidates[]` and `models`. Default selection prefers configured Anthropic API, then credentialed remote routes, then unprobed local routes. `lib/proxy-common.js`, `route-build.js` and `provider-assets.js` hold shared primitives and JSON construction.
+`bin/gateway` serves `/v1/models` and routes authenticated `/v1/messages` by the first `<provider>/` model segment. Routes contain `prefix`, `auth_mode`, `candidates[]` and `models`. Default selection prefers configured Anthropic API, then credentialed remote routes, then unprobed local routes. `lib/http-proxy-utils.js`, `lib/proxy-common.js`, `route-build.js` and `provider-assets.js` hold shared primitives and JSON construction.
 
 Bonsai unified routes use the direct launcher’s side-effect-free model plan: the legacy model and alias use port 11438; the exact 2.5 model uses 11439. Explicit configured candidate URLs retain precedence. An unavailable 2.5 adapter cannot use the legacy candidate as fallback; the unified command does not start local model services. For implicit Bonsai 2.5 loopback candidates, the gateway requires the connected server socket to belong to the current OS user before sending HTTP; unverified sockets receive no request. Explicit URL/auth bindings are unchanged. The direct Bonsai 2.5 launcher checks the native listener’s OS owner and model at startup before attaching its adapter; an unverified native listener is not reused or stopped. A newly started adapter must also be attributable to the process created by the current session before Claude starts.
 
@@ -138,7 +138,7 @@ layer without an HTTP response, a local 502 remains appropriate; earlier
 discarded errors are not replayed. Existing gateway processes must be recreated
 to load updated code.
 
-Both proxies share request lifetime and final-response handling in `lib/proxy-common.js`. Each forwards client cancellation to its upstream HTTP request and response and the gateway stops pending retry waits. The direct keypool proxy drains intermediate auth/quota errors without buffering, rotates after completion or interruption, and streams the final error unchanged. A normal completed request body is not a cancellation. Once response headers are forwarded, an upstream body error or premature close terminates the client response without changing candidates or replaying the request. Cancellation is scoped to one request and preserves other concurrent requests.
+Both proxies share request lifetime and final-response handling in `lib/proxy-common.js` (backed by zero-dependency HTTP/header/body helpers in `lib/http-proxy-utils.js`). Each forwards client cancellation to its upstream HTTP request and response and the gateway stops pending retry waits. The direct keypool proxy drains intermediate auth/quota errors without buffering, rotates after completion or interruption, and streams the final error unchanged. A normal completed request body is not a cancellation. Once response headers are forwarded, an upstream body error or premature close terminates the client response without changing candidates or replaying the request. Cancellation is scoped to one request and preserves other concurrent requests.
 
 ## Model context metadata
 
@@ -337,10 +337,10 @@ these readiness and cleanup checks.
 (`inkling-2-mini`), HauhauCS Qwen3.6 vision MLX
 (`hauhau/qwen3.6-35b-a3b`), EigenLabs Qwen3.8 27B original-weight 4bit MLX
 (`splash/qwen3.8-27b`), Huihui Qwen3.8 27B Abliterated 4bit MLX
-(`splash-huihui/qwen3.8-27b`) or Inkling 2 Mini Unbound v3 Q4_K_M GGUF
+(`splash-huihui/qwen3.8-27b`), Qwen4 35B A3B (`splash/qwen4-35b-a3b`), or Inkling 2 Mini Unbound v3 Q4_K_M GGUF
 (`inkling-2-mini-unbound-v3`). `MODEL_SETUP` resolves the model-specific source
 paths, loopback port and service name without I/O. The respective default
-ports are 11570, 11571, 11572, 11573 and 11574. All logical Claude tiers, subagents
+ports are 11570, 11571, 11572, 11573, 11574, and 11577. All logical Claude tiers, subagents
 and the small/fast model route to the selected ID, and no provider-specific effort
 or output budget is declared. The native client environment sets
 `CLAUDE_CODE_AUTO_MODE_SERVER=0`; it does not modify user permission mode or

@@ -37,8 +37,8 @@ while [ -h "$SELF" ]; do
   link=$(readlink "$SELF")
   case $link in /*) SELF=$link ;; *) SELF=$self_dir/$link ;; esac
 done
-BIN_DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)
-ROOT_DIR=$(CDPATH= cd -- "$BIN_DIR/.." && pwd)
+BIN_DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd -P)
+ROOT_DIR=$(CDPATH= cd -- "$BIN_DIR/.." && pwd -P)
 PROVIDERS_DIR=$ROOT_DIR/providers
 LIB_DIR=$ROOT_DIR/lib
 
@@ -76,17 +76,49 @@ case ${1:-} in
     set -- "$CROUTER_SELECTION_NAME" "$@"
     ;;
 esac
-VERSION=$(cat "$ROOT_DIR/VERSION" 2>/dev/null || printf unknown)
+VERSION=
+[ -r "$ROOT_DIR/VERSION" ] && IFS= read -r VERSION < "$ROOT_DIR/VERSION" 2>/dev/null || true
+VERSION=${VERSION:-unknown}
 CLAUDE_BIN=${CLAUDE_BIN:-}
 LOG_DIR=${LOG_DIR:-$ROOT_DIR/logs}
 STATE_DIR=${STATE_DIR:-$ROOT_DIR/.state}
-[ ! -f "$ROOT_DIR/.state/migration-env.sh" ] || . "$ROOT_DIR/.state/migration-env.sh"
-[ ! -f "$ROOT_DIR/config.sh" ] || . "$ROOT_DIR/config.sh"
+crouter_safe_source() {
+  _src_file=$1
+  [ -r "$_src_file" ] || return 0
+  [ ! -L "$_src_file" ] || die "refusing symlinked config file: $_src_file"
+  if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then
+    _src_mode=$(stat -f '%Lp' "$_src_file" 2>/dev/null || true)
+    _src_uid=$(stat -f '%u' "$_src_file" 2>/dev/null || true)
+  else
+    _src_mode=$(stat -c '%a' "$_src_file" 2>/dev/null || true)
+    _src_uid=$(stat -c '%u' "$_src_file" 2>/dev/null || true)
+  fi
+  if [ -n "$_src_uid" ] && command -v id >/dev/null 2>&1; then
+    _cur_uid=$(id -u 2>/dev/null || true)
+    if [ -n "$_cur_uid" ] && [ "$_src_uid" != "$_cur_uid" ] && [ "$_src_uid" != 0 ]; then
+      die "refusing untrusted config owner: $_src_file"
+    fi
+  fi
+  case $_src_mode in
+    *2|*3|*6|*7) die "refusing world-writable config file: $_src_file" ;;
+  esac
+  if { true >&9; } 2>/dev/null; then
+    . "$_src_file"
+    return $?
+  fi
+  exec 9< "$_src_file" || return 0
+  . /dev/fd/9
+  _src_rc=$?
+  exec 9<&-
+  return "$_src_rc"
+}
+crouter_safe_source "$ROOT_DIR/.state/migration-env.sh"
+crouter_safe_source "$ROOT_DIR/config.sh"
 if [ -z "$CLAUDE_BIN" ]; then CLAUDE_BIN=$(command -v claude 2>/dev/null || true); fi
 NODE_BIN=${NODE_BIN:-$(command -v node 2>/dev/null || true)}
 die() { printf 'crouter: %s\n' "$*" >&2; exit 1; }
 info() { printf '%s\n' "$*"; }
-usage() { sed -n '/^# Usage:/,/^#$/p' "$SELF" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '/^# Usage:/,/^#$/{s/^# \{0,1\}//;p;}' "$SELF"; }
 usage_list() { info 'usage: crouter list [--all]'; info '       crouter list keys <provider>'; info '       crouter list <provider>'; }
 usage_list_keys() { info 'usage: crouter list keys <provider>'; info '       crouter list <provider>'; }
 usage_doctor() { info 'usage: crouter doctor [<provider>]'; }
@@ -108,10 +140,46 @@ check_claude_binary() {
   while [ -L "$_ccb_path" ]; do
     _ccb_count=$((_ccb_count + 1)); [ "$_ccb_count" -lt 40 ] || die 'Claude executable symlink loop'
     _ccb_link=$(readlink "$_ccb_path")
-    case $_ccb_link in /*) _ccb_path=$_ccb_link ;; *) _ccb_path=$(dirname "$_ccb_path")/$_ccb_link ;; esac
+    case $_ccb_link in
+      /*) _ccb_path=$_ccb_link ;;
+      *)
+        case $_ccb_path in
+          */*) _ccb_dir=${_ccb_path%/*}; [ -n "$_ccb_dir" ] || _ccb_dir=/ ;;
+          *) _ccb_dir=. ;;
+        esac
+        _ccb_path=$_ccb_dir/$_ccb_link ;;
+    esac
   done
-  _ccb_real=$(CDPATH= cd -- "$(dirname -- "$_ccb_path")" && pwd)/${_ccb_path##*/}
+  _ccb_real=$(CDPATH= cd -- "$(dirname -- "$_ccb_path")" && pwd -P)/${_ccb_path##*/}
   [ "$_ccb_real" != "$BIN_DIR/crouter" ] || die 'CLAUDE_BIN resolves to crouter itself; set it to the real Claude executable'
+}
+crouter_safe_eval() {
+  _eval_cmd=$1
+  _eval_label=${2:-hook}
+  [ -n "$_eval_cmd" ] || return 0
+  if [ "$_eval_cmd" = '_crouter_internal_post_stop' ]; then
+    crouter_internal_post_stop_cleanup
+    return $?
+  fi
+  if [ "${CROUTER_ALLOW_UNSAFE_HOOKS:-0}" != 1 ]; then
+    case $_eval_cmd in
+      *';'*|*'&'*|*'|'*|*'`'*|*'<'*|*'>'*|*'$('*|*'
+'*|*''*|*'	'*)
+        die "refusing unsafe $_eval_label hook; set CROUTER_ALLOW_UNSAFE_HOOKS=1 to override" ;;
+    esac
+  fi
+  eval "$_eval_cmd"
+}
+crouter_internal_post_stop_cleanup() {
+  if [ -n "${CROUTER_GATEWAY_PID:-}" ]; then
+    case ${CROUTER_GATEWAY_PID} in
+      *[!0-9]*|'') ;;
+      *) kill "${CROUTER_GATEWAY_PID}" 2>/dev/null || true; wait "${CROUTER_GATEWAY_PID}" 2>/dev/null || true ;;
+    esac
+  fi
+  if [ -n "${CROUTER_GATEWAY_ROUTES_FILE:-}" ]; then
+    rm -f "${CROUTER_GATEWAY_ROUTES_FILE}" 2>/dev/null || true
+  fi
 }
 run_pre_start() {
   [ -n "$PRE_START" ] || return 0
@@ -119,7 +187,7 @@ run_pre_start() {
     . "$LIB_DIR/local-session.sh"
     local_session_start
   else
-    eval "$PRE_START" || die "PRE_START hook failed for '$PROVIDER_NAME'"
+    crouter_safe_eval "$PRE_START" "PRE_START" || die "PRE_START hook failed for '$PROVIDER_NAME'"
   fi
 }
 cmd_claude() { check_claude_binary; exec "$CLAUDE_BIN" "$@"; }
@@ -173,12 +241,7 @@ cmd_run() {
   done
   if [ "$_model_set" -eq 1 ]; then :
   elif [ -n "$_pos_model" ]; then _main_model=$_pos_model
-  else
-    _main_model=$MODEL
-    _remembered=$(load_last_selected_model "$PROVIDER_NAME")
-    [ -z "$_remembered" ] || _main_model=$_remembered
-  fi
-  if [ "$_browse" -eq 1 ] && [ "$_bypass_auth" -eq 0 ]; then
+  elif [ "$_browse" -eq 1 ] && [ "$_bypass_auth" -eq 0 ]; then
     # Directory access may resolve a directory credential, but it never starts
     # PRE_START, inference proxies, MCP servers or Claude.
     if [ "$_refresh" -eq 1 ]; then
@@ -189,6 +252,15 @@ cmd_run() {
     if [ "$_pick_rc" -eq 2 ]; then info "$PROVIDER_NAME: model selection cancelled; nothing was started"; return 0; fi
     [ "$_pick_rc" -eq 0 ] || return "$_pick_rc"
     [ -n "$_main_model" ] || die 'no model selected'
+  else
+    _main_model=$MODEL
+    if ! _remembered=$(load_last_selected_model "$PROVIDER_NAME"); then
+      # Help/version can proceed, but a plan, launch or save must not silently switch models.
+      if [ "$_bypass_auth" -eq 0 ] || [ "$_show_plan" -eq 1 ]; then
+        die "cannot read saved model for '$PROVIDER_NAME'; retry or select a model explicitly"
+      fi
+    fi
+    [ -z "$_remembered" ] || _main_model=$_remembered
   fi
   build_launch_plan "$_main_model" || return $?
   if [ "$_show_plan" -eq 1 ]; then show_launch_plan "$@"; return $?; fi
@@ -207,8 +279,13 @@ cmd_run() {
     _crouter_prelaunch_cleanup() {
       [ "${_crouter_prelaunch_cleanup_done:-0}" -eq 0 ] || return 0
       _crouter_prelaunch_cleanup_done=1
-      [ -n "${POST_STOP:-}" ] && eval "$POST_STOP" || true
-      if [ -n "${KEYPOOL_PID:-}" ]; then kill "$KEYPOOL_PID" 2>/dev/null || true; wait "$KEYPOOL_PID" 2>/dev/null || true; fi
+      [ -n "${POST_STOP:-}" ] && { crouter_safe_eval "$POST_STOP" "POST_STOP" || true; }
+      if [ -n "${KEYPOOL_PID:-}" ]; then
+        case ${KEYPOOL_PID} in
+          *[!0-9]*|'') ;;
+          *) kill "${KEYPOOL_PID}" 2>/dev/null || true; wait "${KEYPOOL_PID}" 2>/dev/null || true ;;
+        esac
+      fi
       cleanup_provider_assets || true
       return 0
     }
@@ -246,10 +323,15 @@ cmd_run() {
     if is_dual_source; then resolve_dual_source; start_dual_failover
     elif [ "${AUTH_MODE:-}" = surfaces ]; then start_surface_pool
     elif [ "${AUTH_MODE:-}" = keypool ]; then
-      _main_count=$(set -- $AUTH_KEYS; echo $#)
-      _plus_count=$(set -- ${PLUS_KEYS:-}; echo $#)
+      _main_count=0 _main_first=
+      for _k in $AUTH_KEYS; do
+        _main_count=$((_main_count + 1))
+        [ -n "$_main_first" ] || _main_first=$_k
+      done
+      _plus_count=0
+      for _k in ${PLUS_KEYS:-}; do _plus_count=$((_plus_count + 1)); done
       if [ "$_main_count" -eq 1 ] && [ "$_plus_count" -eq 0 ]; then
-        AUTH_REFERENCE=$(set -- $AUTH_KEYS; printf '%s' "$1"); AUTH_MODE=keychain; resolve_auth
+        AUTH_REFERENCE=$_main_first; AUTH_MODE=keychain; resolve_auth
       else start_keypool; fi
     else resolve_auth; fi
     prepare_provider_assets

@@ -40,11 +40,12 @@ cmd_list() {
       *) die "list: unknown argument '$_arg' (try: crouter list [--all])" ;;
     esac
   done
-  _rows=$(mktemp -d "${TMPDIR:-/tmp}/crouter-list.XXXXXX") || die 'list: cannot create a temporary directory'
-  provider_scan "$_rows" list
+  _rows=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/crouter-list.XXXXXX") || die 'list: cannot create a temporary directory'
+  _names=$(provider_names)
+  provider_scan "$_rows" list "$_names"
   printf '%-22s %-7s %-11s %-30s %s\n' PROVIDER STATUS AUTH 'DEFAULT MODEL' ENDPOINT
   _shown=0 _total=0
-  for _n in $(provider_names); do
+  for _n in $_names; do
     [ -f "$_rows/$_n" ] || continue
     _total=$((_total + 1))
     IFS='	' read -r _n _st _mode _model _url < "$_rows/$_n" || continue
@@ -137,7 +138,7 @@ cmd_doctor() {
   case ${1:-} in -h|--help) usage_doctor; return 0 ;; -*) die "doctor: unknown argument '$1' (try: crouter doctor [<provider>])" ;; esac
   _fail=0
   info Environment
-  if [ -n "$CLAUDE_BIN" ] && [ -x "$CLAUDE_BIN" ]; then info "ok    claude binary: $CLAUDE_BIN"
+  if [ -f "$CLAUDE_BIN" ] && [ -x "$CLAUDE_BIN" ]; then info "ok    claude binary: $CLAUDE_BIN"
   else info 'FAIL  claude binary not found (set CLAUDE_BIN in config.sh)'; _fail=1; fi
   if [ -f "$ROOT_DIR/config.sh" ]; then info "ok    config: $ROOT_DIR/config.sh"
   else info 'note  no config.sh (using defaults; copy config.example.sh if needed)'; fi
@@ -149,13 +150,13 @@ cmd_doctor() {
   return "$_fail"
 }
 cmd_doctor_overview() {
-  _dr=$(mktemp -d "${TMPDIR:-/tmp}/crouter-doctor.XXXXXX") || {
+  _dr=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/crouter-doctor.XXXXXX") || {
     info 'note  cannot create a temporary directory; printing providers unsorted'
     for _n in $(provider_names); do status_one "$_n" || :; done
     return 0
   }
   provider_scan "$_dr" doctor
-  _pending=$(mktemp "${TMPDIR:-/tmp}/crouter-doctor-rows.XXXXXX") || {
+  _pending=$(umask 077 && mktemp "${TMPDIR:-/tmp}/crouter-doctor-rows.XXXXXX") || {
     for _n in $(provider_names); do
       [ -f "$_dr/$_n" ] || continue
       IFS= read -r _line < "$_dr/$_n" || continue
@@ -267,12 +268,13 @@ cmd_logs_list() {
   _ld=${LOG_DIR:-$ROOT_DIR/logs}
   if [ ! -d "$_ld" ]; then info "no logs directory: $_ld"; return 0; fi
   _any=0
-  for _f in "$_ld"/*; do [ -e "$_f" ] || continue; _any=1; break; done
+  for _f in "$_ld"/*; do [ -f "$_f" ] || continue; _any=1; break; done
   if [ "$_any" -eq 0 ]; then info '(no logs yet)'; return 0; fi
   printf '%10s  %-16s  %s\n' SIZE MODIFIED FILE
   for _f in "$_ld"/*; do
-    [ -e "$_f" ] || continue
-    _meta=$(ls -l "$_f" 2>/dev/null | awk 'NR==1{print $5, $6, $7}')
+    [ -f "$_f" ] || continue
+    # Follow the same regular file checked above (and read by logs tail).
+    _meta=$(LC_ALL=C ls -ldL "$_f" 2>/dev/null | awk 'NR==1{print $5, $6, $7, $8}')
     if [ -n "$_meta" ]; then _size=${_meta%% *}; _when=${_meta#* }; else _size='?' _when=unknown; fi
     printf '%10s  %-16s  %s\n' "$_size" "$_when" "$_f"
   done

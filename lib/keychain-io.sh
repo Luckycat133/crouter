@@ -97,14 +97,24 @@ _registry_remove() {
   _rr_provider=$1 _rr_surface=$2 _rr_service=$3
   _rr_file=$(provider_registry_file "$_rr_provider") || return 0
   [ -f "$_rr_file" ] || return 0
-  _rr_tmp="$_rr_file.tmp.$$"
+  if command -v mktemp >/dev/null 2>&1; then
+    _rr_tmp=$(umask 077 && mktemp "${_rr_file}.tmp.XXXXXX") ||
+      die "cannot create temporary key registry file: $_rr_file"
+  else
+    _rr_tmp="${_rr_file}.tmp.$$"
+    (set -C; umask 077; : > "$_rr_tmp") 2>/dev/null ||
+      die "cannot create temporary key registry file: $_rr_file"
+  fi
   (umask 077; awk -F '\t' -v s="$_rr_surface" -v n="$_rr_service" \
     '!( $1 == s && $2 == n )' "$_rr_file" > "$_rr_tmp") || {
       rm -f "$_rr_tmp"
       die "cannot update key registry: $_rr_file"
     }
   chmod 600 "$_rr_tmp" 2>/dev/null || true
-  mv "$_rr_tmp" "$_rr_file"
+  mv "$_rr_tmp" "$_rr_file" || {
+    rm -f "$_rr_tmp"
+    die "cannot replace key registry: $_rr_file"
+  }
 }
 
 _contains_word() {
@@ -187,6 +197,10 @@ _forget_migrated_key() {
 
 # _keychain_put <service> <value>   ->  add or update (-U) a generic password for current account
 _keychain_put() {
+  command -v security >/dev/null 2>&1 || {
+    echo "security(1) not found; macOS Keychain storage is unavailable on this platform" >&2
+    return 127
+  }
   command -v expect >/dev/null 2>&1 || {
     echo "expect(1) not found; cannot store secrets without leaking them via argv" >&2
     return 127
@@ -201,12 +215,12 @@ set secret $env(CR_KEYCHAIN_SECRET)
 unset env(CR_KEYCHAIN_SECRET)
 spawn security add-generic-password -U -a $account -s $service -w
 expect {
-    -re {password data for new item} { send "$secret\r" }
+    -re {password data for new item} { send -- "$secret\r" }
     eof { exit 1 }
     timeout { exit 124 }
 }
 expect {
-    -re {retype} { send "$secret\r" }
+    -re {retype} { send -- "$secret\r" }
     eof { exit 1 }
     timeout { exit 124 }
 }
@@ -222,6 +236,10 @@ EOF
 
 # _keychain_delete <service>   ->  delete a generic password; missing is okay.
 _keychain_delete() {
+  if ! command -v security >/dev/null 2>&1; then
+    _forget_migrated_key "$1"
+    return $?
+  fi
   _kd_rc=0
   security delete-generic-password -a "$(_keychain_account)" -s "$1" >/dev/null 2>&1 || _kd_rc=$?
   case $_kd_rc in

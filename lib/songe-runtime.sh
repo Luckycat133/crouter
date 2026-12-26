@@ -52,7 +52,7 @@ songe_start() {
     # Songe itself never starts a second MLX server for this serve-only binding.
     splash_start_sync
   fi
-  _SONGE_SESSION_DIR=$(mktemp -d "${TMPDIR:-/tmp}/crouter-songe-session.XXXXXX") || die 'Could not create Songe adapter session'
+  _SONGE_SESSION_DIR=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/crouter-songe-session.XXXXXX") || die 'Could not create Songe adapter session'
   chmod 700 "$_SONGE_SESSION_DIR"
   _songe_adapter_port=$("$NODE_BIN" -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{process.stdout.write(String(s.address().port));s.close();});') || die 'Could not choose Songe adapter port'
   MLX_INHERIT_DEFAULTS=1 MLX_HEARTBEAT_INTERVAL_MS=60000 MLX_PROXY_HOST=127.0.0.1 MLX_PROXY_PORT="$_songe_adapter_port" MLX_UPSTREAM_HOST=127.0.0.1 MLX_UPSTREAM_PORT="$_songe_port" MLX_MODEL="$_songe_model" MLX_UPSTREAM_MODEL="$_songe_upstream_model" \

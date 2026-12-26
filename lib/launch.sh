@@ -16,8 +16,19 @@ _vertex_region_name_ok() {
     *) return 1 ;;
   esac
   case $_vr_suffix in
-    OPUS_*|SONNET_*|HAIKU_*|FABLE_*) _vr_version=${_vr_suffix#*_} ;;
-    *_OPUS|*_SONNET|*_HAIKU|*_FABLE) _vr_version=${_vr_suffix%_*} ;;
+    OPUS_*|SONNET_*|HAIKU_*|FABLE_*)
+      _vr_version=${_vr_suffix#*_}
+      case $_vr_version in
+        OPUS_*|SONNET_*|HAIKU_*|FABLE_*) return 1 ;;
+      esac
+      ;;
+    [0-9]*_OPUS|[0-9]*_SONNET|[0-9]*_HAIKU|[0-9]*_FABLE)
+      _vr_prefix=${_vr_suffix%_*}
+      case $_vr_prefix in
+        *_OPUS|*_SONNET|*_HAIKU|*_FABLE) return 1 ;;
+      esac
+      _vr_version=$_vr_prefix
+      ;;
     *) return 1 ;;
   esac
   case $_vr_version in
@@ -94,23 +105,57 @@ launch_claude() {
     fi
   fi
 
+  _seen_env_keys=''
   for _env_block in "${EXTRA_ENV:-}" "${PROVIDER_ASSET_ENV:-}"; do
     [ -n "$_env_block" ] || continue
     _old_ifs=$IFS
     IFS='
 '
     for _pair in $_env_block; do
-      [ -n "$_pair" ] && set -- "$_pair" "$@"
+      [ -n "$_pair" ] || continue
+      case $_pair in
+        [A-Za-z_]*=*)
+          _env_key=${_pair%%=*}
+          case $_env_key in
+            *[!A-Za-z0-9_]*|LD_*|DYLD_*|PATH|IFS|BASH_ENV|ENV|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|CURL_CA_BUNDLE|GIT_SSH_COMMAND|SHELLOPTS|PS4|HOSTALIASES|TMPDIR|SHELL)
+              info "warn: skipping disallowed env key in launch_claude: $_env_key"
+              continue ;;
+          esac
+          _cr=$(printf '\r')
+          case $_pair in
+            *"$_cr"*)
+              info "warn: skipping control-char env entry in launch_claude: $_env_key"
+              continue ;;
+          esac
+          case " $_seen_env_keys " in
+            *" $_env_key "*) continue ;;
+          esac
+          _seen_env_keys="$_seen_env_keys $_env_key"
+          set -- "$_pair" "$@"
+          ;;
+        *)
+          info "warn: ignoring malformed env entry in launch_claude: $_pair"
+          ;;
+      esac
     done
     IFS=$_old_ifs
   done
 
   _native_pass_names=${PASSTHROUGH_ENV:-}
   if [ "${NATIVE_BACKEND:-}" = vertex ]; then
-    _vertex_region_names=$(set | LC_ALL=C sed -n 's/^\(VERTEX_REGION_CLAUDE_[A-Z0-9_]*\)=.*/\1/p')
+    _vertex_region_names=$(env 2>/dev/null | LC_ALL=C sed -n '/^VERTEX_REGION_CLAUDE_[A-Z0-9_]*=/s/=.*//p' || true)
     for _vertex_name in $_vertex_region_names; do
       if _vertex_region_name_ok "$_vertex_name"; then
         _native_pass_names="${_native_pass_names:+$_native_pass_names }$_vertex_name"
+      fi
+    done
+    # Include unexported VERTEX_REGION_CLAUDE_* variables set by config.sh in the current shell.
+    for _vertex_name in $(set 2>/dev/null | LC_ALL=C sed -n '/^VERTEX_REGION_CLAUDE_[A-Z0-9_]*=/s/=.*//p' || true); do
+      if _vertex_region_name_ok "$_vertex_name"; then
+        case " $_native_pass_names " in
+          *" $_vertex_name "*) ;;
+          *) _native_pass_names="${_native_pass_names:+$_native_pass_names }$_vertex_name" ;;
+        esac
       fi
     done
   fi
@@ -133,11 +178,11 @@ launch_claude() {
       ;;
   esac
   set -- "ANTHROPIC_MODEL=$_main_model" "$@"
-  _client_context_tokens=${RUNTIME_CONTEXT_TOKENS:-$CONTEXT_TOKENS}
+  _client_context_tokens=${RUNTIME_CONTEXT_TOKENS:-${CONTEXT_TOKENS:-}}
   if [ -n "${RUNTIME_CONTEXT_TOKENS:-}" ]; then
     case $RUNTIME_CONTEXT_TOKENS in ''|*[!0-9]*|??????????*) die 'invalid runtime context limit' ;; esac
     [ "$RUNTIME_CONTEXT_TOKENS" -gt 0 ] || die 'invalid runtime context limit'
-    if [ -n "$CONTEXT_TOKENS" ] && [ "$RUNTIME_CONTEXT_TOKENS" -gt "$CONTEXT_TOKENS" ]; then die 'runtime context exceeds planned context'; fi
+    if [ -n "${CONTEXT_TOKENS:-}" ] && [ "$RUNTIME_CONTEXT_TOKENS" -gt "$CONTEXT_TOKENS" ]; then die 'runtime context exceeds planned context'; fi
   fi
   [ -z "$_client_context_tokens" ] || set -- "CLAUDE_CODE_MAX_CONTEXT_TOKENS=$_client_context_tokens" "$@"
   _client_output_tokens=${MAX_OUTPUT_TOKENS:-${CLIENT_OUTPUT_TOKENS:-}}
@@ -160,7 +205,7 @@ launch_claude() {
     set -- "ANTHROPIC_AUTH_TOKEN=${KEYPOOL_AUTH_TOKEN:-keypool-local}" "$@"
   elif [ "${AUTH_MODE:-}" = "keypool" ] && [ "$_bypass" -eq 0 ]; then
     die "keypool proxy not started"
-  elif [ -n "$AUTH_TOKEN" ]; then
+  elif [ -n "${AUTH_TOKEN:-}" ]; then
     case "${_AUTH_SCHEME:-both}" in
       bearer)
         set -- "ANTHROPIC_AUTH_TOKEN=$AUTH_TOKEN" "$@" ;;
@@ -170,6 +215,19 @@ launch_claude() {
         set -- "ANTHROPIC_API_KEY=$AUTH_TOKEN" "$@"
         set -- "ANTHROPIC_AUTH_TOKEN=$AUTH_TOKEN" "$@" ;;
     esac
+  elif [ "${AUTH_MODE:-}" = "none" ] && [ -n "${EXTRA_ENV:-}" ]; then
+    _old_ifs=$IFS
+    IFS='
+'
+    for _pair in $EXTRA_ENV; do
+      case $_pair in
+        ANTHROPIC_AUTH_TOKEN=*)
+          _gw_tok=${_pair#ANTHROPIC_AUTH_TOKEN=}
+          [ -n "$_gw_tok" ] && set -- "ANTHROPIC_AUTH_TOKEN=$_gw_tok" "$@"
+          ;;
+      esac
+    done
+    IFS=$_old_ifs
   fi
   if [ -z "${NATIVE_BACKEND:-}" ]; then
     set -- "ANTHROPIC_BASE_URL=${KEYPOOL_URL:-$BASE_URL}" "$@"
@@ -189,17 +247,50 @@ launch_claude() {
   _crouter_launch_cleanup() {
     [ "${_crouter_cleanup_done:-0}" -eq 0 ] || return 0
     _crouter_cleanup_done=1
-    [ -n "${POST_STOP:-}" ] && eval "$POST_STOP" || true
-    if [ -n "${KEYPOOL_PID:-}" ]; then
-      kill "$KEYPOOL_PID" 2>/dev/null || true
-      wait "$KEYPOOL_PID" 2>/dev/null || true
+    if [ -n "${POST_STOP:-}" ]; then
+      if command -v crouter_safe_eval >/dev/null 2>&1; then
+        crouter_safe_eval "$POST_STOP" "POST_STOP" || true
+      elif [ "$POST_STOP" = '_crouter_internal_post_stop' ]; then
+        if command -v crouter_internal_post_stop_cleanup >/dev/null 2>&1; then
+          crouter_internal_post_stop_cleanup || true
+        else
+          if [ -n "${CROUTER_GATEWAY_PID:-}" ]; then
+            case ${CROUTER_GATEWAY_PID} in
+              *[!0-9]*|'') ;;
+              *) kill "${CROUTER_GATEWAY_PID}" 2>/dev/null || true; wait "${CROUTER_GATEWAY_PID}" 2>/dev/null || true ;;
+            esac
+          fi
+          if [ -n "${CROUTER_GATEWAY_ROUTES_FILE:-}" ]; then
+            rm -f "${CROUTER_GATEWAY_ROUTES_FILE}" 2>/dev/null || true
+          fi
+        fi
+      elif [ "${CROUTER_ALLOW_UNSAFE_HOOKS:-0}" = 1 ]; then
+        if command -v crouter_safe_eval >/dev/null 2>&1; then
+          crouter_safe_eval "$POST_STOP" "POST_STOP" || true
+        else
+          eval "$POST_STOP" || true
+        fi
+      fi
+    fi
+    exec 3<&- 2>/dev/null || true
+    if command -v stop_reap_pid >/dev/null 2>&1; then
+      stop_reap_pid "${KEYPOOL_PID:-}"
+    elif [ -n "${KEYPOOL_PID:-}" ]; then
+      case ${KEYPOOL_PID} in
+        *[!0-9]*|'') ;;
+        *) kill "${KEYPOOL_PID}" 2>/dev/null || true; wait "${KEYPOOL_PID}" 2>/dev/null || true ;;
+      esac
     fi
     if command -v cleanup_provider_assets >/dev/null 2>&1; then
       cleanup_provider_assets || true
     fi
-    if [ -n "${_cg_pid:-}" ]; then
-      kill "$_cg_pid" 2>/dev/null || true
-      wait "$_cg_pid" 2>/dev/null || true
+    if command -v stop_reap_pid >/dev/null 2>&1; then
+      stop_reap_pid "${_cg_pid:-}"
+    elif [ -n "${_cg_pid:-}" ]; then
+      case ${_cg_pid} in
+        *[!0-9]*|'') ;;
+        *) kill "${_cg_pid}" 2>/dev/null || true; wait "${_cg_pid}" 2>/dev/null || true ;;
+      esac
     fi
     return 0
   }
@@ -216,6 +307,9 @@ launch_claude() {
   trap '_crouter_launch_signal 143' TERM
 
   [ "$_crouter_pending_signal" -eq 0 ] || exit "$_crouter_pending_signal"
+  if { true >&3; } 2>/dev/null; then
+    info 'warn: fd 3 already open before launch_claude stdin capture'
+  fi
   exec 3<&0
   env -i "$@" <&3 3<&- &
   _cg_pid=$!
