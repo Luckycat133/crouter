@@ -25,7 +25,7 @@
   "upstreamModelEntitlementVerified": false,
   "inferenceRequests": 0,
   "proxyRevision": "252da0d428113bf728f6fe1d7f0c7785cd42c7f5",
-  "proxyPath": "/Users/jack/.local/share/crouter/antigravity-claude-proxy",
+  "proxyPath": "~/.local/share/crouter/antigravity-claude-proxy",
   "proxyPid": 16412,
   "proxyHealthStatus": 200,
   "proxyModelsStatus": 503,
