@@ -146,7 +146,7 @@ let server,songeServer;const sockets=new Set();
   assert.ok(JSON.parse(missing.stdout).models.some(x=>x.id==='splash/my-org/new-model'));
   const extra=await run({OLLAMA_MODELS_URL:url},['models','--local-json','unexpected']);assert.notEqual(extra.code,0);assert.equal(calls.length,count);
   server.removeAllListeners('request');server.on('request',(req,res)=>{if(req.url==='/api/tags')res.end(JSON.stringify({models:Array.from({length:100},(_,i)=>({name:'timeout-'+i}))}));});
-  const stalled=await run({OLLAMA_MODELS_URL:url});assert.equal(stalled.code,0,stalled.stderr);assert.ok(stalled.elapsed<7000,stalled.elapsed);
+  const stalled=await run({OLLAMA_MODELS_URL:url});assert.equal(stalled.code,0,stalled.stderr);assert.ok(stalled.elapsed<7000,'stalled catalog elapsed '+stalled.elapsed+'ms');
   assert.equal(JSON.parse(stalled.stdout).incompleteProviders,undefined,'show failures do not make a complete names inventory incomplete');
   assert.ok(JSON.parse(stalled.stdout).models.some(x=>x.id==='ollama/timeout-99'));
   for(const body of [{}, {models:'not-an-array'}, {models:[{name:'invalid model'}]}, {models:Array.from({length:2049},(_,i)=>({name:'many-'+i}))}]) {
