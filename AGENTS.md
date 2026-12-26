@@ -10,6 +10,7 @@ crouter 只服务 Claude Code：API、订阅、多 Key、本地推理和 App 反
 
 - Preserve POSIX portability, symlink-safe self-location and the allowlisted `env -i` launch environment.
 - Keep each credential bound to its endpoint, auth header and tier model map. Resolve secrets at launch; never log them or store user keys in provider source.
+- Shared HTTP proxy utilities (`readBoundedBody`, `writeJsonError`, `configureLongLivedServer`, header helpers) live in `lib/http-proxy-utils.js` and are re-exported by `lib/proxy-common.js`.
 - `crouter claude` retains native account/login behavior; native Claude account subscription credentials must not enter provider proxies or the unified gateway. Explicitly authorized App reverse-proxy sources keep their own authentication boundary.
 - Managed MCP files are temporary, mode `0600`, and deleted at exit. Skills/assets are session-scoped and namespaced. Cleanup stops only processes started by that session.
 - For auth, routing, lifecycle or provider changes, read [provider and proxy contracts](docs/agent-architecture.md). Provider facts and source provenance live in [provider-audit.md](docs/provider-audit.md); recheck primary sources before changing an audit date.
