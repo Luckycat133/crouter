@@ -41,4 +41,35 @@ run_case() {
 run_case 'unset key falls back to gemini-web' '' 'gemini-web'
 run_case 'non-empty key passes through' 'gw-test-key-123' 'gw-test-key-123'
 run_case 'whitespace key falls back to gemini-web' 'bad key' 'gemini-web'
+
+# Regression: sourcing lib/gemini-web-common.sh in a fresh /bin/sh subshell
+# without pre-sourcing local-runtime.sh or setting ROOT_DIR/LIB_DIR must
+# define stop_owned_gateway_pid and allow gemini_web_stop_gateway to stop
+# an owned dummy PID cleanly.
+(cd "$REPO_ROOT" && /bin/sh -c '
+  set -eu
+  unset ROOT_DIR LIB_DIR || true
+  . "./lib/gemini-web-common.sh"
+  command -v stop_owned_gateway_pid >/dev/null 2>&1
+  sleep 30 &
+  _dummy_pid=$!
+  _pid_file=$(mktemp)
+  printf "%s\n" "$_dummy_pid" > "$_pid_file"
+  GEMINI_WEB_GATEWAY_OWNED=1
+  GEMINI_WEB_GATEWAY_PID="$_dummy_pid"
+  GEMINI_WEB_GATEWAY_PID_FILE="$_pid_file"
+  GEMINI_WEB_API_PORT=65534
+  gemini_web_stop_gateway
+  if kill -0 "$_dummy_pid" 2>/dev/null; then
+    kill -9 "$_dummy_pid" 2>/dev/null || true
+    printf "FAIL dummy gateway pid still alive\n" >&2
+    exit 1
+  fi
+  [ ! -e "$_pid_file" ]
+  [ "$GEMINI_WEB_GATEWAY_OWNED" -eq 0 ]
+') || {
+  printf 'FAIL gemini-web stop gateway regression\n' >&2
+  exit 1
+}
+
 printf 'PASS gemini-web auth token env tests\n'
