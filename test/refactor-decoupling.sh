@@ -8,7 +8,7 @@ NODE_BIN=${NODE_BIN:-$(command -v node)}
 TMP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t crouter-refactor)
 trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 
-"${NODE_BIN:-node}" --test "$ROOT_DIR/test/refactor-decoupling.test.js"
+"${NODE_BIN:-node}" --test "$ROOT_DIR/test/refactor-decoupling.test.js" "$ROOT_DIR/test/refactor-decoupling-proxies.test.js"
 
 # 1. Standalone key-mgmt + keychain-io work under `set -eu` without auth.sh, LIB_DIR, or NODE_BIN.
 (
@@ -266,8 +266,15 @@ EOF
   _registry_add demo api svc-b
   _registry_remove demo plan svc-a
   [ "$(cat "$REG_STATE/demo.tsv")" = "$(printf 'api\tsvc-b')" ]
+  for_tmpf_ok=1
   for _tmpf in "$REG_STATE"/demo.tsv.tmp.*; do
     [ ! -e "$_tmpf" ]
   done
 )
 printf 'ok    non-macOS missing security(1) returns 127 cleanly and _registry_remove uses atomic mktemp\n'
+
+# 7. lib/auth-pool.sh and lib/migration-store.js are present and wired into refactor checks.
+[ -s "$ROOT_DIR/lib/auth-pool.sh" ]
+[ -s "$ROOT_DIR/lib/migration-store.js" ]
+"${NODE_BIN:-node}" -e "const { createMigrationStore } = require('$ROOT_DIR/lib/migration-store.js'); if (typeof createMigrationStore !== 'function') process.exit(1);"
+printf 'ok    auth-pool.sh and migration-store.js contracts verified\n'
