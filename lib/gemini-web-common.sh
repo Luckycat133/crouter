@@ -1,6 +1,20 @@
 #!/bin/sh
 # Shared helpers for the local Gemini Web HTTP gateway provider.
 
+_gemini_web_runtime_dir=${LIB_DIR:-${ROOT_DIR:-${REPO_ROOT:-.}}/lib}
+if [ ! -f "$_gemini_web_runtime_dir/local-runtime.sh" ]; then
+  _gemini_web_script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" 2>/dev/null && pwd || pwd)
+  if [ -f "$_gemini_web_script_dir/local-runtime.sh" ]; then
+    _gemini_web_runtime_dir="$_gemini_web_script_dir"
+  elif [ -f "$_gemini_web_script_dir/../lib/local-runtime.sh" ]; then
+    _gemini_web_runtime_dir="$_gemini_web_script_dir/../lib"
+  elif [ -f "./lib/local-runtime.sh" ]; then
+    _gemini_web_runtime_dir="./lib"
+  fi
+fi
+# shellcheck source=lib/local-runtime.sh
+. "$_gemini_web_runtime_dir/local-runtime.sh"
+
 gemini_web_port() {
   _port=${GEMINI_WEB_API_PORT:-18090}
   case $_port in
