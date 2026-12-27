@@ -25,7 +25,12 @@ MODELS_API_SURFACE="public"
 
 EFFORT="medium"
 AUTH_MODE="none"
-EXTRA_ENV="ANTHROPIC_AUTH_TOKEN=gemini-web
+_gemini_web_auth_token=${GEMINI_GATEWAY_API_KEY:-gemini-web}
+case $_gemini_web_auth_token in
+  *" "*|*"	"*|*"
+"*) _gemini_web_auth_token=gemini-web ;;
+esac
+EXTRA_ENV="ANTHROPIC_AUTH_TOKEN=${_gemini_web_auth_token}
 ANTHROPIC_API_KEY=
 CLAUDE_CODE_AUTO_MODE_SERVER=0
 API_TIMEOUT_MS=1800000
