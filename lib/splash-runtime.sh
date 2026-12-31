@@ -73,6 +73,7 @@ splash_start() {
   "$NODE_BIN" "$LIB_DIR/splash-session.js" serve "$_SPLASH_SESSION_DIR" "$@" \
     </dev/null >"$_SPLASH_SESSION_DIR/server.log" 2>&1 &
   _SPLASH_SESSION_PID=$!
+  "$NODE_BIN" "$LIB_DIR/splash-session.js" register "$_SPLASH_SESSION_DIR" gate "$_SPLASH_SESSION_PID" "$$" || die "Splash waiting endpoint exited before registration; inspect $_SPLASH_SESSION_DIR/server.log"
   _splash_checks=0
   while [ ! -s "$_SPLASH_SESSION_DIR/frontend.json" ]; do
     if ! kill -0 "$_SPLASH_SESSION_PID" 2>/dev/null; then
@@ -97,9 +98,10 @@ splash_start() {
 }
 splash_stop() {
   if [ -n "${_SPLASH_SESSION_DIR:-}" ]; then
+    (umask 077; set -C; : >"$_SPLASH_SESSION_DIR/cancelled") 2>/dev/null || [ -e "$_SPLASH_SESSION_DIR/cancelled" ] || return 1
     # Stop verifies this session process. Keep diagnostics if ownership or
     # shutdown cannot be proved; never delete a live session directory.
-    if [ ! -s "$_SPLASH_SESSION_DIR/owner.json" ]; then
+    if [ ! -s "$_SPLASH_SESSION_DIR/owner.json" ] && [ ! -s "$_SPLASH_SESSION_DIR/gate.json" ]; then
       # An interrupt can arrive before Node imports its module. Do not wait
       # for an unregistered child or delete its directory; its parent watch
       # will clean up once this crouter process exits.
@@ -107,7 +109,9 @@ splash_stop() {
     fi
     if "$NODE_BIN" "$LIB_DIR/splash-session.js" stop "$_SPLASH_SESSION_DIR"; then
       if [ -n "${_SPLASH_SESSION_PID:-}" ]; then wait "$_SPLASH_SESSION_PID" 2>/dev/null || true; fi
-      rm -rf "$_SPLASH_SESSION_DIR"
+      if [ -s "$_SPLASH_SESSION_DIR/frontend.json" ] && [ ! -e "$_SPLASH_SESSION_DIR/startup-failed" ] && [ ! -e "$_SPLASH_SESSION_DIR/cleanup-failed" ]; then
+        rm -rf "$_SPLASH_SESSION_DIR"
+      fi
       _SPLASH_SESSION_DIR=
       _SPLASH_SESSION_PID=
     fi

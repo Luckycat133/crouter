@@ -86,27 +86,40 @@ distinct listener ports. See [generic local models](generic-local-models.md).
 
 ## Interactive local startup ordering
 
-Direct interactive `mlx-vlm`, `llama-cpp` and `bonsai` launches use the same
+Direct interactive `mlx-vlm`, `llama-cpp`, `bonsai` and `songe` launches use the same
 session wait transport as the Splash early-entry path, with a provider worker
 instead of Splash lease acquisition. The launcher seals the selected plan
 first. Its owned background worker invokes the original provider start hook
 and keeps that hook's native identity, context allocation, adapter health and
 source checks. Claude Code opens against an ephemeral HTTP loopback frontend
-while those checks and loading continue. Configured native and adapter ports
-stay unchanged behind it.
+while those checks and loading continue. Configured native/adapter ports
+stay unchanged behind it; Songe instead publishes its verified worker-selected
+private adapter endpoint.
 
 The gate forwards a request only after the worker reports full readiness. It
 passes the existing Anthropic-facing bodies and streams unchanged, adds no
 request replay, and does not replace the providers' existing protocol adapter.
-A loading/error state is not proof of successful model inference. The worker
-owns its provider stop hook, so exit stops the session's gate and worker and
-runs the same cleanup contract: only session-started resources are stopped;
+The shared gate uses a bounded live waiting set instead of attaching one
+unremovable readiness callback per cancelled client. Request-scoped transport
+cleanup preserves concurrent requests and does not replay a committed response.
+An early startup failure aborts frontend publication, a later failure returns
+503, and loss of the verified worker after readiness invalidates dispatch even
+if the old backend port remains open.
+A loading/error state is not proof of successful model inference. The actual
+session parent atomically registers its worker and gate children with birth
+stamps; the gate waits for its own exact child registration and validates
+the worker record and caller parent before publishing exclusive ownership.
+A duplicate/foreign gate that never claims ownership cannot clean another
+worker or lease. Cancellation is recorded before signalling, and the parent can reap both
+verified children independently of the gate's owner record or graceful exit.
+The worker owns its provider stop hook, so exit stops the session's gate and
+worker and runs the same cleanup contract: only session-started resources are stopped;
 compatible services reused without ownership remain running. Existing client
 sessions are not modified.
 
 `-p` / `--print` keeps the original synchronous start-before-client path.
 `CROUTER_LOCAL_WAIT_FOR_READY=1` selects that path for interactive launches of
-these three providers. Help, version, catalog, `--plan` and `--apply-only` do
+these providers. Help, version, catalog, `--plan` and `--apply-only` do
 not load a backend. This ordering change preserves declared client limits and
 backend inference defaults; it does not add Splash's provisional-context
 mechanism to these providers. Ollama keeps its current service/relay checks
@@ -392,6 +405,11 @@ and usage records report the public ID. Slash-qualified Qwen IDs remain
 unchanged. The alias flags do not override sampling, thinking, memory/context
 planning, cache, concurrency or native precision/drafting policies; those
 remain Splash's responsibility.
+
+The per-session gate's parent/child registration, cooperative cancellation
+and native request-scoped transport cleanup are shared with the local worker
+gate. Splash still releases only its own verified acquisition/lease, and the
+250 ms warm grace and production lifecycle/transport deadlines are unchanged.
 
 The registry serializes acquisition, tracks the server PID and process start
 identity, and verifies the native `/status` instance/engine model/real target

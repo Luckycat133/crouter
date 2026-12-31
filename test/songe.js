@@ -10,7 +10,10 @@ const home=fs.mkdtempSync(path.join(os.tmpdir(),'crouter-songe-test-'));
 const raw='hauhau/qwen3.6-35b-a3b',alias='songe/qwen3.6-35b-a3b';
 const otherRaw='publisher/other-dense-model',otherAlias='songe/other-dense-model';
 const calls=[];
-let server,delayCatalog=0,catalogResponseAt=0;
+let server,holdCatalog=false,catalogResponseAt=0;
+const heldCatalogs=[];
+const clientEntered=path.join(home,'client-entered');
+async function until(predicate,message){const limit=Date.now()+10000;while(!predicate()){assert.ok(Date.now()<limit,message);await new Promise(resolve=>setTimeout(resolve,10));}}
 function run(args,extra={}) {
   return new Promise((resolve,reject)=>{
     const child=spawn(process.env.TEST_SHELL||'sh',[path.join(root,'bin/crouter'),'songe',...args],{
@@ -24,8 +27,9 @@ function run(args,extra={}) {
 }
 (async()=>{
   fs.writeFileSync(path.join(home,'claude'),`#!${process.execPath}\n`+String.raw`
-const http=require('node:http');
+const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const clientStartedAt=Date.now();
+fs.writeFileSync(path.join(__dirname,'client-entered'),String(clientStartedAt));
 const body={model:process.env.ANTHROPIC_MODEL||'hauhau/qwen3.6-35b-a3b',max_tokens:37,stream:false,
  system:'System rules',messages:[{role:'user',content:'Tool test'}],
  tools:[{name:'inspect_state',description:'Read state',input_schema:{type:'object',properties:{key:{type:'string'}},required:['key']}}]};
@@ -38,7 +42,7 @@ const req=http.request(new URL('/v1/messages',process.env.ANTHROPIC_BASE_URL),{m
       calls.push({path:req.url,method:req.method,authorization:req.headers.authorization,body:text?JSON.parse(text):null});
       res.setHeader('Content-Type','application/json');
       if(req.url==='/api/state?service=1')res.end(JSON.stringify({schema:1,service_running:true,service_version:'0.1.0a15',installation_id:'test-installation'}));
-      else if(req.url==='/v1/models')setTimeout(()=>{catalogResponseAt=Date.now();res.end(JSON.stringify({data:[{id:alias,root:raw},{id:otherAlias,root:otherRaw,context_length:262144}]}));},delayCatalog);
+      else if(req.url==='/v1/models'){const respond=()=>{catalogResponseAt=Date.now();res.end(JSON.stringify({data:[{id:alias,root:raw},{id:otherAlias,root:otherRaw,context_length:262144}]}));};if(holdCatalog)heldCatalogs.push(respond);else respond();}
       else if(req.url==='/v1/chat/completions')res.end(JSON.stringify({id:'chat-test',object:'chat.completion',model:calls.at(-1).body.model,
         choices:[{index:0,message:{role:'assistant',content:null,tool_calls:[{id:'call-1',type:'function',function:{name:'inspect_state',arguments:'{"key":"progress"}'}}]},finish_reason:'tool_calls'}],
         usage:{prompt_tokens:10,completion_tokens:8,total_tokens:18}}));
@@ -60,12 +64,16 @@ const req=http.request(new URL('/v1/messages',process.env.ANTHROPIC_BASE_URL),{m
   for(const field of ['temperature','top_p','repetition_penalty','presence_penalty','frequency_penalty'])assert.equal(completion.body[field],undefined,field+' must inherit native default');
   assert.equal(completion.authorization,undefined,'native credentials never reach Songe');
   await new Promise(resolve=>{http.get(out.base+'/health',()=>assert.fail('session adapter survived exit')).on('error',resolve);});
-  delayCatalog=750;
-  const interactive=await run(['--once']);assert.equal(interactive.code,0,interactive.stderr);
+  // Hold the actual Songe catalog response until the client entry marker.
+  // Startup speed and cloud scheduling no longer decide this ordering test.
+  holdCatalog=true;fs.rmSync(clientEntered,{force:true});catalogResponseAt=0;
+  const pendingInteractive=run(['--once']);pendingInteractive.catch(()=>{});
+  try {await until(()=>fs.existsSync(clientEntered)&&heldCatalogs.length>0,'interactive Claude did not enter while catalog was withheld');assert.equal(catalogResponseAt,0);}
+  finally {holdCatalog=false;for(const respond of heldCatalogs.splice(0))respond();}
+  const interactive=await pendingInteractive;assert.equal(interactive.code,0,interactive.stderr);
   const early=JSON.parse(interactive.stdout.trim().split('\n').at(-1));assert.equal(early.status,200,JSON.stringify(early)+'\n'+interactive.stderr);
   assert.match(interactive.stdout,/opening Claude/);
-  assert.ok(early.clientStartedAt<catalogResponseAt,'interactive Claude enters before model checks finish');
-  delayCatalog=0;
+  assert.ok(early.clientStartedAt<=catalogResponseAt,'interactive Claude enters before model checks finish');
   const count=calls.length;
   const wrong=await run(['--once','--model','other-model','-p','test']);assert.notEqual(wrong.code,0);
   assert.match(wrong.stderr,/not exposed/);assert.equal(calls.filter(x=>x.path==='/v1/chat/completions').length,2,'unknown model never remapped to configured alias');

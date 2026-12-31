@@ -1,14 +1,17 @@
 # Local interactive startup
 
-Interactive direct `crouter mlx-vlm`, `crouter llama-cpp` and `crouter bonsai`
-launches open Claude Code while the selected provider's original startup
+Interactive direct `crouter mlx-vlm`, `crouter llama-cpp`, `crouter bonsai`
+and `crouter songe` launches open Claude Code while the selected provider's original startup
 runs in an owned background worker. A private per-session HTTP loopback gate
-holds the first request, and any other pending requests, until all original
-native identity and adapter readiness checks pass. It then forwards the
-existing request body and response stream unchanged, without replay.
+holds up to 64 live requests until all original native identity and adapter
+readiness checks pass. Pending input is not buffered by the gate, and
+cancelled requests immediately release their queue slot. Once ready, it
+forwards the request body and native response stream with backpressure and
+request-scoped cancellation, without translation or replay.
 
-The gate uses an ephemeral frontend port. Native and adapter ports, selected
-model, sealed client limits and backend inference defaults stay unchanged.
+The gate uses an ephemeral frontend port. Configured native/adapter ports,
+selected model, sealed client limits and backend inference defaults stay
+unchanged; Songe publishes its verified worker-selected private adapter port.
 Registry models use this same entry flow. An unknown context stays
 unspecified at early client entry; Claude retains its own unknown-model
 window and it is not replaced with a guessed large window or updated in place
@@ -25,17 +28,33 @@ opening an interactive client as well:
 CROUTER_LOCAL_WAIT_FOR_READY=1 crouter mlx-vlm
 CROUTER_LOCAL_WAIT_FOR_READY=1 crouter llama-cpp
 CROUTER_LOCAL_WAIT_FOR_READY=1 crouter bonsai
+CROUTER_LOCAL_WAIT_FOR_READY=1 crouter songe
 ```
 
 Help, version, catalogs, `--plan` and `--apply-only` do not start a backend.
-A startup error is reported rather than forwarding requests to an unverified
-service. Readiness is separate from a successful generation or tool call.
+A startup error that occurs before the frontend is published aborts the
+launch; a later failure returns an actionable HTTP 503 without forwarding
+input. Loss of the verified local startup worker after readiness also
+invalidates pending and future dispatches, even if the previous backend port
+is still listening. Readiness is separate from a successful generation or
+tool call.
 
-Exit stops only the session's own gate and worker. The worker runs the
-original provider stop hook, which stops only resources started by that
-session and leaves compatible reused services running. Existing Claude
-sessions are not modified. Unified `crouter all` still requires the relevant
-local endpoints to be running; it does not gain per-model startup.
+The parent records its verified worker and gate child PIDs and birth stamps
+atomically in the private session directory before relying on them. A gate
+must match its own exact parent-registered child identity, the actual
+session parent and the worker registration. A duplicate or foreign gate
+that never owns the session cannot stop its worker or acquire its lease; an
+owner record alone is not permission to signal another process. A custom
+`NODE_BIN` wrapper for deferred startup must `exec` Node rather than detach or
+reparent the gate. Exit records
+cooperative cancellation, stops only the verified gate and worker (including
+when the gate crashed or had not imported yet), and preserves diagnostics on
+startup or ambiguous/failed cleanup. The worker runs the original provider
+stop hook, which stops only resources started by that session and leaves
+compatible reused services running. Existing Claude sessions are not
+modified. Production startup polling, the 15-second stop deadline, parent
+watch interval and 30-minute transport limits are unchanged. Unified
+`crouter all` still requires the relevant local endpoints to be running; it does not gain per-model startup.
 
 Ollama keeps its existing service and relay checks: its native lazy loading
 already allows client entry before model weights load. Splash retains the
