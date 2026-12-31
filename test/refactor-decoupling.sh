@@ -262,12 +262,13 @@ EOF
     *"security(1) not found"*) ;;
     *) printf 'FAIL  unexpected _keychain_put stderr: %s\n' "$_put_err" >&2; exit 1 ;;
   esac
+  LIB_DIR="$ROOT_DIR/lib"
   _registry_add demo plan svc-a
   _registry_add demo api svc-b
   _registry_remove demo plan svc-a
   [ "$(cat "$REG_STATE/demo.tsv")" = "$(printf 'api\tsvc-b')" ]
   for_tmpf_ok=1
-  for _tmpf in "$REG_STATE"/demo.tsv.tmp.*; do
+  for _tmpf in "$REG_STATE"/.credential-*; do
     [ ! -e "$_tmpf" ]
   done
 )

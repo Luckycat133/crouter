@@ -35,7 +35,7 @@ put(path.join(tools,'expect'),`#!/usr/bin/env node
 const fs=require('fs'),path=require('path');
 const s=process.env.CR_KEYCHAIN_SERVICE,v=process.env.CR_KEYCHAIN_SECRET;
 if(process.env.DROP_SERVICE===s)process.exit(0);
-if(process.env.FAIL_SERVICE===s&&!fs.existsSync(process.env.FAIL_ONCE)){fs.writeFileSync(process.env.FAIL_ONCE,'failed');process.exit(1);}
+if(process.env.FAIL_SERVICE===s&&!fs.existsSync(process.env.FAIL_ONCE)){fs.writeFileSync(process.env.FAIL_ONCE,'failed');if(process.env.WRONG_SERVICE===s)fs.writeFileSync(path.join(process.env.FAKE_KEYS,s),'partial-write',{mode:0o600});process.exit(1);}
 fs.writeFileSync(path.join(process.env.FAKE_KEYS,s),process.env.WRONG_SERVICE===s?'wrong-persisted-key':v,{mode:0o600});
 `);
 fs.chmodSync(path.join(tools,'security'),0o700); fs.chmodSync(path.join(tools,'expect'),0o700);
@@ -74,6 +74,11 @@ try {
     assert(fs.readFileSync(path.join(target.keys,'demo-plan'),'utf8')==='old-plan','rollback lost old key');
     assert(!fs.existsSync(path.join(target.keys,'demo-api')),'rollback left new key');
     assert(fs.readFileSync(path.join(target.repo,'config.sh'),'utf8')==='# original target\n','rollback changed config');
+    fs.unlinkSync(path.join(tmp,'fail-once'));
+    run(target,['import',archive,'--yes'],{FAIL_SERVICE:'demo-api',WRONG_SERVICE:'demo-api'},false);
+    assert(fs.readFileSync(path.join(target.keys,'demo-plan'),'utf8')==='old-plan','partial write rollback lost old key');
+    assert(!fs.existsSync(path.join(target.keys,'demo-api')),'failing writer changed a key before acknowledging failure');
+    assert(fs.readFileSync(path.join(target.repo,'config.sh'),'utf8')==='# original target\n','partial write rollback changed config');
     const imported=run(target,['import',archive,'--yes']);
     assert(imported.stdout.includes('permission bypass'),'permission state was silent');
     for (const k of ['demo-plan','demo-api','demo-extra']) assert(fs.readFileSync(path.join(target.keys,k),'utf8')===fs.readFileSync(path.join(source.keys,k),'utf8'),'key changed');

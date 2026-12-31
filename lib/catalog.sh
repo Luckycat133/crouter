@@ -40,10 +40,10 @@ catalog_run() (
   _cat_token=
   if [ "$_cat_mode" != static ] && [ "$_cat_mode" != native ] && [ "$_cat_auth" != none ]; then
     case $_cat_surface in api|plan|auth) ;; *) die 'authenticated catalog must declare a credential surface' ;; esac
-    [ -z "$_cat_env" ] || _cat_token=$(printenv "$_cat_env" 2>/dev/null || true)
+    [ -z "$_cat_env" ] || { _cat_rc=0; _cat_token=$(read_env_first "$_cat_env") || _cat_rc=$?; [ "$_cat_rc" -ne 2 ] || die 'invalid catalog credential'; }
     if [ -z "$_cat_token" ]; then
       for _cat_ref in $_cat_refs; do
-        _cat_token=$(kc_get "$_cat_ref" || true)
+        _cat_token=$(_resolve_keychain_token "$_cat_ref") || die 'catalog credential unavailable or invalid; check Keychain'
         [ -z "$_cat_token" ] || break
       done
     fi

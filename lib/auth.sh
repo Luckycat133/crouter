@@ -11,73 +11,101 @@ _kc_account() {
   printf '%s' "${USER:-${LOGNAME:-$(id -un)}}"
 }
 
+# Credential lookup exits: 0 present, 1 confirmed absent (including a host
+# without security), 2 unavailable/corrupt/denied. Only absence may select a
+# fallback. Do not silently ignore a broken portable credential store.
 _kc_migration_exec() {
-  [ -n "${ROOT_DIR:-}" ] && [ -f "$ROOT_DIR/.state/migration-credentials.json" ] || return 1
+  _kme_file=${ROOT_DIR:-}/.state/migration-credentials.json
+  [ -n "${ROOT_DIR:-}" ] || return 1
+  [ -e "$_kme_file" ] || [ -L "$_kme_file" ] || return 1
   _kme_node=${NODE_BIN:-$(command -v node 2>/dev/null || true)}
-  [ -n "$_kme_node" ] || return 1
-  "$_kme_node" "${LIB_DIR:-$ROOT_DIR/lib}/device-migration.js" "$ROOT_DIR" "$1" "$2" 2>/dev/null
+  [ -n "$_kme_node" ] || return 2
+  _kme_rc=0
+  "$_kme_node" "${LIB_DIR:-$ROOT_DIR/lib}/device-migration.js" "$ROOT_DIR" "$1" "$2" 2>/dev/null || _kme_rc=$?
+  case $_kme_rc in 0) return 0 ;; 44) return 1 ;; *) return 2 ;; esac
+}
+_kc_lookup_status() {
+  case $1 in 0) return 0 ;; 44|45) return 1 ;; *) return 2 ;; esac
 }
 
-# Read a secret out of the macOS login Keychain. Prints nothing (non-zero rc)
-# when the item or security(1) binary does not exist, so callers can treat
-# "missing" as "empty" without forking account-lookup subshells on Linux.
 kc_get() {
-  # A fallback entry is an explicitly imported credential, including multiline
-  # values that cannot pass through security(1)'s line-oriented password prompt.
-  if _kc_migration_exec _get "$1"; then
-    return 0
-  fi
-  command -v security >/dev/null 2>&1 || return 127
-  security find-generic-password -a "$(_kc_account)" -s "$1" -w 2>/dev/null
+  _kg_rc=0
+  _kc_migration_exec _get "$1" || _kg_rc=$?
+  [ "$_kg_rc" -ne 0 ] || return 0
+  [ "$_kg_rc" -eq 1 ] || return 2
+  command -v security >/dev/null 2>&1 || return 1
+  # Preserve credential bytes until validation. security(1) prints one line
+  # ending; portable values above have no added delimiter.
+  _kg_value=$(security find-generic-password -a "$(_kc_account)" -s "$1" -w 2>/dev/null; _kg_rc=$?; printf x; exit "$_kg_rc") || {
+    _kc_lookup_status "$?"; return $?
+  }
+  _kg_value=${_kg_value%x}
+  _kg_nl=$(printf '\nx'); _kg_nl=${_kg_nl%x}
+  case $_kg_value in *"$_kg_nl") _kg_value=${_kg_value%"$_kg_nl"}; _kg_cr=$(printf '\r'); _kg_value=${_kg_value%"$_kg_cr"} ;; esac
+  printf '%s' "$_kg_value"
 }
 
 # Presence checks retain metadata-only Keychain access (no ACL secret prompt).
 kc_has() {
-  if _kc_migration_exec _has "$1"; then
-    return 0
-  fi
-  command -v security >/dev/null 2>&1 || return 127
-  security find-generic-password -a "$(_kc_account)" -s "$1" >/dev/null 2>&1
+  _kh_rc=0
+  _kc_migration_exec _has "$1" || _kh_rc=$?
+  [ "$_kh_rc" -ne 0 ] || return 0
+  [ "$_kh_rc" -eq 1 ] || return 2
+  command -v security >/dev/null 2>&1 || return 1
+  _kh_rc=0
+  security find-generic-password -a "$(_kc_account)" -s "$1" >/dev/null 2>&1 || _kh_rc=$?
+  _kc_lookup_status "$_kh_rc"
 }
 
+# HTTP credentials are atomic header tokens, not a whitespace-delimited list
+# supplied by the account. Reject whitespace/controls before shell transport
+# can trim a value or split it into several different candidates.
+_valid_http_credential() {
+  case $1 in ''|*[[:space:][:cntrl:]]*) return 1 ;; esac
+  [ "${#1}" -le 65536 ]
+}
 read_env_first() {
   for _ref_var in "$@"; do
     [ -n "$_ref_var" ] || continue
-    _ref_val=$(printenv "$_ref_var" 2>/dev/null || true)
-    if [ -n "$_ref_val" ]; then
-      printf '%s' "$_ref_val"
-      return 0
-    fi
+    _ref_val=$(printenv "$_ref_var" 2>/dev/null; _ref_rc=$?; printf x; exit "$_ref_rc") || continue
+    _ref_val=${_ref_val%x}
+    _ref_nl=$(printf '\nx'); _ref_nl=${_ref_nl%x}
+    _ref_val=${_ref_val%"$_ref_nl"}
+    [ -n "$_ref_val" ] || continue
+    _valid_http_credential "$_ref_val" || return 2
+    printf '%s' "$_ref_val"
+    return 0
   done
   return 1
 }
-
+_resolve_keychain_token() {
+  _rkc_rc=0
+  _rkc_value=$(kc_get "$1"; _rkc_rc=$?; printf x; exit "$_rkc_rc") || _rkc_rc=$?
+  case $_rkc_rc in
+    0) _rkc_value=${_rkc_value%x}; _valid_http_credential "$_rkc_value" || return 2; printf '%s' "$_rkc_value" ;;
+    1) return 0 ;; # absent, optional slot
+    *) return 2 ;;
+  esac
+}
 resolve_default_account_token() {
-  read_env_first "${DEFAULT_TOKEN_ENV:-}" "${DEFAULT_TOKEN_ENV_FALLBACK:-}" || true
+  read_env_first "${DEFAULT_TOKEN_ENV:-}" "${DEFAULT_TOKEN_ENV_FALLBACK:-}" || { [ "$?" -eq 1 ] || return 2; }
 }
 
 resolve_explicit_api_token() {
-  if read_env_first "${API_KEY_ENV:-}"; then
-    return 0
-  fi
-  if [ -n "${API_KEY_REF:-}" ]; then
-    kc_get "$API_KEY_REF" || true
-  fi
+  if read_env_first "${API_KEY_ENV:-}"; then return 0; else [ "$?" -eq 1 ] || return 2; fi
+  if [ -n "${API_KEY_REF:-}" ]; then _resolve_keychain_token "$API_KEY_REF"; fi
 }
 
 resolve_mode_token() {
   case ${AUTH_MODE:-} in
     keychain)
-      [ -z "${AUTH_REFERENCE:-}" ] || kc_get "$AUTH_REFERENCE" || true
+      [ -z "${AUTH_REFERENCE:-}" ] || _resolve_keychain_token "$AUTH_REFERENCE"
       ;;
     env)
-      if ! read_env_first "${AUTH_REFERENCE:-}" && [ -n "${AUTH_KEYCHAIN_FALLBACK:-}" ]; then
-        kc_get "$AUTH_KEYCHAIN_FALLBACK" || true
-      fi
+      if read_env_first "${AUTH_REFERENCE:-}"; then return 0; else [ "$?" -eq 1 ] || return 2; fi
+      if [ -n "${AUTH_KEYCHAIN_FALLBACK:-}" ]; then _resolve_keychain_token "$AUTH_KEYCHAIN_FALLBACK"; fi
       ;;
-    *)
-      return 1
-      ;;
+    *) return 0 ;;
   esac
 }
 
@@ -101,11 +129,11 @@ resolve_auth() {
   AUTH_TOKEN=
   case $AUTH_MODE in
     keychain)
-      AUTH_TOKEN=$(resolve_mode_token)
+      AUTH_TOKEN=$(resolve_mode_token) || die "provider '$PROVIDER_NAME': credential unavailable or invalid; check Keychain and environment"
       [ -n "$AUTH_TOKEN" ] || die "keychain item '$AUTH_REFERENCE' not found (provider '$PROVIDER_NAME')"
       ;;
     env)
-      AUTH_TOKEN=$(resolve_mode_token)
+      AUTH_TOKEN=$(resolve_mode_token) || die "provider '$PROVIDER_NAME': credential unavailable or invalid; check Keychain and environment"
       [ -n "$AUTH_TOKEN" ] || die "provider '$PROVIDER_NAME': no key in \$$AUTH_REFERENCE${AUTH_KEYCHAIN_FALLBACK:+ or keychain item '$AUTH_KEYCHAIN_FALLBACK'}"
       ;;
     command)
@@ -147,8 +175,8 @@ is_dual_source() {
 resolve_dual_source() {
   AUTH_TOKEN=""
   _AUTH_SCHEME="x-api-key"
-  _DUAL_DEF_TOKEN=$(resolve_default_account_token)
-  _DUAL_API_TOKEN=$(resolve_explicit_api_token)
+  _DUAL_DEF_TOKEN=$(resolve_default_account_token) || die "provider '$PROVIDER_NAME': default account credential invalid"
+  _DUAL_API_TOKEN=$(resolve_explicit_api_token) || die "provider '$PROVIDER_NAME': API credential unavailable or invalid"
   _DUAL_COUNT=0
 
   [ -n "$_DUAL_DEF_TOKEN" ] && _DUAL_COUNT=$((_DUAL_COUNT + 1))
@@ -195,44 +223,36 @@ start_dual_failover() {
 # "default", "api", or nothing. Never prints the secrets themselves.
 dual_source_state() {
   _s=""
-  if [ -n "$(resolve_default_account_token)" ]; then
-    _s="default"
-  fi
-  if read_env_first "${API_KEY_ENV:-}" >/dev/null ||
-     { [ -n "${API_KEY_REF:-}" ] && kc_has "$API_KEY_REF" >/dev/null 2>&1; }; then
+  _ds_value=$(resolve_default_account_token) || return 2
+  [ -z "$_ds_value" ] || _s=default
+  if _surface_available "${API_KEY_ENV:-}" "${API_KEY_REF:-}"; then
     _s="${_s:+$_s+}api"
-  fi
+  else [ "$?" -eq 1 ] || return 2; fi
   printf '%s' "$_s"
 }
 
 # Non-destructive availability check used by status/doctor (never prints secrets).
 check_auth() {
   if is_dual_source; then
-    [ -n "$(dual_source_state)" ]
-    return $?
+    _ca_state=$(dual_source_state) || return $?
+    [ -n "$_ca_state" ]; return $?
   fi
   if [ "${AUTH_MODE:-}" = surfaces ]; then
-    [ -n "$(surface_state)" ]
-    return $?
+    _ca_state=$(surface_state) || return $?
+    [ -n "$_ca_state" ]; return $?
   fi
   case $AUTH_MODE in
     keychain)
       kc_has "$AUTH_REFERENCE" >/dev/null 2>&1
       ;;
     env)
-      if read_env_first "$AUTH_REFERENCE" >/dev/null; then
-        true
-      elif [ -n "${AUTH_KEYCHAIN_FALLBACK:-}" ]; then
-        kc_has "$AUTH_KEYCHAIN_FALLBACK" >/dev/null 2>&1
-      else
-        false
-      fi ;;
+      _surface_available "$AUTH_REFERENCE" "${AUTH_KEYCHAIN_FALLBACK:-}" ;;
     command)
       _v=$(_eval_auth_command "$AUTH_REFERENCE" 2>/dev/null) && [ -n "$_v" ] ;;
     static|none|native)
       true ;;
     keypool)
-      _surface_available "" "${AUTH_KEYS:-}" ;;
+      _surface_available "" "${AUTH_KEYS:-} ${PLUS_KEYS:-}" 1 ;;
     *)
       false ;;
   esac

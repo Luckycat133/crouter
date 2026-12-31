@@ -18,6 +18,10 @@ info() { :; }
 AUTH_MODE=keypool
 [ "$(_surface_var main)" = AUTH_KEYS ]
 [ "$(_surface_var plus)" = PLUS_KEYS ]
+[ "$(_surface_var plan)" = PLUS_KEYS ]
+[ "$(_surface_var token-plan)" = PLUS_KEYS ]
+[ "$(_surface_var api)" = AUTH_KEYS ]
+[ "$(_surface_var api-key)" = AUTH_KEYS ]
 
 _validate_service_name 'demo-plan-2'
 if (_validate_service_name '../provider.sh') >/dev/null 2>&1; then

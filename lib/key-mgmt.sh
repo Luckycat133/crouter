@@ -90,19 +90,55 @@ EOF
     IFS= read -r _cai_surface_choice || _cai_surface_choice=
     case $_cai_surface_choice in
       2|api|api-key) set -- "$@" --surface=api ;;
-      *) set -- "$@" --surface=plan ;;
+      ''|1|plan|token-plan) set -- "$@" --surface=plan ;;
+      q|Q|quit|exit) info "cancelled"; return 0 ;;
+      *) die 'add: select plan or api, or cancel' ;;
     esac
   fi
   [ "$_cai_stdin" -eq 0 ] || set -- "$@" --stdin
-  cmd_add_key "$@"
+  cmd_add_key "$@" || return $?
 
   info ""
   status_one "$_cai_pick"
 }
 
+# A single writer resolves names against the current registry, verifies the
+# native operation and compensates failures. All argv/env fields are references
+# and policy metadata; the new secret travels only on stdin.
+_managed_credential_change() {
+  [ -n "${NODE_BIN:-}" ] || die 'key management requires Node.js'
+  CR_KEY_SOURCE_REVISION="$_key_source_revision" CR_KEY_PROVIDERS_DIR="$PROVIDERS_DIR" CR_KEY_MODE="$AUTH_MODE" CR_DECLARED_PLAN="${_DECLARED_PLAN_KEYS:-}" \
+  CR_DECLARED_API="${_DECLARED_API_KEYS:-}" CR_DECLARED_MAIN="${_DECLARED_AUTH_KEYS:-}" \
+  CR_DECLARED_PLUS="${_DECLARED_PLUS_KEYS:-}" CR_DECLARED_SINGLE="${_service:-}" \
+    "$NODE_BIN" "$LIB_DIR/credential-manager.js" "$ROOT_DIR" "$STATE_DIR" "$_p" "$1" "$2" "$3"
+}
+_managed_credential_add() {
+  if [ "$_secret_stdin" -eq 1 ]; then
+    _managed_credential_change "$1" add "$2"
+  else
+    _secret=$(_prompt_secret "$3") || die 'key input cancelled'
+    [ -n "$_secret" ] || die 'add: empty key; aborting'
+    printf '%s' "$_secret" | _managed_credential_change "$1" add "$2"
+    _managed_rc=$?
+    unset _secret
+    return "$_managed_rc"
+  fi
+}
+
+_load_key_provider() {
+  [ -n "${NODE_BIN:-}" ] || die 'key management requires Node.js'
+  # A user may wait at the prompt while another process imports an updated
+  # provider. Bind this operation to the source examined before the prompt.
+  _key_source_revision=$("$NODE_BIN" "$LIB_DIR/credential-registry.js" fingerprint "$ROOT_DIR" "$_p" "$PROVIDERS_DIR") || die 'cannot inspect key provider declaration'
+  load_provider "$_p"
+  _key_current_revision=$("$NODE_BIN" "$LIB_DIR/credential-registry.js" fingerprint "$ROOT_DIR" "$_p" "$PROVIDERS_DIR") || die 'cannot inspect key provider declaration'
+  [ "$_key_source_revision" = "$_key_current_revision" ] || die 'credential configuration changed; retry the operation'
+}
+
 cmd_add_key() {
   _p=$1; shift
-  load_provider "$_p"
+  case ${1:-} in -h|--help) usage_add; return 0 ;; esac
+  _load_key_provider
 
   if [ "${AUTH_MODE:-}" = "keypool" ] || [ "${AUTH_MODE:-}" = surfaces ]; then
     _surface=$(default_key_surface)
@@ -122,36 +158,11 @@ cmd_add_key() {
       esac
     done
 
-    _var= _existing= _declared=
     _resolve_pooled_surface "$_p" "$_surface" 1 || return $?
-    _new_registry=0
-    if [ -z "$_name" ]; then
-      _name=$(_first_missing_service "$_declared" || true)
-      if [ -z "$_name" ]; then
-        _name=$(_next_key_name "$_p-$_surface" "$_existing")
-        _new_registry=1
-      fi
-    elif ! _contains_word "$_existing" "$_name"; then
-      _new_registry=1
-    fi
-    _validate_service_name "$_name"
-
-    _secret=$(_read_managed_secret "$_secret_stdin" "Paste API key for $_name: ")
-    [ -n "$_secret" ] || die "add: empty key; aborting"
-
-    _keychain_put "$_name" "$_secret" || die "add: failed to store '$_name' in macOS Keychain"
-    unset _secret
-
-    [ "$_new_registry" -eq 0 ] || _registry_add "$_p" "$_surface" "$_name"
-
-    info "added '$_name' to $_surface surface of provider '$_p'"
-    if [ "$_new_registry" -eq 1 ]; then
-      info "  registered in $(provider_registry_file "$_p")"
-    else
-      info "  filled built-in Keychain service ($_var)"
-    fi
-    info "verify: crouter list $_p"
-    return
+    [ -z "$_name" ] || _validate_service_name "$_name"
+    _service=
+    _managed_credential_add "$_surface" "$_name" "Paste API key for ${_name:-$_p ($_surface)}: "
+    return $?
   fi
 
   _service=$(_single_key_service)
@@ -174,13 +185,8 @@ cmd_add_key() {
     esac
   done
 
-  _secret=$(_read_managed_secret "$_secret_stdin" "Paste API key for $_service ($_p): ")
-  [ -n "$_secret" ] || die "add: empty key; aborting"
-  _keychain_put "$_service" "$_secret" || die "add: failed to store '$_service' in macOS Keychain"
-  unset _secret
-
-  info "stored key for '$_p' in Keychain service '$_service'"
-  info "verify: crouter list $_p"
+  _validate_service_name "$_service"
+  _managed_credential_add single "$_service" "Paste API key for $_service ($_p): "
 }
 
 cmd_remove_key() {
@@ -189,7 +195,8 @@ cmd_remove_key() {
     '')        die "remove: name a provider (try: crouter remove <provider> --name <service>)" ;;
   esac
   _p=$1; shift
-  load_provider "$_p"
+  case ${1:-} in -h|--help) usage_remove; return 0 ;; esac
+  _load_key_provider
 
   if [ "${AUTH_MODE:-}" = "keypool" ] || [ "${AUTH_MODE:-}" = surfaces ]; then
     _surface=$(default_key_surface)
@@ -211,21 +218,15 @@ cmd_remove_key() {
     [ -n "$_name" ] || die "remove: --name is required (the keychain service name to remove)"
     _validate_service_name "$_name"
 
-    _var= _existing= _declared=
     _resolve_pooled_surface "$_p" "$_surface" 0 || return $?
-    _contains_word "$_existing" "$_name" || die "remove: service '$_name' is not in $_var"
-
+    _existing=$(_key_var_value "$_var")
+    case " $_existing " in *" $_name "*) ;; *) die "remove: service '$_name' is not in $_var" ;; esac
     if [ "$_yes" -eq 0 ]; then
       _confirm_tty "remove $_name from $_surface surface of $_p and delete the Keychain item? [y/N] " || return 0
     fi
-
-    _keychain_delete "$_name" || die "remove: failed to delete '$_name' from macOS Keychain"
-    if ! _contains_word "$_declared" "$_name"; then
-      _registry_remove "$_p" "$_surface" "$_name"
-    fi
-
-    info "removed '$_name' from $_surface surface of provider '$_p'"
-    return
+    _service=
+    _managed_credential_change "$_surface" remove "$_name"
+    return $?
   fi
 
   _service=$(_single_key_service)
@@ -244,8 +245,8 @@ cmd_remove_key() {
     _confirm_tty "delete Keychain item $_service for provider $_p? [y/N] " || return 0
   fi
 
-  _keychain_delete "$_service" || die "remove: failed to delete '$_service' from macOS Keychain"
-  info "removed Keychain item '$_service' for provider '$_p'"
+  _validate_service_name "$_service"
+  _managed_credential_change single remove "$_service"
 }
 
 _print_env_key_status() {
@@ -264,10 +265,13 @@ _print_env_key_status() {
 
 _print_kc_item_status() {
   _pkis_label=$1 _pkis_service=$2 _pkis_missing=$3 _pkis_padded=${4:-0}
-  if [ -n "$_pkis_service" ] && kc_has "$_pkis_service" >/dev/null 2>&1; then
-    _pkis_state='in Keychain'
-  else
-    _pkis_state=$_pkis_missing
+  _pkis_state=$_pkis_missing
+  if [ -n "$_pkis_service" ]; then
+    if kc_has "$_pkis_service" >/dev/null 2>&1; then
+      _pkis_state='in Keychain'
+    elif [ "$?" -eq 2 ]; then
+      _pkis_state='UNAVAILABLE (check Keychain)'
+    fi
   fi
   if [ "$_pkis_padded" -eq 1 ]; then
     printf '  - %-40s %s\n' "$_pkis_label" "$_pkis_state"

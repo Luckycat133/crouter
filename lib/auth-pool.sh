@@ -11,7 +11,9 @@ _collect_token_pool() {
   _POOL_COUNT=0
 
   if [ -n "$_ctp_env_name" ]; then
-    _ctp_val=$(printenv "$_ctp_env_name" 2>/dev/null || true)
+    _ctp_rc=0
+    _ctp_val=$(read_env_first "$_ctp_env_name") || _ctp_rc=$?
+    [ "$_ctp_rc" -ne 2 ] || die "provider '$PROVIDER_NAME': invalid credential in environment reference '$_ctp_env_name'"
     if [ -n "$_ctp_val" ]; then
       _POOL_TOKENS=$_ctp_val
       _POOL_FIRST_TOKEN=$_ctp_val
@@ -19,7 +21,7 @@ _collect_token_pool() {
     fi
   fi
   for _ctp_ref in $_ctp_refs; do
-    _ctp_val=$(kc_get "$_ctp_ref" || true)
+    _ctp_val=$(_resolve_keychain_token "$_ctp_ref") || die "provider '$PROVIDER_NAME': credential '$_ctp_ref' unavailable or invalid; check Keychain"
     if [ -z "$_ctp_val" ]; then
       [ "$_ctp_require_kc" -eq 0 ] || die "keychain item '$_ctp_ref' not found (provider '$PROVIDER_NAME')"
       continue
@@ -170,7 +172,7 @@ _launch_keypool_proxy() {
 start_surface_pool() {
   [ -n "$NODE_BIN" ] || die "node not found; surface keypool cannot start"
   resolve_surface_tokens
-  _cands=$(build_surface_candidates)
+  _cands=$(build_surface_candidates) || die "provider '$PROVIDER_NAME': cannot construct valid credential candidates"
   [ "$_cands" != "[]" ] || die "provider '$PROVIDER_NAME': no usable surface candidates"
 
   _launch_keypool_proxy "$_cands" || die "surface keypool failed to start (provider '$PROVIDER_NAME')"
@@ -180,25 +182,28 @@ start_surface_pool() {
 _surface_available() {
   _env_name=$1
   _refs=$2
+  _sa_strict=${3:-0} _sa_rc=1
   if read_env_first "$_env_name" >/dev/null; then
-    return 0
-  fi
+    [ "$_sa_strict" -eq 1 ] || return 0
+    _sa_rc=0
+  else [ "$?" -eq 1 ] || return 2; fi
   for _ref in $_refs; do
     if kc_has "$_ref" >/dev/null 2>&1; then
-      return 0
-    fi
+      [ "$_sa_strict" -eq 1 ] || return 0
+      _sa_rc=0
+    else [ "$?" -eq 1 ] || return 2; fi
   done
-  return 1
+  return "$_sa_rc"
 }
 
 surface_state() {
   _state=""
-  if _surface_available "${PLAN_KEY_ENV:-}" "${PLAN_KEYS:-}"; then
+  if _surface_available "${PLAN_KEY_ENV:-}" "${PLAN_KEYS:-}" 1; then
     _state=plan
-  fi
-  if _surface_available "${API_KEY_ENV:-}" "${API_KEYS:-}"; then
+  else [ "$?" -eq 1 ] || return 2; fi
+  if _surface_available "${API_KEY_ENV:-}" "${API_KEYS:-}" 1; then
     _state="${_state:+$_state+}api"
-  fi
+  else [ "$?" -eq 1 ] || return 2; fi
   printf '%s' "$_state"
 }
 
@@ -231,7 +236,7 @@ start_keypool() {
   [ -n "${AUTH_KEYS:-}" ] || die "provider '$PROVIDER_NAME': AUTH_MODE=keypool requires AUTH_KEYS"
 
   resolve_keypool_tokens 0
-  _cands=$(build_legacy_keypool_candidates)
+  _cands=$(build_legacy_keypool_candidates) || die "provider '$PROVIDER_NAME': cannot construct valid credential candidates"
 
   _launch_keypool_proxy "$_cands" || die "keypool proxy failed to start (provider '$PROVIDER_NAME')"
   _ntargets=1

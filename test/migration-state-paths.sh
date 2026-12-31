@@ -18,7 +18,7 @@ const input = require('node:crypto').randomBytes(24).toString('hex') + '\n';
 function fixture(name) {
     const root = path.join(tmp, name);
     for (const dir of ['bin', 'lib', 'providers', 'home']) fs.mkdirSync(path.join(root, dir), {recursive: true});
-    for (const file of ['bin/crouter', 'lib/device-migration.js', 'lib/migration-archive.js', 'lib/migration-store.js']) {
+    for (const file of ['bin/crouter', 'lib/device-migration.js', 'lib/migration-archive.js', 'lib/migration-store.js', 'lib/credential-registry.js', 'lib/credential-lock.js']) {
         fs.copyFileSync(path.join(process.env.ROOT_DIR, file), path.join(root, file));
     }
     return root;

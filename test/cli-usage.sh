@@ -92,7 +92,9 @@ list --all
 list keys
 doctor
 add
+add demo
 remove
+remove demo
 provider
 provider show
 config

@@ -20,6 +20,32 @@ Read when changing provider declarations, credential resolution, launch isolatio
 
 `lib/auth.sh` and `lib/key-mgmt.sh` resolve credentials without printing secrets. User-added Keychain service references belong in mode-600 `.state/keypools/<provider>.tsv`, not provider source. `lib/launch.sh` injects only the matching auth shape into the isolated environment. Any nonempty `KEYPOOL_URL` means the local proxy owns upstream auth.
 
+Key management captures resolved declarations before the registry merge, not a
+second parser of the provider's quoting or shell expressions. The shared
+`credential-registry.js` reader accepts complete final TSV rows with or without
+an ending newline, rejects malformed/linked files and cross-surface duplicate
+bindings, and is also used by migration validation. `credential-manager.js`
+serializes name allocation and the full native/metadata change under the
+checkout's private writer lock. It rechecks the selected source, rejects
+foreign registry/known declared service bindings and unknown existing native
+items, stages bounded mode-600 metadata, verifies native secret and metadata
+readback and reverses only its own installed bytes on failure. A failed native
+command is an attempted mutation, not proof that no credential changed.
+Migration imports share that writer lock and track attempted native writes.
+An interrupted writer or unverifiable compensation leaves the lock intact for
+explicit recovery; unrelated checkouts and external credential managers are
+outside this cooperative lock. Foreign provider declarations are inventoried
+statically without executing other providers; the selected provider's actual
+resolved declarations remain authoritative.
+
+Credential lookup distinguishes absent from inaccessible/corrupt. The normal
+launcher, directory and unified-route consumers do not reinterpret a denied or
+invalid credential as an empty optional slot. Pool transport validates a single
+HTTP token before joining references and never splits Unicode whitespace into
+additional candidates. Presence-only views remain metadata-only; an unavailable
+credential is not evidence of a missing or expired entitlement.
+
+
 `lib/assets.sh` renders a mode-600 temporary MCP config and activates only the matching namespaced session assets. Cleanup removes the temporary file. Preserve the strict-profile default and existing explicit user overrides; do not install these assets globally.
 
 `MODEL_SETUP` resolves model-specific service, endpoint, effort, and asset choices without I/O. `bin/crouter` seals model identity, tiers, limits and asset requirements before obtaining credentials. `--plan` prints a redacted view of the same launch configuration.

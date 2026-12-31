@@ -22,19 +22,51 @@ _append_provider_key() {
     AUTH_KEYS) AUTH_KEYS=$_apk_current ;; PLUS_KEYS) PLUS_KEYS=$_apk_current ;;
   esac
 }
+# Declarations are captured after the trusted provider source has evaluated,
+# before merging registry rows. Key management must not re-parse shell text.
+_normalize_key_refs() (
+  set -f
+  _nkr_out=
+  for _nkr_service in $1; do
+    case $_nkr_service in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:@+-]*) exit 1 ;; esac
+    [ "${#_nkr_service}" -le 256 ] || exit 1
+    case " $_nkr_out " in *" $_nkr_service "*) continue ;; esac
+    _nkr_out="${_nkr_out:+$_nkr_out }$_nkr_service"
+  done
+  printf '%s' "$_nkr_out"
+)
+_validate_key_surface_bindings() {
+  case ${AUTH_MODE:-} in
+    surfaces) _vks_first=$PLAN_KEYS _vks_second=$API_KEYS ;;
+    keypool) _vks_first=$PLUS_KEYS _vks_second=$AUTH_KEYS ;;
+    *) return 0 ;;
+  esac
+  for _vks_service in $_vks_first; do
+    case " $_vks_second " in *" $_vks_service "*) die 'provider Keychain service is bound to multiple surfaces' ;; esac
+  done
+}
 _load_provider_registry() {
   _lpr_file=$(provider_registry_file "$1") || return 0
-  [ -f "$_lpr_file" ] || return 0
+  _lpr_dir=${_lpr_file%/*}
+  if [ -L "$_lpr_dir" ] || { [ -e "$_lpr_dir" ] && [ ! -d "$_lpr_dir" ]; }; then
+    die 'invalid key registry directory'
+  fi
+  [ -e "$_lpr_file" ] || [ -L "$_lpr_file" ] || return 0
+  _lpr_node=${NODE_BIN:-$(command -v node 2>/dev/null || true)}
+  [ -n "$_lpr_node" ] || die 'key registry requires Node.js'
+  _lpr_rows=$("$_lpr_node" "${LIB_DIR:-$ROOT_DIR/lib}/credential-registry.js" read "$_lpr_file") || die 'cannot read provider key registry'
   while IFS='	' read -r _lpr_surface _lpr_service; do
     [ -n "$_lpr_surface$_lpr_service" ] || continue
     case $_lpr_surface in
       plan) [ "${AUTH_MODE:-}" = surfaces ] && [ -n "${PLAN_URL:-}" ] || die "plan key without plan surface"; _append_provider_key PLAN_KEYS "$_lpr_service" ;;
       api) [ "${AUTH_MODE:-}" = surfaces ] && [ -n "${API_URL:-}" ] || die "API key without API surface"; _append_provider_key API_KEYS "$_lpr_service" ;;
       main) [ "${AUTH_MODE:-}" = keypool ] || die "legacy main key for non-keypool provider"; _append_provider_key AUTH_KEYS "$_lpr_service" ;;
-      plus) [ "${AUTH_MODE:-}" = keypool ] || die "legacy plus key for non-keypool provider"; _append_provider_key PLUS_KEYS "$_lpr_service" ;;
+      plus) [ "${AUTH_MODE:-}" = keypool ] && [ -n "${PLUS_URL:-}" ] || die "legacy plus key without plus surface"; _append_provider_key PLUS_KEYS "$_lpr_service" ;;
       *) die "provider registry contains unknown surface" ;;
     esac
-  done < "$_lpr_file"
+  done <<EOF
+$_lpr_rows
+EOF
 }
 provider_disabled() {
   case " ${CROUTER_DISABLED_PROVIDERS:-} " in
@@ -81,7 +113,21 @@ load_provider() {
       local_models_catalog || die 'Could not read local model catalog'
       ;;
   esac
+  _DECLARED_PLAN_KEYS= _DECLARED_API_KEYS= _DECLARED_AUTH_KEYS= _DECLARED_PLUS_KEYS=
+  case $AUTH_MODE in
+    surfaces)
+      PLAN_KEYS=$(_normalize_key_refs "$PLAN_KEYS") || die 'invalid declared plan key service'
+      API_KEYS=$(_normalize_key_refs "$API_KEYS") || die 'invalid declared API key service'
+      _DECLARED_PLAN_KEYS=$PLAN_KEYS _DECLARED_API_KEYS=$API_KEYS
+      ;;
+    keypool)
+      AUTH_KEYS=$(_normalize_key_refs "$AUTH_KEYS") || die 'invalid declared main key service'
+      PLUS_KEYS=$(_normalize_key_refs "$PLUS_KEYS") || die 'invalid declared plus key service'
+      _DECLARED_AUTH_KEYS=$AUTH_KEYS _DECLARED_PLUS_KEYS=$PLUS_KEYS
+      ;;
+  esac
   _load_provider_registry "$_name"
+  _validate_key_surface_bindings
   # Runtime-owned catalog defaults for local/native backends. Do not replace
   # their installed model IDs with public-cloud marketing names.
   if [ -z "$MODELS_DISCOVERY" ]; then

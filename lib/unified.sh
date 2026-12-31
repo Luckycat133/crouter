@@ -40,14 +40,14 @@ build_all_routes() {
         resolve_keypool_tokens 1
         _surface_candidates=$(build_legacy_keypool_candidates) || exit 1
       fi
-      _api_key=$(resolve_explicit_api_token)
+      _api_key=$(resolve_explicit_api_token) || exit 1
       if [ -z "$_api_key" ] && [ -z "${API_KEY_REF:-}" ]; then
-        _api_key=$(resolve_mode_token)
+        _api_key=$(resolve_mode_token) || exit 1
       fi
       if [ -z "$_api_key" ] && [ "$AUTH_MODE" = static ]; then
         _api_key=static-placeholder
       fi
-      _def_token=$(resolve_default_account_token)
+      _def_token=$(resolve_default_account_token) || exit 1
       _te=
       if [ "$AUTH_MODE" = none ]; then
         _ifs=$IFS; IFS='

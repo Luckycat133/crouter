@@ -17,7 +17,7 @@ provider_status() {
     printf unknown
     return 0
   fi
-  if check_auth; then printf ready; else printf no-key; fi
+  if check_auth; then printf ready; elif [ "$?" -eq 2 ]; then printf credential-unavailable; else printf no-key; fi
 }
 provider_scan() {
   _ps_dir=$1 _ps_kind=$2
@@ -67,7 +67,7 @@ status_one() (
     _auth=ok
     if is_dual_source; then _auth="ok($(dual_source_state))"; fi
     if is_surface_provider; then _auth="ok($(surface_state))"; fi
-  else _auth=MISSING; fi
+  elif [ "$?" -eq 2 ]; then _auth=UNAVAILABLE; else _auth=MISSING; fi
   case ${NATIVE_BACKEND:-} in
     bedrock|vertex) _auth=UNVERIFIED ;;
     foundry)
@@ -103,6 +103,10 @@ status_one() (
     if [ -z "$_doctor_node" ] || [ ! -f "$_doctor_node" ] || [ ! -x "$_doctor_node" ]; then
       _status=1; info "FAIL  node unavailable; install Node.js or set NODE_BIN in config.sh to an executable Node binary, then retry crouter doctor '$1'"
     fi
+  fi
+  if [ "$_auth" = UNAVAILABLE ]; then
+    _status=1
+    [ "${2:-0}" -eq 0 ] || info "next: check Keychain access or invalid credential environment for '$1'; no fallback was assumed"
   fi
   if [ "$_auth" = MISSING ]; then
     _status=1
@@ -164,7 +168,7 @@ cmd_doctor_overview() {
     done
     rm -rf "$_dr"; return 0
   }
-  _total=0 _missing=0 _down=0
+  _total=0 _missing=0 _down=0 _unavailable=0
   for _n in $(provider_names); do
     [ -f "$_dr/$_n" ] || continue
     IFS= read -r _line < "$_dr/$_n" || continue
@@ -172,6 +176,7 @@ cmd_doctor_overview() {
     _total=$((_total + 1))
     case $_line in
       *auth:MISSING*) _key=0; _missing=$((_missing + 1)) ;;
+      *auth:UNAVAILABLE*) _key=0; _unavailable=$((_unavailable + 1)) ;;
       *health:DOWN*) _key=1; _down=$((_down + 1)) ;;
       *) _key=2 ;;
     esac
@@ -180,11 +185,12 @@ cmd_doctor_overview() {
   rm -rf "$_dr"; _dr=
   _summary="$_total total"
   [ "$_missing" -eq 0 ] || _summary="$_summary — $_missing without a credential"
+  [ "$_unavailable" -eq 0 ] || _summary="$_summary, $_unavailable with unavailable credentials"
   [ "$_down" -eq 0 ] || _summary="$_summary, $_down with a failing health check"
   info "Providers ($_summary)"
   sort -k1,1n -k2,2 "$_pending" | cut -f2-
   rm -f "$_pending"; _pending=
-  if [ "$_missing" -gt 0 ] || [ "$_down" -gt 0 ]; then
+  if [ "$_missing" -gt 0 ] || [ "$_unavailable" -gt 0 ] || [ "$_down" -gt 0 ]; then
     info ''; info "next: 'crouter doctor <provider>' explains one in detail"
     [ "$_down" -eq 0 ] || info "      'crouter <provider>' runs the startup hook that health checks do not start"
   fi
@@ -208,14 +214,14 @@ cmd_provider_show() {
       printf '  API URL:   %s\n    type:    %s\n    key env: %s\n    keychain: %s\n    model:   %s\n' "$API_URL" "${API_AUTH_TYPE:-bearer}" "${API_KEY_ENV:-<unset>}" "${API_KEYS:-<none>}" "${API_MODEL:-$MODEL}"
       printf '    tiers:   opus=%s sonnet=%s haiku=%s subagent=%s\n' "${API_MODEL_OPUS:-${API_MODEL:-$MODEL_OPUS}}" "${API_MODEL_SONNET:-${API_MODEL:-$MODEL_SONNET}}" "${API_MODEL_HAIKU:-${API_MODEL:-$MODEL_HAIKU}}" "${API_MODEL_SUBAGENT:-${API_MODEL:-$MODEL_SUBAGENT}}"
     fi
-    printf '  live now:  %s\n' "$(_s=$(surface_state); printf '%s' "${_s:-<none configured>}")"
+    printf '  live now:  %s\n' "$(_s=$(surface_state) || _s='<credentials unavailable>'; printf '%s' "${_s:-<none configured>}")"
   elif is_dual_source; then
     if [ -n "${DEFAULT_TOKEN_ENV:-}" ]; then
       printf 'auth:        dual-source (default account first, API key on 401/402/403/429)\n'
       printf '  default:   %s\n    type:    %s\n    token:   $%s\n' "${DEFAULT_URL:-$BASE_URL}" "${DEFAULT_AUTH_TYPE:-bearer}" "$DEFAULT_TOKEN_ENV"
     else printf 'auth:        api key\n'; fi
     printf '  api:       %s\n    type:    %s\n    key:     $%s\n' "${API_URL:-$BASE_URL}" "${API_AUTH_TYPE:-x-api-key}" "${API_KEY_ENV:-<unset>}"
-    printf '  live now:  %s\n' "$(_s=$(dual_source_state); printf '%s' "${_s:-<none configured>}")"
+    printf '  live now:  %s\n' "$(_s=$(dual_source_state) || _s='<credentials unavailable>'; printf '%s' "${_s:-<none configured>}")"
   else
     printf 'auth:        %s\n' "$AUTH_MODE"
     case $AUTH_MODE in

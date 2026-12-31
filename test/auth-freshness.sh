@@ -25,7 +25,7 @@ cat > "$FAKE_BIN/security" <<'EOF'
 #!/bin/sh
 [ "$1" = find-generic-password ] || exit 2
 printf 'called\n' >> "$KEYCHAIN_CALLS_FILE"
-[ "$(cat "$KEYCHAIN_STATE_FILE")" = present ]
+[ "$(cat "$KEYCHAIN_STATE_FILE")" = present ] || exit 44
 EOF
 cat > "$FAKE_BIN/claude" <<'EOF'
 #!/bin/sh

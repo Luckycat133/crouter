@@ -66,7 +66,7 @@ Requirements:
 
 - [Claude Code v2.1.280+](https://code.claude.com/docs/en/model-config) for the
   Opus 5.5 preset
-- Node.js (for the local keypool and unified gateway)
+- Node.js (for key management, the local keypool and unified gateway)
 - macOS Keychain's `security` command when using Keychain credentials
 - `uvx` only for the MiniMax Token Plan MCP
 
@@ -428,11 +428,27 @@ service names, and tier maps without revealing secrets.
 
 ### Key management
 
-`crouter add` stores only the secret in macOS Keychain. The first key fills the
+`crouter add` stores the secret in macOS Keychain; registry files contain only service names. The first key fills the
 provider's built-in service; subsequent keys get names such as
 `minimax-plan-2` in a mode-600 registry under `.state/keypools/`. Provider files
 are never edited, so an upgrade cannot overwrite the user's pool. Use `--name`
-for a stable service name and `--stdin` with a password manager or CI.
+for a stable service name and `--stdin` with a password manager or CI. The
+input must be one nonempty HTTP credential, with or without a final newline;
+whitespace or control characters are rejected instead of splitting a key into
+multiple candidates. An env-only provider without a declared Keychain fallback
+must be configured through its environment, not `crouter add`.
+
+Key operations serialize name allocation, verified Keychain changes and atomic
+registry updates within the checkout. An existing service bound to another
+surface/provider (or an otherwise unknown existing Keychain item) cannot be
+claimed by a new binding. If a native write or metadata commit fails, the
+operation verifies compensation before reporting the original state restored.
+An interrupted writer or unverifiable rollback leaves the private
+`.state/.credential-write.lock` in place for inspection; it is not silently
+reclaimed. Inspect Keychain and the indicated registry before retrying, and
+only clear the lock once no writer is active and the state is reconciled.
+The lock also covers migration imports in this checkout; unrelated checkouts
+and external Keychain applications are not coordinated.
 
 Interactive `crouter add` asks once for the provider API key with terminal echo
 disabled. With no provider argument it first shows the providers whose
@@ -448,6 +464,9 @@ short-lived macOS Keychain command.
 For a provider with both surfaces, candidate order is plan environment key,
 plan Keychain pool, API environment key, then API Keychain pool. `crouter list
 keys <provider>` reports which references exist without printing their values.
+A denied Keychain lookup or damaged portable store is unavailable, not absent.
+The launcher fails closed instead of assuming a denied plan has no key and
+switching to the API surface; `doctor` distinguishes that state from a missing key.
 
 ### Failover behavior
 
