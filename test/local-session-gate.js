@@ -60,14 +60,22 @@ async function makeWorker(options={}) {
   const filename=options.failed?'failed':'backend.json';
   const record=options.rawRecord ?? {url:options.backendURL??url,context:options.context===undefined?cap:options.context,
     model:options.model??model,service:options.service};
-  fs.writeFileSync(path.join(dir,'worker.js'),`const fs=require('node:fs');
-    const [started,release,stopped,output,record]=process.argv.slice(2);
+  fs.writeFileSync(path.join(dir,'worker.js'),`const fs=require('node:fs'),{spawn,execFileSync}=require('node:child_process');
+    const [started,release,stopped,output,raw,mode,patch]=process.argv.slice(2);
+    let record=raw,adapter;
+    if(mode==='songe-dynamic'&&raw!=='failed'){
+      const value=JSON.parse(raw);
+      adapter=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});
+      const stamp=pid=>execFileSync('ps',['-p',String(pid),'-o','lstart='],{encoding:'utf8',env:{...process.env,LC_ALL:'C',LANG:'C'}}).trim();
+      value.adapter={pid:adapter.pid,parent:process.pid,stamp:stamp(adapter.pid),parentStamp:stamp(process.pid),role:'adapter',url:value.url,model:value.model,...JSON.parse(patch)};
+      record=JSON.stringify(value);
+    }
     let published=false;const timer=setInterval(()=>{if(!published&&fs.existsSync(release)){
       published=true;fs.writeFileSync(output+'.tmp',record);fs.renameSync(output+'.tmp',output);}},10);
-    process.on('SIGTERM',()=>{clearInterval(timer);fs.writeFileSync(stopped,'stopped');process.exit(0);});
+    process.on('SIGTERM',()=>{clearInterval(timer);const finish=()=>{fs.writeFileSync(stopped,'stopped');process.exit(0);};if(adapter&&adapter.exitCode===null&&adapter.signalCode===null){adapter.once('close',finish);adapter.kill('SIGTERM');}else finish();});
     fs.writeFileSync(started,'started');
   `);
-  const worker=child([path.join(dir,'worker.js'),started,release,stopped,path.join(dir,filename),options.failed?'failed':JSON.stringify(record)]);
+  const worker=child([path.join(dir,'worker.js'),started,release,stopped,path.join(dir,filename),options.failed?'failed':JSON.stringify(record),options.mode??'',JSON.stringify(options.adapterPatch??{})]);
   await until(()=>fs.existsSync(started), 'worker did not install cleanup handler');
   const registration={pid:worker.pid,parent:process.pid,stamp:psStamp(worker.pid),parentStamp:psStamp(process.pid),role:'worker'};
   atomic(path.join(dir,'worker.json'),options.registrationPatch ? {...registration,...options.registrationPatch} : registration);
@@ -138,6 +146,7 @@ async function releasedResponse(item,body='private-body') {
     [{context:null,cap:null},207], [{context:524288,cap:null},207], [{context:null},207],
     ...[0,false,'524288'].map(context=>[{context,cap:null},503]),
     [{mode:'songe-dynamic',service:'songe'},207],
+    ...[{stamp:'wrong-birth'},{parent:1},{role:'worker'},{url:'http://127.0.0.1:1'}].map(adapterPatch=>[{mode:'songe-dynamic',service:'songe',adapterPatch},503]),
     ...['https://127.0.0.1:1234','http://example.com:1234','http://user:pass@127.0.0.1:1234','http://127.0.0.1:1234/private','http://127.0.0.1:1234?query=1','http://127.0.0.1:1234#fragment'].map(backendURL=>[{mode:'songe-dynamic',service:'songe',backendURL},503]),
     ...[{mode:'songe-dynamic',service:'other'},{mode:'songe-dynamic',service:'songe',model:'other-model'},{backendURL:'http://127.0.0.1:1'},{context:2097152,mode:'songe-dynamic',service:'songe'}].map(options=>[options,503]),
   ]){

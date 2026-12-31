@@ -133,6 +133,14 @@ let server,songeServer;const sockets=new Set();
     assert.equal(separate.context_length,65536);
     assert.equal(separate.max_output_tokens,8192);
   }
+  responseRows=[{id:'songe/conflicted',root:'publisher/first'},{id:'songe/conflicted',root:'publisher/second'},{id:'songe/valid',root:'publisher/valid'}];
+  const ambiguousSonge=await run({CROUTER_DISABLED_PROVIDERS:'ollama'});
+  assert.equal(ambiguousSonge.code,0,ambiguousSonge.stderr);
+  const ambiguousPayload=JSON.parse(ambiguousSonge.stdout);
+  assert.deepEqual(ambiguousPayload.incompleteProviders,['songe']);
+  assert.ok(!ambiguousPayload.models.some(row=>['songe/publisher/first','songe/publisher/second'].includes(row.id)));
+  assert.ok(ambiguousPayload.models.some(row=>row.id==='songe/publisher/valid'));
+  responseRows=sameModelRows;
   const beforeSonge=songeCalls.length;
   const disabledMany=await run({OLLAMA_MODELS_URL:url,CROUTER_DISABLED_PROVIDERS:'ollama songe splash'});
   assert.equal(disabledMany.code,0,disabledMany.stderr);

@@ -79,10 +79,10 @@ const req=http.request(new URL('/v1/messages',process.env.ANTHROPIC_BASE_URL),{m
   assert.match(wrong.stderr,/not exposed/);assert.equal(calls.filter(x=>x.path==='/v1/chat/completions').length,2,'unknown model never remapped to configured alias');
   const remote=await run(['--plan'],{SONGE_URL:'https://example.invalid'});assert.notEqual(remote.code,0);assert.equal(calls.length,count+2);
   const failedNode=path.join(home,'failed-node');
-  fs.writeFileSync(failedNode,`#!${process.execPath}\n`+String.raw`
-if(process.argv[2].endsWith('/anthropic-openai-proxy.mjs')){process.stderr.write('owned-adapter-failure-fixture\n');process.exit(9);}
-const r=require('node:child_process').spawnSync(process.execPath,process.argv.slice(2),{stdio:'inherit'});process.exit(r.status??1);
-`,{mode:0o700});
+  // Keep the actual child relationship for every other Node operation.
+  // The fixture fails only the dedicated adapter serve entry point.
+  const quote=value=>"'"+value.replaceAll("'","'\\''")+"'";
+  fs.writeFileSync(failedNode,`#!/bin/sh\ncase "$1" in */songe-adapter.mjs) if [ "${'$'}{2:-}" = serve ]; then printf '%s\n' owned-adapter-failure-fixture >&2; exit 9; fi ;; esac\nexec ${quote(process.execPath)} "$@"\n`,{mode:0o700});
   const failed=await run(['--once','-p','test'],{NODE_BIN:failedNode});assert.notEqual(failed.code,0);
   const diagnostic=failed.stderr.match(/inspect ([^\n]+\/adapter\.log)/)?.[1];assert.ok(diagnostic,failed.stderr);
   assert.match(fs.readFileSync(diagnostic,'utf8'),/owned-adapter-failure-fixture/,'failed startup keeps its actionable diagnostic');

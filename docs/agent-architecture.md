@@ -482,7 +482,27 @@ preserve prior public metadata instead of deleting configured model rows.
 
 Songe `root` metadata identifies the native learner separately from its public
 routing `id`. Resolve this binding only during `PRE_START`, retaining no-I/O
-`MODEL_SETUP` and planning. Catalog exports use the native identity; the private
-protocol adapter uses the public alias. Each runtime context ceiling is positive
-model metadata clamped to any smaller sealed context ceiling. Unknown metadata
-does not establish a context limit or trainability.
+`MODEL_SETUP` and planning. `songe-metadata.js` reads bounded loopback service
+and catalog metadata, rejects ambiguous public IDs and conflicting roots,
+and verifies the installation identity across the snapshot. Catalog exports
+use the native identity and mark ambiguous rows incomplete; the private
+protocol adapter uses exactly the resolved public alias. Invalid origins
+cannot become remote discovery endpoints.
+
+An explicit serve-only Splash binding verifies the resolved public learner's
+configuration and active version before acquiring its native lease, then
+rechecks the same installation/alias/version after the load. Missing or
+redirected active-version evidence is not permission to serve a learned
+adapter. Shared Splash port planning preserves configured sources and distinct
+listener ports. Native and catalog context limits are intersected with any
+smaller sealed client ceiling without mutating the sealed launch plan.
+Unknown metadata does not establish a context limit or trainability.
+
+`songe-adapter.mjs` owns its listener from socket allocation through cleanup.
+It binds loopback port zero directly, publishes readiness only for its exact
+parent-registered child and model/alias/upstream binding, and does not inherit
+an earlier MLX provider's allow-any-model policy. Parent death closes the
+private adapter and its active transports. For interactive startup the shared
+wait gate receives the worker-owned adapter's birth record with its endpoint;
+both the worker and adapter must still be live at dispatch. A dead child
+cannot donate a recycled listener to the current Claude session.

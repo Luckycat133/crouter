@@ -2,22 +2,8 @@
 # Splash's native Anthropic Messages API; no protocol or inference adapter.
 PROVIDER_NAME="splash"
 PROVIDER_DESC="Local Splash models with automatic defaults and model profiles"
-_splash_inkling_port=${SPLASH_INKLING_PORT:-11570}
-_splash_qwen36_port=${SPLASH_QWEN36_PORT:-11571}
-_splash_qwen38_port=${SPLASH_QWEN38_PORT:-11572}
-_splash_qwen38_huihui_port=${SPLASH_QWEN38_HUIHUI_PORT:-11573}
-_splash_inkling_unbound_port=${SPLASH_INKLING_UNBOUND_PORT:-11574}
-_splash_qwen4_port=${SPLASH_QWEN4_PORT:-11577}
-_splash_validate_port() {
-  case $1 in ''|0*|*[!0-9]*|??????*) die 'Splash ports must be integers from 1 to 65535' ;; esac
-  [ "$1" -gt 0 ] && [ "$1" -le 65535 ] || die 'Splash ports must be integers from 1 to 65535'
-}
-_splash_seen_ports=" "
-for _splash_port in "$_splash_inkling_port" "$_splash_qwen36_port" "$_splash_qwen38_port" "$_splash_qwen38_huihui_port" "$_splash_inkling_unbound_port" "$_splash_qwen4_port"; do
-  _splash_validate_port "$_splash_port"
-  case $_splash_seen_ports in *" $_splash_port "*) die 'Splash model ports must be distinct' ;; esac
-  _splash_seen_ports="$_splash_seen_ports$_splash_port "
-done
+. "$ROOT_DIR/lib/splash-runtime.sh"
+splash_port_plan
 BASE_URL="http://127.0.0.1:$_splash_inkling_port"
 MODEL="inkling-2-mini"
 CONTEXT_TOKENS="1010000"
@@ -34,7 +20,6 @@ CLAUDE_CODE_AUTO_MODE_SERVER=0
 API_TIMEOUT_MS=1800000
 CLAUDE_STREAM_IDLE_TIMEOUT_MS=1800000
 CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS=1800000"
-. "$ROOT_DIR/lib/splash-runtime.sh"
 MODEL_SETUP=splash_model_plan
 PRE_START='splash_start'
 POST_STOP='splash_stop'

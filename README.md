@@ -1084,13 +1084,26 @@ adapter has a private session port; `crouter all` does not run that lifecycle.
 Keep `songe` in `CROUTER_ALL_EXCLUDE_PROVIDERS` when using the unified gateway.
 
 Configure `SONGE_URL` (default `http://127.0.0.1:7613`) and `SONGE_MODEL` in
-your local `config.sh`. Songe catalogs may publish an internal `id` together
+your local `config.sh`. The endpoint must be a credential-free HTTP
+`127.0.0.1` origin with an explicit port; an invalid origin cannot trigger
+remote model discovery. Songe catalogs may publish an internal `id` together
 with its native learner `root` and positive `context_length`. crouter resolves
-that binding at startup, keeps the native model name in Claude usage, and
-uses that model's context limit without increasing a smaller planned limit.
-Planning and save-only operations do not contact or load Songe. Ambiguous or
-conflicting bindings fail instead of selecting a different model. The legacy
-`SONGE_UPSTREAM_MODEL` remains available for a configured default alias.
+that binding from one bounded service/catalog snapshot, checks that the
+installation has not changed, keeps the native model name in Claude usage,
+and uses that model's context limit without increasing a smaller planned
+limit. Planning and save-only operations do not contact or load Songe.
+Conflicting roots and duplicate public IDs fail instead of selecting a
+different learner; passive inventory marks ambiguous rows incomplete.
+The legacy `SONGE_UPSTREAM_MODEL` remains available for a configured default
+alias.
+
+Each Songe session's adapter binds its own kernel-assigned loopback port,
+not an ephemeral port probed and released by a different process.
+The original launcher verifies the adapter's registration, birth, public
+alias and upstream identity. A lost local worker or adapter invalidates the
+interactive wait gate even if another listener reuses its old port. Adapter
+cleanup stops only the registered child and does not inherit an unrelated
+MLX provider's allow-any-model policy.
 
 For native Deep Dream, configure Songe's own supported training and adapter
 serving backend, leaving `SONGE_SPLASH_MODEL` empty. Each learner owns its base,
@@ -1101,11 +1114,19 @@ are separate results. A native MLX adapter server can apply a learned adapter;
 this does not imply the direct Splash route applies that adapter too.
 
 For the optional **serve-only Splash binding**, set `SONGE_SPLASH_MODEL` to the
-native model and bind `SONGE_UPSTREAM_MODEL` to its alias in Songe. The launcher
-verifies that binding before acquiring a Splash lease. `SONGE_PYTHON` and
-`SONGE_CONFIG_FILE` select the checker. crouter does not install or globally
-reconfigure Songe, change other agents' providers, or take over an unrelated
-model server.
+native model and either use its exact catalog root binding or set
+`SONGE_UPSTREAM_MODEL` to its configured Songe alias. The launcher resolves
+the final alias before checking the local TOML and active learner version,
+then rechecks the same installation and learner after a cold Splash load.
+Missing, redirected or ambiguous active-version metadata is not proof of
+serve-only mode and is rejected before exposing a Splash-backed session.
+The configured `SPLASH_*_PORT` settings use the same six-port validation as
+direct Splash. The runtime window is the intersection of the sealed client
+ceiling, known Songe catalog ceilings and actual native Splash capacity; a
+native helper cannot widen a smaller Songe limit. `SONGE_PYTHON` and
+`SONGE_CONFIG_FILE` select the local config checker. crouter does not install
+or globally reconfigure Songe, change other agents' providers, or take over
+an unrelated model server.
 
 This Splash binding uses **Quick Dream**: Songe records conversations,
 reads user corrections and lasting preferences in idle periods, and adds

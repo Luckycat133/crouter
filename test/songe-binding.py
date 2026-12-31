@@ -39,6 +39,10 @@ class BindingTests(unittest.TestCase):
             with self.subTest(version=version):
                 with self.assertRaises(ValueError): binding.check_version({'models': [{'id': alias, 'version': version}]}, alias)
         with self.assertRaises(ValueError): binding.check_version({'models': [{'id': 'other', 'version': None}]}, alias)
+        with self.assertRaises(ValueError): binding.check_version({'models': [{'id': alias}]}, alias)
+        with self.assertRaises(ValueError): binding.check_version({'models': [
+            {'id': alias, 'version': None}, {'id': alias, 'version': {'kind': 'mlx-adapter'}}]}, alias)
+        with self.assertRaises(ValueError): binding.check_version({'models': [{'id': alias, 'version': None}] * 2049}, alias)
 
 
 if __name__ == '__main__': unittest.main()

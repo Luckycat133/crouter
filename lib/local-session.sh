@@ -76,11 +76,21 @@ local_session_worker() {
   fi
   "$NODE_BIN" -e '
     const fs=require("fs"),path=require("path");
-    const [dir,url,context,model,service]=process.argv.slice(1);
-    const file=path.join(dir,"backend.json");
-    fs.writeFileSync(file+".tmp",JSON.stringify({url,context:context?Number(context):null,model,service}),{mode:0o600});
+    const [dir,url,context,model,service,adapterFile]=process.argv.slice(1);
+    const file=path.join(dir,"backend.json"),result={url,context:context?Number(context):null,model,service};
+    if(service==="songe"){
+      if(!adapterFile)process.exit(1);
+      result.adapter=JSON.parse(fs.readFileSync(adapterFile,"utf8"));
+    }
+    fs.writeFileSync(file+".tmp",JSON.stringify(result),{mode:0o600});
     fs.renameSync(file+".tmp",file);
-  ' "$_LOCAL_SESSION_DIR" "${_local_adapter_url:-$BASE_URL}" "${RUNTIME_CONTEXT_TOKENS:-$CONTEXT_TOKENS}" "$LAUNCH_MODEL" "$MODEL_SERVICE" || exit 1
+  ' "$_LOCAL_SESSION_DIR" "${_local_adapter_url:-$BASE_URL}" "${RUNTIME_CONTEXT_TOKENS:-$CONTEXT_TOKENS}" "$LAUNCH_MODEL" "$MODEL_SERVICE" "${_SONGE_ADAPTER_RECORD:-}" || exit 1
+  if [ "$MODEL_SERVICE" = songe ] && [ -n "${_SONGE_PROXY_PID:-}" ]; then
+    # The private Songe listener is this worker's actual child. An unexpected
+    # exit invalidates the worker too; the gate independently checks its birth.
+    wait "$_SONGE_PROXY_PID" 2>/dev/null || true
+    exit 1
+  fi
   while :; do sleep 1 & wait "$!"; done
 }
 
