@@ -197,7 +197,52 @@ must be reported separately from real model-loading or interactive UI timing.
 
 ## Directory scope
 
-Directory snapshots bind a provider, canonical directory URLs, the inference endpoint and the billing surface to the credential digest for account-only catalogs. Model picking, launch limits, home inventory and unified model listings use the shared catalog API in `lib/catalog.js`. Pure model normalization, limits and pricing live in `lib/catalog-models.js`. The home and plan can verify public or environment-bound snapshots without decrypting Keychain. The gateway compares authenticated directory scopes to its resolved candidates and advertises entries only when all candidates match. A stale same-scope snapshot remains available for offline browsing with a stale label. Declared model limits and the selected model are saved independently of catalog freshness.
+Directory snapshots bind a provider, canonical directory URLs, the inference
+endpoint and the billing surface to a credential digest for account-only
+catalogs. Model picking, launch limits, home inventory and unified listings
+use `lib/catalog.js`. `catalog-scope.js` validates the non-secret binding
+before an explicit directory operation may resolve a credential. A directory
+URL is not itself authorization to use an inference credential on that
+origin: default to the inference origin; an explicit trusted
+`MODELS_AUTH_ORIGIN` is required for intentional separate-origin auth. The
+POSIX dispatcher seals the provider and ignores ambient internal origin or
+account-live flag overrides. Public GETs never attach a provider key.
+
+`catalog-transport.js` owns the GET, cancellation, retry and pagination
+lifecycle. The ordinary catalog retains the 12-second total and eight-second
+per-attempt limits, at most three attempts per page and ten pages. It also
+bounds cumulative response bytes (including interrupted retry attempts) and
+normalized cache bytes to 8 MiB, reuses only the sealed URL with a validated
+non-repeating `after_id`, and rejects non-boolean pagination flags. All
+terminal failures destroy their own transport and cancel timers/listeners.
+`catalog-models.js` bounds the row count, normalizes typed metadata, excludes
+explicitly unavailable/non-chat identities, intersects known duplicate
+limits and treats contradictory duplicate pricing as unknown. Cache and
+remote normalization share the same collector.
+
+`catalog-cache.js` reads bounded regular files by verified descriptor, refuses
+linked destinations, serializes short publication claims and leaves a newer
+finished snapshot intact when an older request completes later. The derived
+cache writer waits only briefly for an active claim, never displaces a live
+owner and can retire a verified dead one. A failed refresh preserves the last
+usable exact-scope bytes. An explicit 401/403 publishes a bounded scope/timestamp
+rejection marker so even a younger-than-TTL cache is stale for passive readers;
+a newer successful snapshot supersedes an older rejection. Stale same-scope
+rows remain available for offline browsing with a stale label. Account-live
+providers never consume ordinary disk snapshots, including during no-network
+planning; they retain their existing one-GET seven-second local policy and
+cannot publish a partial or contradictory account directory.
+
+The home and plan can verify public or environment-bound snapshots without
+decrypting Keychain. Account-scoped pooled references require matching
+active candidates; an unverified additional Keychain item is not assumed to
+be the same account. Directory metadata is not reused for a logical tier
+mapped to a different upstream ID or another exact local endpoint. The
+unified gateway compares scope with its resolved candidates. Matching public
+single-auth or no-auth routes may advertise catalog-only entries; a public
+listing does not automatically expand a distinct Token Plan/API surface.
+Declared model limits and the selected model are saved independently of
+catalog freshness, including the standalone legacy picker.
 
 ## Proxies and routing
 

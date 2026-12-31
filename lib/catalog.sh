@@ -18,7 +18,7 @@ catalog_binding() {
 }
 catalog_exec() (
   catalog_binding
-  _cat_live=${CR_MODELS_ACCOUNT_LIVE:-${MODELS_ACCOUNT_LIVE:-}}
+  _cat_live=${MODELS_ACCOUNT_LIVE:-}
   _cat_api_url=${MODELS_API_URL:-}
   if [ -z "$_cat_api_url" ] && [ "$_cat_live" = 1 ]; then
     case $_cat_source in
@@ -28,18 +28,122 @@ catalog_exec() (
   fi
   CR_ACCOUNT_LIVE_NETWORK="${CR_ACCOUNT_LIVE_NETWORK:-1}" \
   CR_PROVIDER="$PROVIDER_NAME" CR_CATALOG_SOURCE_URL="$_cat_source" CR_CATALOG_KEY_ENV="$_cat_env" CR_MODEL_BLOCKED="$MODEL_BLOCKED_IDS" \
-  CR_MODELS_ACCOUNT_LIVE="$_cat_live" \
+  CR_MODELS_ACCOUNT_LIVE="$_cat_live" CR_MODELS_AUTH_ORIGIN="${MODELS_AUTH_ORIGIN:-}" \
+  CR_CATALOG_PASSIVE_MATCH="${_cat_cache_match:-1}" CR_CATALOG_PASSIVE_EXCLUDED="${_cat_cache_excluded:-}" \
   CR_MODELS_DISCOVERY="$_cat_mode" CR_MODELS_API_URL="$_cat_api_url" \
   CR_MODELS_API_AUTH="$_cat_auth" CR_MODELS_API_SURFACE="$_cat_surface" \
     "$@"
+)
+# Passive consumers do not decrypt credentials. A known environment key may
+# prove an account-bound cache; other possible credentials/endpoints cannot
+# be treated as the same account. Ask only presence for a pooled reference.
+_catalog_no_present_refs() (
+  set -f
+  for _cnpr_ref in $1; do
+    if kc_has "$_cnpr_ref" >/dev/null 2>&1; then return 1; else [ "$?" -eq 1 ] || return 1; fi
+  done
+)
+_catalog_candidate_matches() {
+  [ "${2%/}" = "${_cat_source%/}" ] || return 1
+  if [ "$_cat_auth" = none ] && [ "$_cat_surface" = public ]; then return 0; fi
+  [ "$1" = "$_cat_surface" ] || return 1
+  if [ "$_cat_auth" != none ]; then _catalog_no_present_refs "$3" || return 1; fi
+}
+_catalog_passive_scope() (
+  catalog_binding
+  case $_cat_mode in static|native) return 0 ;; esac
+  [ "${MODELS_ACCOUNT_LIVE:-}" != 1 ] || return 1
+  if is_surface_provider; then
+    _cps_plan=1
+    if [ -n "$PLAN_URL" ]; then
+      _cps_plan=0; _surface_available "$PLAN_KEY_ENV" "$PLAN_KEYS" 1 || _cps_plan=$?
+      [ "$_cps_plan" -ne 2 ] || return 1
+      if [ "$_cps_plan" -eq 0 ]; then _catalog_candidate_matches plan "$PLAN_URL" "$PLAN_KEYS" || return 1; fi
+    fi
+    if [ -n "$API_URL" ] && { [ "$_cps_plan" -eq 1 ] || [ "${CROUTER_ALLOW_PAID_FALLBACK:-0}" = 1 ]; }; then
+      _cps_api=0; _surface_available "$API_KEY_ENV" "$API_KEYS" 1 || _cps_api=$?
+      [ "$_cps_api" -ne 2 ] || return 1
+      if [ "$_cps_api" -eq 0 ]; then _catalog_candidate_matches api "$API_URL" "$API_KEYS" || return 1; fi
+    fi
+    return 0
+  fi
+  if is_dual_source; then
+    _cps_default=0; read_env_first "${DEFAULT_TOKEN_ENV:-}" "${DEFAULT_TOKEN_ENV_FALLBACK:-}" >/dev/null || _cps_default=$?
+    [ "$_cps_default" -ne 2 ] || return 1
+    if [ "$_cps_default" -eq 0 ]; then _catalog_candidate_matches default "${DEFAULT_URL:-$BASE_URL}" '' || return 1; fi
+    _cps_api=0; _surface_available "${API_KEY_ENV:-}" "${API_KEY_REF:-}" || _cps_api=$?
+    [ "$_cps_api" -ne 2 ] || return 1
+    if [ "$_cps_api" -eq 0 ]; then _catalog_candidate_matches api "${API_URL:-$BASE_URL}" '' || return 1; fi
+    return 0
+  fi
+  case $AUTH_MODE in
+    keypool)
+      # No main/plus pool secret is passively verifiable. Public catalogs
+      # remain usable only when configured possible endpoints agree.
+      [ "$_cat_auth" = none ] || return 1
+      _catalog_candidate_matches auth "$BASE_URL" '' || return 1
+      if [ -n "$PLUS_URL" ] && [ -n "$PLUS_KEYS" ]; then
+        _cps_plus=0; _surface_available '' "$PLUS_KEYS" 1 || _cps_plus=$?
+        [ "$_cps_plus" -ne 2 ] || return 1
+        if [ "$_cps_plus" -eq 0 ]; then _catalog_candidate_matches plan "$PLUS_URL" '' || return 1; fi
+      fi ;;
+    env|keychain|command|static) _catalog_candidate_matches auth "$BASE_URL" '' || return 1 ;;
+    none) _catalog_candidate_matches public "$BASE_URL" '' || return 1 ;;
+    *) return 1 ;;
+  esac
+)
+_catalog_mapped_row() {
+  if [ -n "$2" ] && [ "$1" != "$2" ]; then printf '%s\n' "$1"; fi
+}
+_catalog_mapped_rows() (
+  catalog_binding
+  [ "$AUTH_MODE" = surfaces ] || return 0
+  # The declared logical name may route to a different upstream ID. Even
+  # a matching account/endpoint cannot attach that other ID's directory caps.
+  case $_cat_surface in public|plan)
+    _catalog_mapped_row "$MODEL" "$PLAN_MODEL"
+    _catalog_mapped_row "$MODEL_OPUS" "${PLAN_MODEL_OPUS:-$PLAN_MODEL}"
+    _catalog_mapped_row "$MODEL_SONNET" "${PLAN_MODEL_SONNET:-$PLAN_MODEL}"
+    _catalog_mapped_row "$MODEL_HAIKU" "${PLAN_MODEL_HAIKU:-$PLAN_MODEL}"
+    _catalog_mapped_row "$MODEL_SUBAGENT" "${PLAN_MODEL_SUBAGENT:-$PLAN_MODEL}" ;;
+  esac
+  case $_cat_surface in public|api)
+    _catalog_mapped_row "$MODEL" "$API_MODEL"
+    _catalog_mapped_row "$MODEL_OPUS" "${API_MODEL_OPUS:-$API_MODEL}"
+    _catalog_mapped_row "$MODEL_SONNET" "${API_MODEL_SONNET:-$API_MODEL}"
+    _catalog_mapped_row "$MODEL_HAIKU" "${API_MODEL_HAIKU:-$API_MODEL}"
+    _catalog_mapped_row "$MODEL_SUBAGENT" "${API_MODEL_SUBAGENT:-$API_MODEL}" ;;
+  esac
+)
+catalog_passive_exec() (
+  _cat_cache_match=0 _cat_cache_excluded=
+  # No cache when observed means no cache for this invocation either: a
+  # concurrent writer must not introduce an unverified binding after this check.
+  _cat_cache_file="${XDG_STATE_HOME:-${HOME:-}/.local/state}/crouter/models-$PROVIDER_NAME.json"
+  if [ -f "$_cat_cache_file" ] && _catalog_passive_scope; then
+    _cat_cache_match=1
+    _cat_cache_excluded=$(_catalog_mapped_rows)
+  fi
+  catalog_exec "$@"
 )
 # Only an explicit directory operation resolves a dedicated Keychain token.
 catalog_run() (
   [ -n "$NODE_BIN" ] || die 'model catalog requires Node.js'
   catalog_binding
-  _cat_token=
-  if [ "$_cat_mode" != static ] && [ "$_cat_mode" != native ] && [ "$_cat_auth" != none ]; then
+  set -f
+  _cat_token= _cat_cache_match=1 _cat_cache_excluded=
+  _cat_metadata_only=0
+  for _cat_arg in "$@"; do
+    case $_cat_arg in
+      --provider|--provider=*) die 'catalog provider is already selected' ;;
+      --current|--help|-h) _cat_metadata_only=1 ;;
+    esac
+  done
+  if [ "$_cat_metadata_only" -eq 0 ] && [ "$_cat_auth" != none ] && [ "$_cat_mode" != static ] && [ "$_cat_mode" != native ]; then
     case $_cat_surface in api|plan|auth) ;; *) die 'authenticated catalog must declare a credential surface' ;; esac
+  fi
+  if [ "$_cat_metadata_only" -eq 0 ] && [ "$_cat_mode" != static ] && [ "$_cat_mode" != native ] && [ "$_cat_auth" != none ] &&
+     catalog_exec "$NODE_BIN" "$LIB_DIR/catalog-scope.js" validate-binding; then
     [ -z "$_cat_env" ] || { _cat_rc=0; _cat_token=$(read_env_first "$_cat_env") || _cat_rc=$?; [ "$_cat_rc" -ne 2 ] || die 'invalid catalog credential'; }
     if [ -z "$_cat_token" ]; then
       for _cat_ref in $_cat_refs; do
@@ -61,7 +165,7 @@ model_state_limits() {
     [ ! -e "$_msl_dir/selection-$1.json" ] && [ ! -L "$_msl_dir/selection-$1.json" ] && [ ! -e "$_msl_dir/$1-context" ] && [ ! -L "$_msl_dir/$1-context" ] || return 1
     return 0
   fi
-  catalog_exec "$NODE_BIN" "$LIB_DIR/model-state.js" limits "$1" "$2" "${3:-}" 2>/dev/null
+  catalog_passive_exec "$NODE_BIN" "$LIB_DIR/model-state.js" limits "$1" "$2" "${3:-}" 2>/dev/null
 }
 # JSON metadata for the interactive home. Presence tests never read key values.
 cmd_inventory() {
@@ -80,7 +184,7 @@ cmd_inventory() {
       CR_HAS_PLAN="${PLAN_URL:+1}" CR_HAS_API="${API_URL:+1}" CR_AUTH_MODE="$AUTH_MODE" \
       CR_KEYS_PLAN="$PLAN_KEYS" CR_KEYS_API="$API_KEYS" \
       CR_KEYS_AUTH="$_inv_auth_refs" \
-        catalog_exec "$NODE_BIN" "$LIB_DIR/catalog-inventory.js"
+        catalog_passive_exec "$NODE_BIN" "$LIB_DIR/catalog-inventory.js"
     )
   done
 }

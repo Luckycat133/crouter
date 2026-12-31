@@ -625,13 +625,29 @@ Usage already processed by a provider is not undone.
 Model catalog and cache. `crouter <provider> --browse` opens an interactive
 picker (search, free-only filter, Enter to select) for **any provider**. The
 catalog uses the declared `MODELS_API_URL` or the provider's `/v1/models`
-endpoint. A 24-hour cache is bound to the provider, directory and inference
-URLs, billing surface, and credential identity. The picker marks same-scope
-offline data as stale. The home and plan use declared fallbacks when an
-account-scoped cache can only be matched by decrypting Keychain. The unified
-gateway advertises fresh directory-only entries when its configured
-candidates match that scope. A directory-only entry has unverified model
-permissions. Use `crouter models <provider> --refresh` to refresh a directory.
+endpoint. An authenticated directory is bound to the declared inference
+origin by default. An intentionally separate directory origin must be set
+explicitly in the trusted provider declaration with `MODELS_AUTH_ORIGIN`;
+an address alone does not authorize sending that provider's key elsewhere.
+`models --current` and `models --help` do not resolve directory credentials.
+
+A 24-hour cache is bound to the provider, directory and inference URLs,
+billing surface, and credential identity. Directory reads retain their
+12-second total deadline, eight-second request timeout, bounded retries and
+10-page limit, with an aggregate 8 MiB response/normalized snapshot ceiling.
+An incomplete, oversized, cancelled or older overlapping refresh cannot
+replace a newer usable snapshot. An explicit 401/403 also marks that same
+scope stale without destroying its offline model data. The picker and home
+label same-scope offline data; plans and the gateway do not use stale caps
+or rows. The home/plan use declared fallbacks whenever matching a credential
+pool would require decrypting Keychain or the active plan/API binding differs.
+Directory limits are not transferred to a differently mapped upstream model
+or an exact model-specific endpoint. The unified gateway advertises fresh
+account-bound entries only when all configured candidates match. A public
+directory can also supply catalog-only rows for a matching single-auth or
+unauthenticated route, but does not expand a separate Token Plan/API surface.
+A directory-only entry has unverified model permissions. Use
+`crouter models <provider> --refresh` to refresh a directory.
 
 `crouter <provider> --plan` shows the resolved model, bounds, effort, tier
 mapping, and required services and assets before startup. Direct launches

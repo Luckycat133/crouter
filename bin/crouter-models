@@ -3,15 +3,20 @@
 // Provider-independent picker. Catalog I/O and normalization live in catalog.js.
 const readline = require('node:readline');
 const {spawnSync} = require('node:child_process');
-const {catalogOptions, loadCatalog, safeId, isFree, fmtPrice, positive} = require('../lib/catalog.js');
+const {catalogOptions, loadCatalog, safeId, isFree, fmtPrice} = require('../lib/catalog.js');
 const {accountLiveEnabled, loadAccountLiveCatalog} = require('../lib/account-live-catalog.js');
 
 function parseArgs(args) {
-  const o = {provider: process.env.CR_PROVIDER || '', action: '', force: false};
+  const boundProvider=process.env.CR_PROVIDER||'';
+  const o={provider:boundProvider,action:'',force:false};
+  function selectProvider(value){
+    if((boundProvider&&value!==boundProvider)||(o.provider&&o.provider!==value))throw new Error('catalog provider binding mismatch');
+    o.provider=value;
+  }
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === '--provider') o.provider = args[++i] || '';
-    else if (a.startsWith('--provider=')) o.provider = a.slice(11);
+    if (a === '--provider') selectProvider(args[++i]||'');
+    else if (a.startsWith('--provider=')) selectProvider(a.slice(11));
     else if (a === '--refresh') o.force = true;
     else if (a === '--set') { if (o.action) throw new Error('choose one action'); o.action = 'set'; o.model = args[++i]; }
     else if (['--list', '--list-free', '--current', '--pick', '--help', '-h'].includes(a)) {
@@ -20,11 +25,12 @@ function parseArgs(args) {
     } else throw new Error(`unknown argument: ${a}`);
   }
   if (['help', 'h'].includes(o.action)) return o;
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(o.provider)) throw new Error('a valid --provider is required');
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(o.provider)) throw new Error('a valid --provider is required');
   if (o.action === 'set' && !safeId(o.model)) throw new Error('--set requires a valid model ID');
   return o;
 }
 const {statePaths, current, saveSelection} = require('../lib/model-state.js');
+const {selectionSnapshot,limitsOf}=require('../lib/state-store.js');
 function clean(text) { return String(text).replace(/[\x00-\x1f\x7f-\x9f]/g, ''); }
 
 async function picker(models, provider, selectedId, status,
@@ -133,7 +139,12 @@ async function main() {
   if (args.action === 'current') { console.log(current(paths) || '(none)'); return; }
   if (args.action === 'pick' && !process.stderr.isTTY) throw new Error('model selection requires a terminal');
   if (!args.action && !args.force && !process.stdout.isTTY) throw new Error('stdout is not a TTY; use --list or --set');
+  // Standalone saves cannot turn a remote directory's account-scoped limits
+  // into permanent local limits or overwrite a newer explicit selection.
+  const standaloneSave=!process.env.CR_APPLY_SELECTION&&(!args.action&&!args.force||args.action==='set');
+  const saved=standaloneSave?selectionSnapshot(paths):null;
   const options = catalogOptions(process.env, process.env.CR_CATALOG_TOKEN ?? process.env.CR_API_KEY);
+  if(options.invalidBinding&&!accountLiveEnabled(process.env))console.error(`${args.provider}: invalid catalog binding; using declared models`);
   const controller = new AbortController();
   const abort = () => controller.abort();
   process.once('SIGINT', abort); process.once('SIGTERM', abort);
@@ -148,6 +159,7 @@ async function main() {
     throw e;
   } finally { process.removeListener('SIGINT', abort); process.removeListener('SIGTERM', abort); }
   if (controller.signal.aborted) { console.log('Cancelled.'); process.exitCode = 2; return; }
+  if(result.cache_write_failed)console.error(`${args.provider}: catalog cache could not be saved`);
   const blocked = new Set((process.env.CR_MODEL_BLOCKED || '').split(/\s+/));
   result.models = result.models.filter((m) => !blocked.has(m.id));
   if (accountLiveEnabled(process.env) && result.status !== 'available') {
@@ -184,9 +196,11 @@ async function main() {
     process.exitCode = child.status ?? 1;
     return;
   }
-  // Catalog DTOs use 0 as the unknown-token sentinel. Persist null, never a
-  // malformed zero ceiling in the authoritative state schema.
-  saveSelection(paths, args.provider, {id:model.id,context_length:positive(model.context_length),max_output_tokens:positive(model.max_output_tokens)});
+  // With no canonical provider planner we can preserve an existing exact
+  // model's locally saved ceilings, but never persist directory hints.
+  const local=limitsOf(saved,model.id);
+  if(!saveSelection(paths,args.provider,{id:model.id,context_length:local.context,max_output_tokens:local.output},{expectedRevision:saved.revision}))
+    throw new Error('saved model changed during catalog selection; retry');
   console.log(`✓ ${args.provider}: model set to ${model.id}`);
 }
 module.exports = {picker, parseArgs};

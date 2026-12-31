@@ -8,7 +8,7 @@ REPO="$TMP_DIR/repo with spaces"
 mkdir -p "$REPO/bin" "$REPO/lib" "$REPO/providers" "$TMP_DIR/home"
 cp "$ROOT_DIR/bin/crouter" "$ROOT_DIR/bin/crouter-models" "$REPO/bin/"
 cp "$ROOT_DIR/lib/provider.sh" "$ROOT_DIR/lib/catalog.sh" "$ROOT_DIR/lib/commands.sh" "$ROOT_DIR/lib/unified.sh" "$REPO/lib/"
-cp "$ROOT_DIR/lib/catalog.js" "$ROOT_DIR/lib/catalog-models.js" "$ROOT_DIR/lib/model-state.js" "$ROOT_DIR/lib/account-live-catalog.js" "$ROOT_DIR/lib/state-schema.js" "$ROOT_DIR/lib/state-store.js" "$ROOT_DIR/lib/credential-registry.js" "$ROOT_DIR/lib/state-lock.sh" "$REPO/lib/"
+cp "$ROOT_DIR/lib/catalog.js" "$ROOT_DIR/lib/catalog-models.js" "$ROOT_DIR/lib/catalog-scope.js" "$ROOT_DIR/lib/catalog-transport.js" "$ROOT_DIR/lib/catalog-cache.js" "$ROOT_DIR/lib/model-state.js" "$ROOT_DIR/lib/account-live-catalog.js" "$ROOT_DIR/lib/state-schema.js" "$ROOT_DIR/lib/state-store.js" "$ROOT_DIR/lib/credential-registry.js" "$ROOT_DIR/lib/state-lock.sh" "$REPO/lib/"
 printf 'test\n' > "$REPO/VERSION"
 : > "$REPO/lib/key-mgmt.sh"
 cat > "$REPO/lib/auth.sh" <<'AUTH'
