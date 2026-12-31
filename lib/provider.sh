@@ -259,11 +259,15 @@ build_launch_plan() {
   # Provider policy supplies the static ceiling. Model-bound user settings
   # and fresh catalog limits may reduce it, but must never be raised by it.
   apply_model_context_override "$LAUNCH_MODEL"
-  _lp_limits=$(model_state_limits "$PROVIDER_NAME" "$LAUNCH_MODEL") ||
-    die "cannot read saved model limits for '$PROVIDER_NAME'; check the local model state and retry"
+  if ! _lp_limits=$(model_state_limits "$PROVIDER_NAME" "$LAUNCH_MODEL" "${_remembered_revision:-}"); then
+    if [ "${_bypass_auth:-0}" -eq 1 ] && [ "${_show_plan:-0}" -eq 0 ]; then _lp_limits=; else
+      die "cannot read saved model limits for '$PROVIDER_NAME'; check the local model state and retry"
+    fi
+  fi
   IFS=' ' read -r _lp_context _lp_output _lp_catalog_context _lp_catalog_output LAUNCH_SELECTION_REVISION <<EOF
 $_lp_limits
 EOF
+  [ -z "${_browse_revision:-}" ] || LAUNCH_SELECTION_REVISION=$_browse_revision
   if [ "${_lp_context:-0}" -gt 0 ] && { [ -z "$CONTEXT_TOKENS" ] || [ "$_lp_context" -lt "$CONTEXT_TOKENS" ]; }; then
     CONTEXT_TOKENS=$_lp_context
   fi
@@ -343,23 +347,46 @@ show_launch_plan() {
   LP_PAID_FALLBACK="${CROUTER_ALLOW_PAID_FALLBACK:-0}" LP_CROSS_MODEL_FALLBACK="${CROUTER_ALLOW_CROSS_MODEL_FALLBACK:-0}" \
     "$NODE_BIN" "$LIB_DIR/model-state.js" plan "$PROVIDER_NAME" "$LAUNCH_MODEL" "$CONTEXT_TOKENS" "$MAX_OUTPUT_TOKENS" "$AUTO_COMPACT_TOKENS"
 }
-crouter_model_state_file() { printf '%s/crouter/last-model-%s' "${XDG_STATE_HOME:-$HOME/.local/state}" "$1"; }
+# Legacy shell-only installations remain usable, but cannot silently read or
+# overwrite a versioned record they lack Node.js to validate.
 load_last_selected_model() {
-  _clsm_file=$(crouter_model_state_file "$1")
-  [ -f "$_clsm_file" ] && [ ! -L "$_clsm_file" ] || return 0
-  _clsm_model=$(cat "$_clsm_file" 2>/dev/null) || return 1
-  _clsm_model=${_clsm_model%"$(printf '\r')"}
-  _clsm_model=${_clsm_model%"$(printf '\n')"}
-  case $_clsm_model in ''|*[!A-Za-z0-9._:/@_\[\]-]*) return 0 ;; esac
-  printf '%s' "$_clsm_model"
+  if [ -n "${NODE_BIN:-}" ] && [ -f "$LIB_DIR/model-state.js" ]; then
+    "$NODE_BIN" "$LIB_DIR/model-state.js" remembered "$1" 2>/dev/null
+    return $?
+  fi
+  . "${LIB_DIR:-$ROOT_DIR/lib}/state-lock.sh"
+  _clsm_dir=$(_crouter_state_dir) || return 1
+  _crouter_state_unlocked "$_clsm_dir" || return 1
+  [ ! -e "$_clsm_dir/.selection-$1.lock" ] || return 1
+  [ ! -e "$_clsm_dir/selection-$1.json" ] && [ ! -L "$_clsm_dir/selection-$1.json" ] || return 1
+  _clsm_file=$_clsm_dir/last-model-$1
+  _clsm_model=
+  if [ -e "$_clsm_file" ] || [ -L "$_clsm_file" ]; then
+    [ -f "$_clsm_file" ] && [ ! -L "$_clsm_file" ] || return 1
+    _clsm_size=$(wc -c < "$_clsm_file") || return 1
+    [ "$_clsm_size" -le 514 ] || return 1
+    _clsm_model=$(cat "$_clsm_file" 2>/dev/null) || return 1
+    case $_clsm_model in ''|*[!A-Za-z0-9._:/@_\[\]-]*) return 1 ;; esac
+    # Without Node, don't ignore a known context ceiling.
+    [ ! -e "$_clsm_dir/$1-context" ] && [ ! -L "$_clsm_dir/$1-context" ] || return 1
+    _crouter_state_unlocked "$_clsm_dir" || return 1
+  fi
+  printf '%s\t%s' - "$_clsm_model"
 }
 remember_last_selected_model() {
   _rlsm_provider=$1 _rlsm_model=$2
   [ -n "$_rlsm_model" ] || return 0
-  _rlsm_dir="${XDG_STATE_HOME:-$HOME/.local/state}/crouter"
-  (umask 077; mkdir -p "$_rlsm_dir") || return 1
-  _rlsm_tmp=$(mktemp "$_rlsm_dir/.model.XXXXXXXX") || return 1
-  if ! chmod 600 "$_rlsm_tmp" || ! printf '%s\n' "$_rlsm_model" > "$_rlsm_tmp" || ! mv -f "$_rlsm_tmp" "$(crouter_model_state_file "$_rlsm_provider")"; then
-    rm -f "$_rlsm_tmp"; return 1
+  . "${LIB_DIR:-$ROOT_DIR/lib}/state-lock.sh"
+  _rlsm_dir=$(_crouter_state_dir) || return 1
+  _crouter_state_lock "$_rlsm_dir" || return 1
+  if [ -e "$_rlsm_dir/selection-$_rlsm_provider.json" ] || [ -L "$_rlsm_dir/selection-$_rlsm_provider.json" ] ||
+     [ -e "$_rlsm_dir/.selection-$_rlsm_provider.lock" ] || [ -e "$_rlsm_dir/$_rlsm_provider-context" ] || [ -L "$_rlsm_dir/$_rlsm_provider-context" ]; then
+    _crouter_state_unlock; return 1
   fi
+  _rlsm_lock=$_rlsm_dir/.model-state.lock
+  _rlsm_target=$_rlsm_dir/last-model-$_rlsm_provider
+  if [ -L "$_rlsm_target" ] || { [ -e "$_rlsm_target" ] && [ ! -f "$_rlsm_target" ]; }; then _crouter_state_unlock; return 1; fi
+  if ! (umask 077; printf '%s\n' "$_rlsm_model" > "$_rlsm_lock/model.new"); then _crouter_state_unlock; return 1; fi
+  if ! mv -f "$_rlsm_lock/model.new" "$_rlsm_target"; then _csl_preserve=1; return 1; fi
+  _crouter_state_unlock
 }

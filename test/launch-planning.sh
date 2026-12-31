@@ -8,7 +8,7 @@ REPO="$TMP_DIR/repo with spaces"
 mkdir -p "$REPO/bin" "$REPO/lib" "$REPO/providers" "$TMP_DIR/home"
 cp "$ROOT_DIR/bin/crouter" "$ROOT_DIR/bin/crouter-models" "$REPO/bin/"
 cp "$ROOT_DIR/lib/provider.sh" "$ROOT_DIR/lib/catalog.sh" "$ROOT_DIR/lib/commands.sh" "$ROOT_DIR/lib/unified.sh" "$REPO/lib/"
-cp "$ROOT_DIR/lib/catalog.js" "$ROOT_DIR/lib/catalog-models.js" "$ROOT_DIR/lib/model-state.js" "$ROOT_DIR/lib/account-live-catalog.js" "$REPO/lib/"
+cp "$ROOT_DIR/lib/catalog.js" "$ROOT_DIR/lib/catalog-models.js" "$ROOT_DIR/lib/model-state.js" "$ROOT_DIR/lib/account-live-catalog.js" "$ROOT_DIR/lib/state-schema.js" "$ROOT_DIR/lib/state-store.js" "$ROOT_DIR/lib/credential-registry.js" "$ROOT_DIR/lib/state-lock.sh" "$REPO/lib/"
 printf 'test\n' > "$REPO/VERSION"
 : > "$REPO/lib/key-mgmt.sh"
 cat > "$REPO/lib/auth.sh" <<'AUTH'
@@ -60,18 +60,14 @@ run demo --model small --apply-only >/dev/null
 [ "$(cat "$XDG_STATE_HOME/crouter/last-model-demo")" = small ] || fail 'model not saved'
 [ "$(cat "$XDG_STATE_HOME/crouter/demo-context")" = 4096 ] || fail 'model override not saved'
 # A transient read error is not the same as never having selected a model.
-mkdir "$TMP_DIR/read-error"
-cat > "$TMP_DIR/read-error/cat" <<'CAT'
-#!/bin/sh
-if [ "$#" -eq 1 ] && [ "$1" = "$XDG_STATE_HOME/crouter/last-model-demo" ]; then
-  printf 'partial'
-  exit 1
-fi
-command -p cat "$@"
-CAT
-chmod +x "$TMP_DIR/read-error/cat"
+# Transient failure now faults the authoritative record read, not a legacy
+# compatibility mirror. An explicit model still bypasses remembered selection.
+cat > "$TMP_DIR/read-error.cjs" <<'JS'
+const fs=require('node:fs'),open=fs.openSync;
+fs.openSync=function(file,...args){if(process.argv[2]==='remembered'&&String(file)===process.env.FAIL_RECORD)throw Object.assign(new Error('fixture read error'),{code:'EIO'});return open.call(this,file,...args);};
+JS
 (
-  PATH="$TMP_DIR/read-error:$PATH"
+  export NODE_OPTIONS="--require=$TMP_DIR/read-error.cjs" FAIL_RECORD="$XDG_STATE_HOME/crouter/selection-demo.json"
   before=$(cksum "$XDG_STATE_HOME/crouter/"*)
   for action in --plan --apply-only --set-default --once; do
     if run demo "$action" > "$TMP_DIR/out" 2> "$TMP_DIR/err"; then fail "$action ignored unreadable model"; fi

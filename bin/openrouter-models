@@ -4,19 +4,15 @@
 // openrouter-models — interactive OpenRouter model picker for crouter
 // No npm dependencies; uses only Node.js built-ins.
 
-const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const { isFree, fmtPrice } = require('../lib/catalog-models.js');
+const {statePaths,current}=require('../lib/model-state.js');
+const {spawnSync}=require('node:child_process');
 const { fmtContext, runOpenRouterTui } = require('../lib/openrouter-tui.js');
 
-const STATE_DIR = path.join(
-  process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'),
-  'crouter'
-);
-const MODEL_FILE    = path.join(STATE_DIR, 'last-model-openrouter');
-const CONTEXT_FILE  = path.join(STATE_DIR, 'openrouter-context');
+const STATE_DIR=statePaths('openrouter').dir;
 const CACHE_FILE    = path.join(STATE_DIR, 'openrouter-models-cache.json');
 const CACHE_TTL_MS  = 60 * 60 * 1000;
 
@@ -89,21 +85,12 @@ async function getModels(forceRefresh = false) {
   return models;
 }
 
-function getCurrentModel() {
-  try {
-    const v = fs.readFileSync(MODEL_FILE, 'utf8').trim();
-    return v || null;
-  } catch (_) {
-    return null;
-  }
-}
-
-function setModel(modelId, contextLength) {
-  fs.mkdirSync(STATE_DIR, { recursive: true });
-  fs.writeFileSync(MODEL_FILE, modelId + '\n', 'utf8');
-  if (contextLength) {
-    fs.writeFileSync(CONTEXT_FILE, String(contextLength) + '\n', 'utf8');
-  }
+function getCurrentModel(){return current(statePaths('openrouter'))||null;}
+function setModel(modelId){
+  // The retired compatibility picker must not bypass the canonical planner,
+  // write only legacy mirrors, or persist an account directory cap globally.
+  const result=spawnSync(path.join(__dirname,'crouter'),['openrouter','--model',modelId,'--apply-only'],{env:process.env,stdio:['ignore','ignore','inherit']});
+  if(result.error||result.status!==0)throw new Error('OpenRouter model selection was not saved');
 }
 
 // ─── CLI flags (non-interactive) ──────────────────────────────────────────────

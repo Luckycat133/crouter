@@ -111,7 +111,7 @@ services, or contacts model providers.
 
 The package contains `config.sh`, every provider declaration (including ignored
 custom providers), registered key-pool metadata, the persistent selected target,
-remembered models, precisely declared/registered Keychain services, and available
+remembered models and their bound local context/output limits, precisely declared/registered Keychain services, and available
 provider-referenced environment values (including endpoint overrides and key
 aliases). Credentials remain bound to the original provider, surface, endpoint,
 header and model declarations. Missing registered keys or a selected provider
@@ -127,6 +127,9 @@ mode-600 `.state/migration-credentials.json`, used by normal crouter auth and
 presence checks. Hosts without Keychain and multiline keys also use this fallback
 because the macOS password prompt accepts lines. `crouter remove` removes imported fallback keys;
 a successful normal `crouter add` replaces a fallback with its new Keychain key.
+Older encrypted packages that contain only a remembered model are normalized to
+a model-bound record on import; unrelated destination limits are not reused.
+Local paid-fallback authorization is not transferred by model-state migration.
 Imported environment values are private, shell-quoted data under `.state/`;
 values already exported in the current shell keep precedence.
 
@@ -215,6 +218,7 @@ crouter                            # open the interactive home, or launch the sa
 crouter use                       # show the selected target
 crouter use minimax               # select a Claude Code provider instead
 crouter use --clear               # remove the selection
+crouter state recover              # inspect and recover an interrupted model-state save
 crouter anthropic                  # Anthropic Console API key
 crouter minimax
 crouter meta                       # Meta Model API key, billed as API usage
@@ -269,6 +273,23 @@ The selected target is stored as a single mode-600 file at
 invalid, or points to a removed target, select another target with
 `crouter use <provider>` or `crouter use app/<name>`; `crouter use --clear`
 removes it.
+Model selections use an authoritative per-provider `selection-<provider>.json`
+record. Legacy `last-model-*` and `*-context` mirrors remain for compatibility,
+but cannot override that record. `--set-default` publishes the exact model,
+local limits, and target under one private state lock; readers do not consume a
+partially published selection. A delayed browse or successful automatic save
+cannot undo a newer explicit model save. Corrupt or linked state is reported
+instead of silently selecting a fallback or widening its context window.
+
+If a Node model-state writer was interrupted, `crouter state recover` restores
+its journaled preimage only after the recorded writer has exited and the files
+still match the interrupted transaction. Interrupted billing-preference recovery
+always leaves paid fallback off until explicitly enabled again. It does not reclaim a live writer or
+replace unrelated edits. An interrupted shell-only or migration writer has a
+separate recovery boundary: inspect its private lock and, for migration, its
+encrypted backup before manually reconciling state. Do not remove a lock while
+a writer is active. Native app target selection still works without Node.js.
+
 Selection never edits Claude, Codex, Gemini, or other client settings. Native
 app launches use each CLI's own authentication and skip `config.sh` and
 provider setup.
@@ -621,7 +642,9 @@ once and Ctrl-S saves it and its provider as the default. Ctrl-F adds or
 removes a favorite for that exact provider and model. Favorites appear
 before recent models. Ctrl-R opens source selection when several sources
 are configured, and Esc returns to the current search. The picker records
-recent use after Claude Code exits successfully.
+recent use after Claude Code exits successfully. Each new home launch reads the
+current local paid-fallback authorization; a stale open home cannot revive a
+preference disabled elsewhere. Corrupt or linked preference data fails closed.
 
 Home menu 3 configures a built-in source. The source picker shows credential
 status and the supported billing surfaces for each configured provider.

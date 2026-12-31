@@ -32,27 +32,19 @@ for (const next of ['initial', 'other']) {
     // Let another ordinary writer commit after reading the record, without changing the read result.
     fs.writeFileSync(hook, `
       const fs = require('node:fs');
-      const original = fs.readFileSync;
-      fs.readFileSync = function (...args) {
-        const value = original.apply(this, args);
-        if (args[0] === process.env.RECORD) {
-          fs.readFileSync = original;
-          require('node:child_process').execFileSync(process.execPath,
-            [process.argv[1], 'write-default', 'demo', process.env.NEXT, '2048', '256']);
-        }
-        return value;
-      };
+      const open = fs.openSync, read=fs.readSync;let watched;
+      fs.openSync=function(file,...args){const fd=open.call(this,file,...args);if(file===process.env.RECORD)watched=fd;return fd;};
+      fs.readSync=function(fd,...args){const n=read.call(this,fd,...args);if(fd===watched){watched=undefined;fs.readSync=read;
+        require('node:child_process').execFileSync(process.execPath,[process.argv[1],'write-default','demo',process.env.NEXT,'2048','256']);}return n;};
     `);
     const read = ['limits', 'demo', 'initial'];
     const before = call(read);
-    const delayed = call(read, {RECORD: file, NEXT: next}, ['--require', hook]);
+    assert.throws(()=>call(read,{RECORD:file,NEXT:next},['--require',hook]),/changed|state/);
     const updated = fs.readFileSync(file, 'utf8');
     const saved = JSON.parse(updated);
     assert.deepEqual([saved.model, saved.context_length, saved.max_output_tokens], [next, 2048, 256]);
     assert.notEqual(call(read)[4], before[4]);
-    assert.deepEqual(delayed.slice(0, 4), before.slice(0, 4));
-    call(['write-if-current', 'demo', 'initial', delayed[0], delayed[1], delayed[4]]);
-    assert.equal(fs.readFileSync(file, 'utf8'), updated);
-    assert.equal(delayed[4], before[4]);
+    call(['write-if-current','demo','initial',before[0],before[1],before[4]]);
+    assert.equal(fs.readFileSync(file,'utf8'),updated);
   });
 }

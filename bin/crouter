@@ -5,6 +5,7 @@
 #   crouter                               Interactive home (TTY); selected target (pipes)
 #   crouter use [<provider>|app/<name>]    Show or select a persistent target
 #   crouter use --clear                   Clear the persistent target
+#   crouter state recover                Recover an interrupted model-state transaction
 #   crouter claude [args...]              Native Claude Code login/passthrough
 #   crouter <provider> [<model>] [args...] Launch with the provider
 #   crouter <provider> --browse           Choose a model, then launch
@@ -49,6 +50,15 @@ if [ "${0##*/}" = claude ]; then
     ''|-*) set -- claude "$@" ;;
     *) [ -f "$PROVIDERS_DIR/$1.sh" ] || set -- claude "$@" ;;
   esac
+fi
+# State recovery is an explicit data-only operation, never a provider launch.
+if [ "${1:-}" = state ]; then
+  shift
+  case ${1:-} in -h|--help) printf 'usage: crouter state recover\n'; exit 0 ;; esac
+  [ "$#" -eq 1 ] && [ "$1" = recover ] || { printf 'crouter: usage: crouter state recover\n' >&2; exit 2; }
+  _state_node=${NODE_BIN:-$(command -v node 2>/dev/null || true)}
+  [ -n "$_state_node" ] || { printf 'crouter: state recovery requires Node.js\n' >&2; exit 1; }
+  exec "$_state_node" "$LIB_DIR/model-state.js" recover
 fi
 # Migration must inspect bytes without evaluating imported configuration.
 if [ "${1:-}" = migrate ]; then
@@ -239,11 +249,15 @@ cmd_run() {
       *) set -- "$@" "$_first" ;;
     esac
   done
+  _remembered_revision= _browse_revision=
   if [ "$_model_set" -eq 1 ]; then :
   elif [ -n "$_pos_model" ]; then _main_model=$_pos_model
   elif [ "$_browse" -eq 1 ] && [ "$_bypass_auth" -eq 0 ]; then
     # Directory access may resolve a directory credential, but it never starts
     # PRE_START, inference proxies, MCP servers or Claude.
+    if [ -n "$NODE_BIN" ] && [ -f "$LIB_DIR/model-state.js" ]; then
+      _browse_revision=$("$NODE_BIN" "$LIB_DIR/model-state.js" revision "$PROVIDER_NAME") || return $?
+    fi
     if [ "$_refresh" -eq 1 ]; then
       _main_model=$(catalog_run --pick --refresh); _pick_rc=$?
     else
@@ -254,7 +268,13 @@ cmd_run() {
     [ -n "$_main_model" ] || die 'no model selected'
   else
     _main_model=$MODEL
-    if ! _remembered=$(load_last_selected_model "$PROVIDER_NAME"); then
+    _remembered=
+    if _remembered_state=$(load_last_selected_model "$PROVIDER_NAME"); then
+      IFS='	' read -r _remembered_revision _remembered <<EOF
+$_remembered_state
+EOF
+      [ "$_remembered_revision" != - ] || _remembered_revision=
+    else
       # Help/version can proceed, but a plan, launch or save must not silently switch models.
       if [ "$_bypass_auth" -eq 0 ] || [ "$_show_plan" -eq 1 ]; then
         die "cannot read saved model for '$PROVIDER_NAME'; retry or select a model explicitly"

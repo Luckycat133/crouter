@@ -29,6 +29,9 @@ if command -v bash >/dev/null 2>&1; then
     excludes() { ! printf "%s\n" "${COMPREPLY[@]}" | grep -qx -- "$1"; }
     complete_at crouter ""
     contains models
+    contains state
+    complete_at crouter state ""
+    contains recover && excludes demo
     complete_at crouter models ""
     contains --local-json
     contains demo
@@ -116,6 +119,9 @@ if command -v zsh >/dev/null 2>&1; then
     excludes() { ! grep -qx -- "$1" "$RESULT_FILE"; }
     complete_at crouter ""
     contains models
+    contains state
+    complete_at crouter state ""
+    contains recover && excludes demo
     complete_at crouter models ""
     contains --local-json
     contains demo

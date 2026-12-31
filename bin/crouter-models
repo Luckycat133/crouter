@@ -3,7 +3,7 @@
 // Provider-independent picker. Catalog I/O and normalization live in catalog.js.
 const readline = require('node:readline');
 const {spawnSync} = require('node:child_process');
-const {catalogOptions, loadCatalog, safeId, isFree, fmtPrice} = require('../lib/catalog.js');
+const {catalogOptions, loadCatalog, safeId, isFree, fmtPrice, positive} = require('../lib/catalog.js');
 const {accountLiveEnabled, loadAccountLiveCatalog} = require('../lib/account-live-catalog.js');
 
 function parseArgs(args) {
@@ -184,7 +184,9 @@ async function main() {
     process.exitCode = child.status ?? 1;
     return;
   }
-  saveSelection(paths, args.provider, model);
+  // Catalog DTOs use 0 as the unknown-token sentinel. Persist null, never a
+  // malformed zero ceiling in the authoritative state schema.
+  saveSelection(paths, args.provider, {id:model.id,context_length:positive(model.context_length),max_output_tokens:positive(model.max_output_tokens)});
   console.log(`✓ ${args.provider}: model set to ${model.id}`);
 }
 module.exports = {picker, parseArgs};

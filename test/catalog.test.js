@@ -196,8 +196,8 @@ test('planning and saving preserve tighter limits on transient or malformed stat
   const snapshot = () => fs.readdirSync(state).sort().map((name) => [name, fs.readFileSync(path.join(state, name), 'utf8')]);
   const fault = path.join(dir, 'fault.cjs');
   fs.writeFileSync(fault, `
-    const fs = require('node:fs'), read = fs.readFileSync;
-    fs.readFileSync = (file, ...args) => {
+    const fs = require('node:fs'), read = fs.openSync;
+    fs.openSync = (file, ...args) => {
       if (process.argv[2] === 'limits' && file === process.env.FAIL_READ)
         throw Object.assign(new Error('fixture'), {code: 'EIO'});
       return read(file, ...args);

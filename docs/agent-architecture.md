@@ -48,6 +48,38 @@ credential is not evidence of a missing or expired entitlement.
 
 `lib/assets.sh` renders a mode-600 temporary MCP config and activates only the matching namespaced session assets. Cleanup removes the temporary file. Preserve the strict-profile default and existing explicit user overrides; do not install these assets globally.
 
+## Persistent model and target state
+
+`state-schema.js` defines the bounded, model-bound data formats and
+`state-store.js` owns the common user-state publication lock. The schema-1
+`selection-<provider>.json` record is authoritative when present; its provider,
+model and numeric limits must validate. Legacy model/context files are read
+only for a record that has never been saved in the versioned format. A
+remembered model is resolved with a revision, and planning checks that same
+revision before applying its limits. A browse's automatic write-back guard is
+captured before the picker starts; an explicit later save therefore wins.
+
+The global lock covers default selection, model/context/record publication,
+favorites, recent records and paid-fallback preferences. Node writers stage the
+new bytes and a bounded journal inside that private lock before publishing.
+Failures reverse only verified installed changes, including a rename that
+reported failure after installing the target. While a writer holds the lock,
+readers never consume a partial state. `crouter state recover` is an explicit
+data-only recovery: it refuses live/unverified owners or unrelated file edits,
+restores the known preimage of an interrupted Node transaction, and retires only
+its verified lock. Recovery of an interrupted billing-preference write always
+disables paid fallback until the user authorizes it again. The POSIX compatibility target route uses the same lock and
+can run without Node; interrupted shell or migration operations require their
+own manual reconciliation. Older lock markers remain respected. External
+non-cooperative writers are not promised distributed atomicity.
+
+Migration exports coherent provider selection records and their local limits;
+legacy archives synthesize an authoritative model record and clear stale
+unknown-cap mirrors. Migration acquires the shared user-state lock when
+replacing selections and verifies the imported record as well as mirrors. It
+never transfers the home's paid-fallback approval. Every newly started home
+child reads the current persisted preference, not an earlier menu snapshot.
+
 `MODEL_SETUP` resolves model-specific service, endpoint, effort, and asset choices without I/O. `bin/crouter` seals model identity, tiers, limits and asset requirements before obtaining credentials. `--plan` prints a redacted view of the same launch configuration.
 
 `PRE_START` may start and health-check the planned service. A compatible relay can be reused. An incompatible Ollama relay produces a diagnostic and stays running. `POST_STOP` stops only resources owned by the session.

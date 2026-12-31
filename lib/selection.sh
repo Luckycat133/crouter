@@ -3,6 +3,8 @@
 # config.sh so a selected native app follows the same isolated dispatch as
 # `crouter app <name>`. The file is data, never shell code.
 
+. "${LIB_DIR:-$ROOT_DIR/lib}/state-lock.sh"
+
 selection_state_file() {
   _crouter_selection_base=${XDG_STATE_HOME:-}
   if [ -z "$_crouter_selection_base" ]; then
@@ -16,7 +18,7 @@ selection_state_file() {
     /*) ;;
     *) CROUTER_SELECTION_ERROR='XDG_STATE_HOME must be an absolute path'; return 2 ;;
   esac
-  CROUTER_SELECTION_DIR=$_crouter_selection_base/crouter
+  CROUTER_SELECTION_DIR=$(_crouter_state_dir) || { CROUTER_SELECTION_ERROR='selection state directory is invalid or linked'; return 2; }
   CROUTER_SELECTION_FILE=$CROUTER_SELECTION_DIR/selection
 }
 
@@ -38,6 +40,7 @@ selection_validate() {
       CROUTER_SELECTION_ERROR='invalid target; choose a provider from crouter list or an app from crouter app list'
       return 2 ;;
   esac
+  [ "${#CROUTER_SELECTION_NAME}" -le 128 ] || { CROUTER_SELECTION_ERROR='invalid target name length'; return 2; }
   if [ "$CROUTER_SELECTION_KIND" = app ]; then
     if ! native_app_binary "$CROUTER_SELECTION_NAME" >/dev/null 2>&1; then
       CROUTER_SELECTION_ERROR="unknown native app '$CROUTER_SELECTION_NAME'; try crouter app list"
@@ -56,6 +59,7 @@ selection_validate() {
 selection_read() {
   CROUTER_SELECTION_ERROR=
   selection_state_file || return 2
+  _crouter_state_unlocked "$CROUTER_SELECTION_DIR" || { CROUTER_SELECTION_ERROR='model state is busy or interrupted; retry or run crouter state recover'; return 2; }
   if [ ! -e "$CROUTER_SELECTION_FILE" ] && [ ! -L "$CROUTER_SELECTION_FILE" ]; then
     return 1
   fi
@@ -66,6 +70,15 @@ selection_read() {
   if [ -L "$CROUTER_SELECTION_FILE" ] || [ ! -f "$CROUTER_SELECTION_FILE" ]; then
     CROUTER_SELECTION_ERROR='selection state is not a regular file; run crouter use --clear'
     return 2
+  fi
+  if [ "$(uname -s)" = Darwin ]; then
+    _crouter_selection_links=$(stat -f '%l' "$CROUTER_SELECTION_FILE" 2>/dev/null) || return 2
+  else
+    _crouter_selection_links=$(stat -c '%h' "$CROUTER_SELECTION_FILE" 2>/dev/null) || return 2
+  fi
+  _crouter_selection_size=$(wc -c < "$CROUTER_SELECTION_FILE") || return 2
+  if [ "$_crouter_selection_links" != 1 ] || [ "$_crouter_selection_size" -gt 134 ]; then
+    CROUTER_SELECTION_ERROR='selection state is malformed or linked; run crouter use --clear'; return 2
   fi
   if ! IFS= read -r _crouter_selection_value < "$CROUTER_SELECTION_FILE"; then
     CROUTER_SELECTION_ERROR='selection state is malformed; run crouter use --clear'
@@ -82,6 +95,7 @@ selection_read() {
     CROUTER_SELECTION_ERROR='selection state is malformed; run crouter use --clear'
     return 2
   fi
+  _crouter_state_unlocked "$CROUTER_SELECTION_DIR" || { CROUTER_SELECTION_ERROR='model state changed during read; retry'; return 2; }
   if ! selection_validate "$_crouter_selection_value"; then
     CROUTER_SELECTION_ERROR="saved $CROUTER_SELECTION_ERROR; run crouter use <target> or crouter use --clear"
     return 2
@@ -97,37 +111,35 @@ selection_write() {
     printf 'crouter: %s\n' "$CROUTER_SELECTION_ERROR" >&2
     return 2
   }
-  (umask 077 && mkdir -p "$CROUTER_SELECTION_DIR") || {
-    printf 'crouter: cannot create selection state directory\n' >&2
-    return 1
-  }
-  if [ -d "$CROUTER_SELECTION_FILE" ]; then
-    printf 'crouter: selection state path is a directory; remove it and retry\n' >&2
-    return 1
-  fi
-  _crouter_selection_tmp=$(mktemp "$CROUTER_SELECTION_DIR/.selection.XXXXXXXX") || {
-    printf 'crouter: cannot create temporary selection state\n' >&2
-    return 1
-  }
-  if ! chmod 600 "$_crouter_selection_tmp" ||
-     ! printf '%s\n' "$CROUTER_SELECTION_TARGET" > "$_crouter_selection_tmp" ||
-     ! mv -f "$_crouter_selection_tmp" "$CROUTER_SELECTION_FILE"; then
-    rm -f "$_crouter_selection_tmp"
-    printf 'crouter: cannot save selection state\n' >&2
-    return 1
+  _crouter_selection_node=${NODE_BIN:-$(command -v node 2>/dev/null || true)}
+  if [ -n "$_crouter_selection_node" ] && [ -f "$LIB_DIR/model-state.js" ]; then
+    "$_crouter_selection_node" "$LIB_DIR/model-state.js" target-write "$CROUTER_SELECTION_TARGET" || return $?
+  else
+    _crouter_state_lock "$CROUTER_SELECTION_DIR" || { printf 'crouter: model state is locked or invalid; retry\n' >&2; return 1; }
+    if [ -d "$CROUTER_SELECTION_FILE" ] || [ -L "$CROUTER_SELECTION_FILE" ]; then
+      _crouter_state_unlock; printf 'crouter: invalid selection state; run crouter use --clear\n' >&2; return 1
+    fi
+    _crouter_selection_lock=$CROUTER_SELECTION_DIR/.model-state.lock
+    if ! (umask 077; printf '%s\n' "$CROUTER_SELECTION_TARGET" > "$_crouter_selection_lock/selection.new"); then
+      _crouter_state_unlock; return 1
+    fi
+    if ! mv -f "$_crouter_selection_lock/selection.new" "$CROUTER_SELECTION_FILE"; then
+      _csl_preserve=1; printf 'crouter: cannot save selection state; inspect the interrupted lock\n' >&2; return 1
+    fi
+    _crouter_state_unlock || return 1
   fi
   printf 'selected: %s\n' "$CROUTER_SELECTION_TARGET"
 }
 
 selection_clear() {
-  selection_state_file || {
-    printf 'crouter: %s\n' "$CROUTER_SELECTION_ERROR" >&2
-    return 2
-  }
-  rm -f "$CROUTER_SELECTION_FILE" || {
-    printf 'crouter: cannot clear selection state\n' >&2
-    return 1
-  }
+  selection_state_file || { printf 'crouter: %s\n' "$CROUTER_SELECTION_ERROR" >&2; return 2; }
+  # Clearing intentionally repairs malformed/linked target files without
+  # following the link. Use the common lock even when Node is unavailable.
+  _crouter_state_lock "$CROUTER_SELECTION_DIR" || { printf 'crouter: model state is locked or invalid; retry\n' >&2; return 1; }
+  if ! rm -f "$CROUTER_SELECTION_FILE"; then
+    _crouter_state_unlock; printf 'crouter: cannot clear selection state\n' >&2; return 1
+  fi
+  _crouter_state_unlock || return 1
   printf 'selection cleared\n'
 }
 

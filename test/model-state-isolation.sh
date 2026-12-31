@@ -45,6 +45,13 @@ run ollama ignored-model --help >/dev/null
 run ollama selected-model -p prompt >/dev/null
 [ "$(cat "$STATE_FILE")" = selected-model ] || { echo 'FAIL  Ollama selection was not saved'; fail=1; }
 [ "$(run ollama --version)" = selected-model ] || { echo 'FAIL  remembered selection was not loaded'; fail=1; }
+# A shell-only writer cannot follow a linked model-state directory target.
+rm "$STATE_FILE"
+mkdir "$TEST_DIR/outside-state"
+ln -s "$TEST_DIR/outside-state" "$STATE_FILE"
+run ollama explicit-model -p prompt >/dev/null
+[ -L "$STATE_FILE" ] && [ -z "$(ls -A "$TEST_DIR/outside-state")" ] || { echo 'FAIL  legacy model save wrote through a linked destination'; fail=1; }
+rm "$STATE_FILE"
 # Validation failures must not persist a selection either.
 printf 'saved-model\n' > "$STATE_FILE"
 if CLAUDE_BIN="$TEST_DIR/missing" run ollama invalid-launch >/dev/null 2>&1; then

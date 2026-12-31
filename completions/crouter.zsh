@@ -18,7 +18,7 @@ _crouter_providers() {
 _crouter_complete() {
   local -a cmds providers native_apps candidates
   local app i model_action model_refresh
-  cmds=(use claude app all models list doctor add remove provider config migrate logs uninstall help --version)
+  cmds=(use state claude app all models list doctor add remove provider config migrate logs uninstall help --version)
   providers=(${(f)"$(_crouter_providers)"})
   native_apps=(claude codex gemini opencode copilot cursor kiro qoder kimi qwen amp vibe muse kilo)
   if (( CURRENT == 2 )); then
@@ -35,6 +35,8 @@ _crouter_complete() {
         candidates=(--clear $providers)
         for app in $native_apps; do candidates+=("app/$app"); done
       fi ;;
+    state)
+      (( CURRENT != 3 )) || candidates=(recover) ;;
     models)
       if (( CURRENT == 3 )); then
         candidates=(--local-json $providers)

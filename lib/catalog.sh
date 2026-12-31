@@ -54,8 +54,14 @@ catalog_run() (
     catalog_exec "$NODE_BIN" "$BIN_DIR/crouter-models" --provider "$PROVIDER_NAME" "$@"
 )
 model_state_limits() {
-  [ -n "$NODE_BIN" ] && [ -f "$LIB_DIR/model-state.js" ] || return 0
-  catalog_exec "$NODE_BIN" "$LIB_DIR/model-state.js" limits "$1" "$2" 2>/dev/null
+  if [ -z "$NODE_BIN" ] || [ ! -f "$LIB_DIR/model-state.js" ]; then
+    . "${LIB_DIR:-$ROOT_DIR/lib}/state-lock.sh"
+    _msl_dir=$(_crouter_state_dir) || return 1
+    _crouter_state_unlocked "$_msl_dir" || return 1
+    [ ! -e "$_msl_dir/selection-$1.json" ] && [ ! -L "$_msl_dir/selection-$1.json" ] && [ ! -e "$_msl_dir/$1-context" ] && [ ! -L "$_msl_dir/$1-context" ] || return 1
+    return 0
+  fi
+  catalog_exec "$NODE_BIN" "$LIB_DIR/model-state.js" limits "$1" "$2" "${3:-}" 2>/dev/null
 }
 # JSON metadata for the interactive home. Presence tests never read key values.
 cmd_inventory() {

@@ -25,7 +25,7 @@ _crouter_complete() {
   local cur cmds providers native_apps candidates app i model_action model_refresh
   COMPREPLY=()
   cur="${COMP_WORDS[COMP_CWORD]:-}"
-  cmds="use claude app all models list doctor add remove provider config migrate logs uninstall help --version"
+  cmds="use state claude app all models list doctor add remove provider config migrate logs uninstall help --version"
   providers="$(_crouter_providers)"
   native_apps="claude codex gemini opencode copilot cursor kiro qoder kimi qwen amp vibe muse kilo"
   candidates=""
@@ -42,6 +42,8 @@ _crouter_complete() {
           candidates="--clear $providers"
           for app in $native_apps; do candidates="$candidates app/$app"; done
         fi ;;
+      state)
+        [ "$COMP_CWORD" -ne 2 ] || candidates="recover" ;;
       models)
         if [ "$COMP_CWORD" -eq 2 ]; then
           candidates="--local-json $providers"

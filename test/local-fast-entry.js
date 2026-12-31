@@ -97,7 +97,7 @@ const req=http.request(process.env.ANTHROPIC_BASE_URL+'/v1/messages',{method:'PO
       // Before the gate imports, hold its wrapper at an explicit marker. The
       // parent must stop its registered child instead of waiting for import.
       reset();const delayedNode=path.join(dir,'node-with-held-gate'),gateHeld=path.join(dir,'gate-held'),gateRelease=path.join(dir,'gate-release');remove(gateHeld,gateRelease);
-      fs.writeFileSync(delayedNode,`#!/bin/sh\ncase "$1:$2" in *splash-session.js:wait) printf '%s' "$$" > ${quote(gateHeld)}; while [ ! -f ${quote(gateRelease)} ]; do sleep 0.05; done ;; esac\nexec ${quote(process.execPath)} "$@"\n`,{mode:0o755});
+      fs.writeFileSync(delayedNode,`#!/bin/sh\ncase "$1:$2" in *splash-session.js:wait) printf '%s' "$$" > ${quote(gateHeld)}.tmp.$$ && mv -f ${quote(gateHeld)}.tmp.$$ ${quote(gateHeld)}; while [ ! -f ${quote(gateRelease)} ]; do sleep 0.05; done ;; esac\nexec ${quote(process.execPath)} "$@"\n`,{mode:0o755});
       old=sessionDirs();const earlyStop=startRun(shell,entry,{...env,NODE_BIN:delayedNode});
       const earlySession=await waitSession(old,'worker.json');await until(()=>fs.existsSync(gateHeld),'gate wrapper never held');assert.equal(fs.existsSync(path.join(earlySession,'owner.json')),false);
       const heldPid=Number(fs.readFileSync(gateHeld));

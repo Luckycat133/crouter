@@ -108,6 +108,7 @@ app list
 all
 uninstall
 use
+state
 COMMANDS
 
 _check_rejected list --bogus
@@ -123,6 +124,7 @@ _check_rejected provider
 _check_rejected remove
 _check_rejected app list extra
 _check_rejected use one two
+_check_rejected state bogus
 
 # Help and rejection must not reach a launcher or a diagnostic run.
 for _marker in "$_sandbox/launched-claude" "$_sandbox/launched-node"; do
