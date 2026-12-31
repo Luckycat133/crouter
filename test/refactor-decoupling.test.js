@@ -388,6 +388,8 @@ test('anthropic-openai-proxy: codec parity, error passthrough, empty/mid-stream 
       if (stream) {
         const events = reply.text.split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)));
         assert.equal(events.find(e => e.type === 'content_block_start').content_block.name, 'lookup');
+        const wire = events.filter(e => e.delta?.type === 'input_json_delta').map(e => e.delta.partial_json).join('');
+        assert.deepEqual(JSON.parse(wire || '{}'), finished === 'length' ? {} : {term:'bridge'});
         reasons.push(events.find(e => e.type === 'message_delta').delta.stop_reason);
       } else {
         const result = JSON.parse(reply.text);
@@ -720,3 +722,96 @@ test('ollama-heartbeat-proxy: heartbeats cannot split upstream UTF-8, CRLF, or a
   upstreamParts.push(wire.subarray(start));
   assert.deepEqual(Buffer.concat(upstreamParts), Buffer.concat([firstFrame, secondFrame]));
 });
+
+for (const stream of [false, true]) {
+  test(`MLX ${stream ? 'stream' : 'JSON'}: completed tools reject invalid arguments before emitting any tool block`, async (t) => {
+    const mlx = await import(mlxModuleUrl);
+    let reply;
+    const upstream = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        res.writeHead(200, {'content-type': stream ? 'text/event-stream' : 'application/json'});
+        res.end(reply);
+      });
+    });
+    const upstreamPort = await startServer(upstream);
+    const adapter = mlx.createMlxAdapterServer(mlx.resolveMlxConfig(['node', 'proxy'], {
+      MLX_UPSTREAM_HOST: '127.0.0.1', MLX_UPSTREAM_PORT: String(upstreamPort),
+      MLX_MODEL: 'qwen3.8-27b', MLX_HEARTBEAT_INTERVAL_MS: '50',
+    }));
+    const port = await startServer(adapter);
+    t.after(async () => { await closeServer(adapter); await closeServer(upstream); });
+
+    const tool = (index, args) => ({
+      index, type: 'function', id: `call_${index}`, function: {name: `fixture_${index}`, arguments: args},
+    });
+    function response(calls, finishReason, deltas) {
+      if (!stream) {
+        return JSON.stringify({choices: [{message: {tool_calls: calls}, finish_reason: finishReason}]});
+      }
+      const packets = (deltas || [calls]).map(tool_calls => ({choices: [{delta: {tool_calls}}]}));
+      packets.push({choices: [{delta: {}, finish_reason: finishReason}]});
+      return packets.map(packet => 'data: ' + JSON.stringify(packet) + '\n\n').join('') + 'data: [DONE]\n\n';
+    }
+    async function request() {
+      return sendHttp({port, body: {
+        model: 'qwen3.8-27b', stream, messages: [{role: 'user', content: 'fixture'}],
+      }});
+    }
+    const eventsOf = text => text.split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)));
+    const badCases = ['{"fixture-secret":', 'null', '["not-an-object"]', 7, null]
+      .map(bad => ({bad, reason:'tool_calls'}));
+    if (stream) {
+      // The same validation applies to both normal SSE termination paths.
+      badCases.push({bad:'{"fixture-secret":', reason:null});
+      badCases.push({bad:'{"fixture-secret":', reason:'tool_calls', eof:true});
+    } else {
+      badCases.push({bad:'{"fixture-secret":', reason:'stop'});
+    }
+    for (const {bad, reason, eof} of badCases) {
+      reply = response([tool(0, '{"query":"valid"}'), tool(1, bad)], reason);
+      if (eof) reply = reply.replace('data: [DONE]\n\n', '');
+      const result = await request();
+      if (stream) {
+        assert.equal(result.status, 200); // heartbeat committed the SSE response
+        const events = eventsOf(result.text);
+        assert.equal(events.at(-1).type, 'error', 'invalid completed arguments must not look successful');
+        assert.match(events.at(-1).error.message, /tool arguments/i);
+        assert.equal(events.filter(e => e.type === 'error').length, 1);
+        assert.ok(!events.some(e => e.content_block?.type === 'tool_use' ||
+          e.type === 'message_delta' || e.type === 'message_stop'), 'the whole invalid tool batch must be rejected');
+      } else {
+        assert.equal(result.status, 502, 'malformed completed tool must not become an empty input');
+        assert.match(JSON.parse(result.text).error.message, /tool arguments/i);
+      }
+      assert.doesNotMatch(result.text, /fixture-secret/, 'protocol error must not echo tool inputs');
+    }
+
+    // A valid logical call retains its input regardless of streaming fragmentation
+    // or ordering, including compatible backends with object-valued arguments.
+    const valid = [tool(0, '{"query":"石桥"}'), tool(1, {}), tool(2, '')];
+    reply = response(valid, 'tool_calls', [
+      [tool(1, {}), tool(0, '{"query":"石')],
+      [{index: 0, function: {arguments:'桥"}'}}, tool(2, '')],
+    ]);
+    const ok = await request();
+    assert.equal(ok.status, 200);
+    if (stream) {
+      const events = eventsOf(ok.text);
+      const starts = events.filter(e => e.content_block?.type === 'tool_use');
+      assert.deepEqual(starts.map(e => e.content_block.id), ['call_0', 'call_1', 'call_2']);
+      const args = starts.map(start => {
+        const wire = events.filter(e => e.index === start.index && e.delta?.type === 'input_json_delta')
+          .map(e => e.delta.partial_json).join('');
+        return wire ? JSON.parse(wire) : start.content_block.input;
+      });
+      assert.deepEqual(args, [{query:'石桥'}, {}, {}]);
+      assert.equal(events.find(e => e.type === 'message_delta').delta.stop_reason, 'tool_use');
+      assert.equal(events.at(-1).type, 'message_stop');
+    } else {
+      const result = JSON.parse(ok.text);
+      assert.deepEqual(result.content.map(e => [e.id, e.input]), [['call_0',{query:'石桥'}], ['call_1',{}], ['call_2',{}]]);
+      assert.equal(result.stop_reason, 'tool_use');
+    }
+  });
+}

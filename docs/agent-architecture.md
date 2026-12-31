@@ -140,6 +140,8 @@ to load updated code.
 
 Both proxies share request lifetime and final-response handling in `lib/proxy-common.js`. Each forwards client cancellation to its upstream HTTP request and response and the gateway stops pending retry waits. The direct keypool proxy drains intermediate auth/quota errors without buffering, rotates after completion or interruption, and streams the final error unchanged. A normal completed request body is not a cancellation. Once response headers are forwarded, an upstream body error or premature close terminates the client response without changing candidates or replaying the request. Cancellation is scoped to one request and preserves other concurrent requests.
 
+MLX/OpenAI response translation shares tool-argument validation across JSON and SSE. Completed tool batches must contain valid JSON objects (omitted or empty arguments remain compatible for parameterless tools). A malformed completed tool batch returns a JSON 502 or a terminal SSE error, without emitting any tool-use block from the failed batch. Explicit token-limit termination remains `max_tokens`; incomplete arguments are represented by an empty input rather than invalid JSON. Valid argument fragments and tool order are preserved.
+
 ## Model context metadata
 
 `bin/gateway` annotates `GET /v1/models` rows with `context_length` and
