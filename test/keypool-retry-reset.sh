@@ -118,13 +118,29 @@ Date.now = () => now;
 const cooldown = createCandidateCooldown(2, '200');
 cooldown.fail(0);
 now += 199;
-assert.deepStrictEqual(cooldown.order(), [1, 0]);
+assert.deepStrictEqual(cooldown.order(), [1]);
 now += 1;
 assert.deepStrictEqual(cooldown.order(), [0, 1]);
 cooldown.fail(0, {'retry-after': '1'});
 now += 500;
-assert.deepStrictEqual(cooldown.order(), [1, 0]);
+assert.deepStrictEqual(cooldown.order(), [1]);
 now += 501;
+assert.deepStrictEqual(cooldown.order(), [0, 1]);
+
+// Two overlapping requests: a shorter failure or an older success cannot erase a longer cooldown.
+const oldGeneration = cooldown.generation(0);
+cooldown.fail(0, {'retry-after':'5'});
+cooldown.fail(1, {'retry-after':'2'});
+assert.deepStrictEqual(cooldown.select(), {order: [], retryAfterSeconds: 2});
+now += 600;
+cooldown.fail(0);
+cooldown.clear(0, oldGeneration);
+assert.deepStrictEqual(cooldown.select(), {order: [], retryAfterSeconds: 2});
+now += 1400;
+assert.deepStrictEqual(cooldown.select(), {order: [1], retryAfterSeconds: 0});
+now += 2999;
+assert.deepStrictEqual(cooldown.order(), [1]);
+now += 1;
 assert.deepStrictEqual(cooldown.order(), [0, 1]);
 NODE
 

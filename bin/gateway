@@ -57,6 +57,7 @@ const {
   forwardHeaders,
   isRetryableStatus,
   requestToken,
+  writeCooldownResponse,
 } = require('../lib/proxy-common.js');
 
 function fail(msg) {
@@ -157,7 +158,11 @@ function handleMessage(clientReq, clientRes) {
     // times before failing over, so transient glitches don't immediately break
     // the request. 401/402/403/429 mean the candidate is exhausted: fail over
     // immediately without retrying.
-    const candidateOrder = route._candidateCooldown.order();
+    const {order: candidateOrder, retryAfterSeconds} = route._candidateCooldown.select();
+    if (!candidateOrder.length) {
+      writeCooldownResponse(clientRes, retryAfterSeconds);
+      return;
+    }
     const MAX_CANDIDATE_RETRIES = 2;
     const RETRY_BACKOFF_MS = 400;
     // Returns { kind: 'retry' } to retry same candidate, { kind: 'response', res }
@@ -178,6 +183,7 @@ function handleMessage(clientReq, clientRes) {
         }
         signal.addEventListener('abort', onAbort, { once: true });
         const cand = route.candidates[candidateIndex];
+        const observedCooldown = route._candidateCooldown.generation(candidateIndex);
         // A surface may expose a provider-specific model for the same logical
         // route (for example a plan router versus a pay-as-you-go model ID).
         parsed.model = candidateModel(cand, realModel);
@@ -225,7 +231,7 @@ function handleMessage(clientReq, clientRes) {
             const authFailure = isRetryableStatus(status);
             const serverError = status >= 500 && status < 600;
             if (authFailure || serverError) route._candidateCooldown.fail(candidateIndex, upRes.headers);
-            else route._candidateCooldown.clear(candidateIndex);
+            else route._candidateCooldown.clear(candidateIndex, observedCooldown);
             if (serverError && attempt < MAX_CANDIDATE_RETRIES) {
               upRes.resume(); // drain, do not pipe
               settle({ kind: 'retry', delayMs: RETRY_BACKOFF_MS * (attempt + 1) });

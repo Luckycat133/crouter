@@ -400,6 +400,80 @@ test((KEYPOOL ? 'keypool' : 'gateway') + ': quota failure does not prevent the n
   f.assertNoErrors();
 });
 
+test((KEYPOOL ? 'keypool' : 'gateway') + ': cooling candidate stays excluded if the remaining candidate fails', {timeout: 5000}, async (t) => {
+  const firstError = '{"error":{"message":"plan cooldown"}}';
+  const lastError = '{"error":{"message":"API cooldown"}}';
+  const f = await fixture(t, ({path, response, body}) => {
+    if (path.startsWith('/first/')) {
+      response.writeHead(429, {'content-type':'application/json', 'retry-after':'3600'});
+      response.end(firstError);
+    } else if (body.messages[0].content === 'prime') {
+      response.writeHead(200, {'content-type':'application/json'});
+      response.end('{"ok":true}');
+    } else {
+      response.writeHead(402, {'content-type':'application/json', 'retry-after':'7200'});
+      response.end(lastError);
+    }
+  });
+  const prime = f.client({id:'prime', stream:false});
+  await waitFor(() => prime.ended, 'first request must complete', 2000);
+  assert.equal(prime.status, 200);
+  const next = f.client();
+  await waitFor(() => next.ended, 'second request must complete', 2000);
+  assert.equal(next.status, 402);
+  assert.equal(next.text, lastError);
+  assert.equal(next.response.headers['retry-after'], '7200');
+  assert.deepEqual(f.calls.map(call => call.body.model), ['upstream-first','upstream-second','upstream-second']);
+  f.assertNoErrors();
+});
+
+test((KEYPOOL ? 'keypool' : 'gateway') + ': all cooling candidates return a local retryable response without contacting upstream', {timeout: 5000}, async (t) => {
+  const f = await fixture(t, ({path, response}) => {
+    response.writeHead(429, {'content-type':'application/json',
+      'retry-after':path.startsWith('/first/') ? '3600' : '7200'});
+    response.end('{"error":{"message":"upstream quota exhausted"}}');
+  });
+  const first = f.client();
+  await waitFor(() => first.ended, 'first request must complete', 2000);
+  assert.equal(first.status, 429);
+  assert.equal(first.response.headers['retry-after'], '7200');
+  const next = f.client();
+  await waitFor(() => next.ended, 'all-cooling request must finish locally', 2000);
+  assert.equal(next.status, 503);
+  assert.match(JSON.parse(next.text).error.message, /cooling down/i);
+  const retry = Number(next.response.headers['retry-after']);
+  assert.ok(Number.isInteger(retry) && retry > 3500 && retry <= 3600, 'earliest actual cooldown: ' + retry);
+  assert.equal(f.calls.length, 2);
+  f.assertNoErrors();
+});
+
+test((KEYPOOL ? 'keypool' : 'gateway') + ': a late success cannot remove another request’s newer cooldown', {timeout: 5000}, async (t) => {
+  const f = await fixture(t, ({response, path, body}) => {
+    if (path.startsWith('/first/')) {
+      if (body.messages[0].content === 'older') return; // hold until the newer request fails
+      response.writeHead(429, {'content-type':'application/json', 'retry-after':'3600'});
+      response.end('{"error":{"message":"plan cooldown"}}');
+    } else {
+      response.writeHead(200, {'content-type':'application/json'});
+      response.end('{"ok":true}');
+    }
+  });
+  const old = f.client({id:'older', stream:false});
+  await waitFor(() => f.calls[0]?.body, 'older request must arrive', 2000);
+  const prime = f.client({id:'newer', stream:false});
+  await waitFor(() => prime.ended, 'newer request must complete', 2000);
+  assert.equal(prime.status, 200);
+  f.calls[0].response.writeHead(200, {'content-type':'application/json'});
+  f.calls[0].response.end('{"ok":true}');
+  await waitFor(() => old.ended, 'held response must complete', 2000);
+  assert.equal(old.status, 200);
+  const next = f.client({id:'last', stream:false});
+  await waitFor(() => next.ended, 'subsequent request must complete', 2000);
+  assert.equal(next.status, 200);
+  assert.deepEqual(f.calls.map(call => call.body.model), ['upstream-first','upstream-first','upstream-second','upstream-second']);
+  f.assertNoErrors();
+});
+
 test((KEYPOOL ? 'keypool' : 'gateway') + ': final quota response streams without buffering and cancellation stops it', {timeout: 5000}, async (t) => {
   const f = await fixture(t, ({request, response}) => {
     response.writeHead(429, {'Content-Type': 'application/json', 'Retry-After': '10'});
