@@ -8,7 +8,7 @@ const path = require('node:path');
 const http = require('node:http');
 const {spawn, execFileSync} = require('node:child_process');
 const source = path.resolve(__dirname,'../lib');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(),'crouter-splash-session-'));
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'crouter-splash-session-')));
 const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
 const children = new Set(), clients = new Set();
 let upstream,sequence=0;
@@ -27,33 +27,65 @@ function request(url,body='body-sentinel',route='/v1/messages'){
     });result.req=req;clients.add(req);req.once('finish',()=>result.sent=true);req.once('close',()=>{clients.delete(req);result.closed=true;});req.on('error',reject);req.end(body);
   });result.response.catch(()=>{});return result;
 }
-async function start({context=262144,fail=false,warm=false,early=false,cancelledBefore=false}={}){
+async function start({context=262144,cap=262144,kind='qwen36',fail=false,warm=false,early=false,cancelledBefore=false,invalidResult=false}={}){
   const dir=path.join(tmp,'case-'+ ++sequence),lib=path.join(dir,'lib'),session=path.join(dir,'session');
   fs.mkdirSync(lib,{recursive:true});fs.mkdirSync(session);
   for(const name of ['splash-session.js','session-process.js','proxy-common.js','http-proxy-utils.js','proxy-lifecycle.js','proxy-sse.js'])fs.copyFileSync(path.join(source,name),path.join(lib,name));
   const gate=path.join(lib,'splash-session.js');
-  const released=path.join(dir,'released'),started=path.join(dir,'acquire-started'),allow=path.join(dir,'allow-acquire');
+  const released=path.join(dir,'released'),started=path.join(dir,'acquire-started'),allow=path.join(dir,'allow-acquire'),committed=path.join(dir,'committed'),acquireParent=path.join(dir,'acquire-parent'),state=path.join(dir,'state');
   fs.writeFileSync(path.join(lib,'splash-runtime.js'),`
-const fs=require('node:fs');const args=process.argv.slice(2);
-if(args[0]==='release'){fs.appendFileSync(${JSON.stringify(released)},args[3]+'\\n');process.exit(0);}
-const complete=()=>{clearInterval(timer);${fail?"console.error('fixture startup failure');process.exitCode=1;":`process.stdout.write(JSON.stringify({lease:'owned-test-lease',context:${context},model:args[3],url:'http://127.0.0.1:'+args[6]}));`}};
+const fs=require('node:fs');const args=process.argv.slice(2),token=args.includes('--lease-token')?args[args.indexOf('--lease-token')+1]:'owned-test-lease',committed=${JSON.stringify(committed)};
+if(args[0]==='release'){if(fs.existsSync(committed)&&fs.readFileSync(committed,'utf8')===args[3]){fs.appendFileSync(${JSON.stringify(released)},args[3]+'\\n');fs.rmSync(committed);}process.exit(0);}
+const complete=()=>{clearInterval(timer);${fail?"console.error('fixture startup failure');process.exitCode=1;":`fs.writeFileSync(committed,token);${invalidResult?"process.stdout.write('{\"lease\":');":`process.stdout.write(JSON.stringify({lease:token,context:${context},model:args[3],url:'http://127.0.0.1:'+args[6]}));`}`}};
 const timer=setInterval(()=>{if(fs.existsSync(${JSON.stringify(allow)}))complete();},10);
-process.on('SIGTERM',()=>{clearInterval(timer);process.exit(1);});fs.writeFileSync(${JSON.stringify(started)},String(process.pid));
+process.on('SIGTERM',()=>{clearInterval(timer);process.exit(1);});fs.writeFileSync(${JSON.stringify(started)},String(process.pid));fs.writeFileSync(${JSON.stringify(acquireParent)},args[8]);
 if(fs.existsSync(${JSON.stringify(allow)}))complete();
 `);
   const target=path.join(dir,'target'),draft=path.join(dir,'draft');fs.mkdirSync(target);fs.mkdirSync(draft);
   if(warm)fs.writeFileSync(allow,'ready');
   if(cancelledBefore)fs.writeFileSync(path.join(session,'cancelled'),'');
-  const proc=child([gate,'serve',session,'qwen36',path.join(dir,'state'),'hauhau/qwen3.6-35b-a3b',target,draft,String(upstream.address().port),'262144',String(process.pid),'fake-splash','10']);
+  const model=kind==='qwen4'?'splash/qwen4-35b-a3b':'hauhau/qwen3.6-35b-a3b';
+  const proc=child([gate,'serve',session,kind,state,model,target,draft,String(upstream.address().port),String(cap),String(process.pid),'fake-splash','10']);
   if(cancelledBefore)return {proc,session,started,released};
   fs.writeFileSync(path.join(session,'gate.json.tmp'),JSON.stringify({pid:proc.pid,parent:process.pid,stamp:stamp(proc.pid),parentStamp:stamp(process.pid),role:'gate'}),{mode:0o600});fs.renameSync(path.join(session,'gate.json.tmp'),path.join(session,'gate.json'));
   const file=path.join(session,early?'owner.json':'frontend.json');
   await until(()=>fs.existsSync(file)||proc.done(),'Splash gate neither published nor exited');assert.ok(fs.existsSync(file),proc.errors());
   const frontend=JSON.parse(fs.readFileSync(file));await until(()=>fs.existsSync(started),'acquisition helper did not enter');
   if(!warm&&!early)assert.equal(frontend.loading,true,'withheld acquisition must remain pending');
-  return {dir,gate,session,proc,frontend,released,started,publish:()=>fs.writeFileSync(allow,'ready')};
+  return {dir,gate,session,state,kind,proc,frontend,released,started,committed,acquireParent,publish:()=>fs.writeFileSync(allow,'ready')};
 }
+const claim=item=>JSON.parse(fs.readFileSync(path.join(item.session,'lease.json'),'utf8'));
 async function stop(item){const result=await run([item.gate,'stop',item.session]);assert.equal(result.code,0,result.err);assert.equal((await exited(item.proc,'gate must exit')).code,0,item.proc.errors());}
+async function claimCases(selected){
+  if(!selected||selected==='invalid'){
+    const invalid=await start({invalidResult:true});const pending=request(invalid.frontend.url);invalid.publish();
+    assert.equal((await pending.response).status,503);assert.equal(fs.existsSync(invalid.committed),true);
+    await stop(invalid);
+    assert.equal(fs.existsSync(invalid.released),true,'a truncated successful acquisition lost its release token');
+    assert.equal(fs.readFileSync(invalid.released,'utf8'),claim(invalid).token+'\n');
+    assert.equal(fs.existsSync(invalid.committed),false);
+    console.log('ok - truncated lifecycle result releases the exact preallocated native claim');
+  }
+  if(!selected||selected==='crash'){
+    const crashed=await start();crashed.publish();assert.equal((await request(crashed.frontend.url).response).status,202);
+    assert.equal(fs.existsSync(crashed.committed),true);const live=await run([crashed.gate,'release-claim',crashed.session,crashed.kind,crashed.state]);
+    assert.notEqual(live.code,0);assert.equal(fs.existsSync(crashed.committed),true);
+    crashed.proc.kill('SIGKILL');assert.equal((await exited(crashed.proc,'crashed gate')).signal,'SIGKILL');
+    const stopped=await run([crashed.gate,'stop',crashed.session]);assert.equal(stopped.code,0,stopped.err);
+    const bad=await run([crashed.gate,'release-claim',crashed.session,'qwen4',crashed.state]);assert.notEqual(bad.code,0);
+    assert.equal(fs.existsSync(crashed.committed),true);
+    for(let i=0;i<2;i++){const released=await run([crashed.gate,'release-claim',crashed.session,crashed.kind,crashed.state]);assert.equal(released.code,0,released.err);}
+    assert.equal(fs.readFileSync(crashed.released,'utf8'),claim(crashed).token+'\n');
+    assert.equal(fs.existsSync(crashed.committed),false);
+    console.log('ok - verified parent recovers a crashed gate claim once; live/foreign claims stay untouched');
+  }
+  if(!selected||selected==='context'){
+    const full=await start({kind:'qwen4',context:1048576,cap:1048576});full.publish();
+    assert.equal((await request(full.frontend.url).response).status,202);
+    assert.equal(full.frontend.context,1048576);await stop(full);
+    console.log('ok - a valid full Qwen4 context survives exact lease publication');
+  }
+}
 (async()=>{
   let seen=[];
   upstream=http.createServer((req,res)=>{let body='';req.on('data',chunk=>body+=chunk);req.on('end',()=>{
@@ -61,10 +93,11 @@ async function stop(item){const result=await run([item.gate,'stop',item.session]
     if(req.url==='/stream'){res.writeHead(201,{'content-type':'text/event-stream','x-native':'yes'});res.write('event: content_block_delta\ndata: {"partial_json":"{\\"x\\":"}\n\n');res.end('event: message_stop\ndata: {}\n\n');}
     else {res.writeHead(202,{'x-native':'unchanged'});res.end(body);}
   });});await new Promise(resolve=>upstream.listen(0,'127.0.0.1',resolve));
+  if(process.argv[2]){await claimCases(process.argv[2]);return;}
   const cold=await start();const held=request(cold.frontend.url);await until(()=>held.sent,'pending Splash upload did not send');assert.equal(seen.length,0);cold.publish();
   const forwarded=await held.response;assert.equal(forwarded.status,202);assert.equal(forwarded.body,'body-sentinel');assert.equal(forwarded.headers['x-native'],'unchanged');assert.equal(seen.length,1);assert.equal(seen[0].headers.host,'127.0.0.1:'+upstream.address().port);
   const stream=await request(cold.frontend.url,'tool-payload','/stream').response;assert.equal(stream.status,201);assert.match(stream.body,/content_block_delta/);assert.match(stream.body,/message_stop/);assert.equal(stream.headers['x-native'],'yes');
-  await stop(cold);assert.equal(fs.readFileSync(cold.released,'utf8'),'owned-test-lease\n');assert.equal(upstream.listening,true);
+  assert.equal(Number(fs.readFileSync(cold.acquireParent,'utf8')),cold.proc.pid);const coldClaim=claim(cold);await stop(cold);assert.equal(fs.readFileSync(cold.released,'utf8'),coldClaim.token+'\n');assert.equal(upstream.listening,true);
   console.log('ok - frontend while acquisition withheld, single forwarding, native status/headers/SSE and exact lease release');
 
   seen=[];const cancelled=await start();const pending=request(cancelled.frontend.url,'cancelled-body');await until(()=>pending.sent,'cancelled Splash upload did not send');pending.req.destroy();await until(()=>pending.closed,'cancelled client did not close');cancelled.publish();
@@ -108,6 +141,7 @@ async function stop(item){const result=await run([item.gate,'stop',item.session]
   const refused=await run([cold.gate,'stop',foreign]);assert.notEqual(refused.code,0);assert.match(refused.err,/identity changed/);assert.equal(innocent.done(),false);assert.equal(fs.existsSync(path.join(foreign,'cancelled')),false);
   record.stamp='wrong-start-time';fs.writeFileSync(path.join(foreign,'owner.json'),JSON.stringify(record));const unknown=await run([cold.gate,'stop',foreign]);assert.notEqual(unknown.code,0);assert.match(unknown.err,/cannot be verified/);assert.equal(innocent.done(),false);
   innocent.kill('SIGTERM');await exited(innocent,'fixture unrelated child did not exit');console.log('ok - foreign process or unverifiable birth stamp never signaled');
+  await claimCases();
   for(const entry of fs.readdirSync(tmp,{recursive:true}))if(String(entry).endsWith('.log'))assert.ok(!fs.readFileSync(path.join(tmp,entry),'utf8').includes('body-sentinel'));
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{
   clients.forEach(req=>req.destroy());for(const proc of children)proc.kill('SIGTERM');

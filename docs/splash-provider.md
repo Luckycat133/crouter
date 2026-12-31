@@ -231,9 +231,31 @@ For a managed server, startup checks the recorded process identity, native
 engine IDs. Sessions using
 the same source configuration share that server through separate leases.
 Normal session cleanup stops its own wait gate and releases its own lease;
-when cleanup releases the last live lease, the existing helper stops only
-the verified managed process. It does not stop another session's gate or
+when cleanup releases the last live lease, the helper stops only the
+verified managed process. Both the synchronous launcher and the interactive
+gate allocate a private exact lease claim before starting acquisition.
+A truncated result or cancelled startup can therefore release the same
+claim; the original parent can recover its registered gate's claim after
+verifying that gate has exited. It does not stop another session's gate or
 modify an already running Claude session.
+
+The six legacy model kinds use model and sorted listener-port locks in their
+configured Splash state directory. The private record reserves its port
+while any live lease remains, even if the native listener exits. A later
+session cannot replace that failed runtime or steal its port until the old
+leases are released. Distinct port sets can start concurrently. A complete
+lock generation is retired by atomic rename, never by recursively removing
+the public lock path while another waiter may publish a replacement.
+
+Last-lease release verifies the native instance and source, then durably
+records the draining phase before sending SIGTERM. An exact release retry
+or a subsequent acquisition can complete a known partially drained process
+even after its HTTP listener closes. The original 100 polls at 100 ms
+graceful termination budget remains; there is no forced kill. Schema-1
+legacy records are accepted after identity verification; new phase records
+are sealed. A newly started detached process must be registered before its
+lock becomes recoverable. An interrupted spawn without provable registration
+is deliberately preserved for inspection rather than guessed from its port.
 
 An unmanaged occupied port is rejected, even if it appears to serve the same
 model. A listener with a changed model, source or process identity is not

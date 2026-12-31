@@ -421,17 +421,29 @@ gate. Splash still releases only its own verified acquisition/lease, and the
 
 The registry serializes acquisition, tracks the server PID and process start
 identity, and verifies the native `/status` instance/engine model/real target
-path and `/v1/models` public and engine IDs before leasing a managed server. An unmanaged occupied
-port, another source configuration or changed server identity is rejected;
-matching a port or an API-reported PID alone is not ownership. Sessions for
-the same configuration share leases. `POST_STOP` releases that session's
-lease and stops only its own wait gate; when cleanup releases the last live
-lease, the existing registry stops only the verified managed process. Other
-sessions' gates and already running Claude clients are unchanged. Runtime
-records and logs are private to the state directory. Interrupted or
-unverifiable lock recovery reports the marker path and fails closed; inspect
-the state directory and process ownership before manual recovery. The helper
-does not delete ambiguous recovery markers or kill another service.
+path and `/v1/models` public and engine IDs before leasing a managed server.
+`splash-registry.js` retains the six legacy state kinds while sharing the
+registered-model process-birth checks, atomic record writes and whole-lock
+retirement. A stale remover cannot delete a newly published lock generation;
+new recoverable owners have generation-bound recovery markers. Model and
+sorted per-port locks protect concurrent startup/release within the configured
+Splash state directory, and a native exit does not transfer live leases or
+their listener reservation to a replacement runtime.
+
+An unmanaged occupied port, another source configuration or changed server
+identity is rejected; matching a port or an API-reported PID alone is not
+ownership. Sessions for the same configuration share leases. `POST_STOP`
+releases that session's preallocated exact claim and stops only its own wait
+gate. A verified original parent can recover an exited gate's claim even if the
+helper never returned complete JSON. Last-lease shutdown records authorization
+and drain progress before signalling the verified native process; its
+original graceful drain and startup budgets are unchanged. Other sessions'
+gates and already running Claude clients are unchanged. Runtime records and
+logs are private to the state directory. Interrupted or unverifiable lock
+recovery reports the marker path and fails closed; a child spawn not yet
+durably registered is specifically non-recoverable. Inspect the state
+directory and process ownership before manual recovery. The helper does not
+delete ambiguous recovery markers or kill another service.
 
 A 250 ms startup grace period obtains the actual `maximum_context_tokens`
 when acquisition is already ready. That native value bounds the direct

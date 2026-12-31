@@ -53,18 +53,42 @@ ANTHROPIC_SMALL_FAST_MODEL=$1"
   HEALTH_CHECK_URL=$BASE_URL/ready
 }
 splash_start_sync() {
-  _SPLASH_LEASE=
-  set -- "$_splash_kind" "$_splash_state" "$_splash_model" "$_splash_target" "$_splash_draft" "$_splash_port" "$CONTEXT_TOKENS" "$$" "$_splash_binary" "$_splash_wait"
+  _SPLASH_SYNC_DIR= _SPLASH_ACQUIRE_PID= _SPLASH_ACQUIRE_STAMP= _SPLASH_LEASE= _SPLASH_SYNC_READY=0
+  _SPLASH_SYNC_DIR=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/crouter-splash-sync.XXXXXX") || die 'Could not create Splash lease session'
+  chmod 700 "$_SPLASH_SYNC_DIR"
+  # A known exact claim survives cancellation or an incomplete result.
+  _SPLASH_LEASE=$("$NODE_BIN" -e '
+    const fs=require("fs"),crypto=require("crypto"),path=require("path");
+    const token=crypto.randomUUID();
+    fs.writeFileSync(path.join(process.argv[1],"lease.json"),JSON.stringify({token}),{mode:0o600,flag:"wx"});
+    process.stdout.write(token);
+  ' "$_SPLASH_SYNC_DIR") || die 'Could not allocate Splash lease claim'
+  # Songe can invoke this hook inside a parent-registered local worker;
+  # use its actual shell PID rather than a command-substitution PPID.
+  _splash_owner=${_local_self:-$$}
+  set -- "$_splash_kind" "$_splash_state" "$_splash_model" "$_splash_target" "$_splash_draft" "$_splash_port" "$CONTEXT_TOKENS" "$_splash_owner" "$_splash_binary" "$_splash_wait"
   if [ -n "$_splash_mmproj" ]; then set -- "$@" "$_splash_mmproj"; fi
-  _splash_result=$("$NODE_BIN" "$LIB_DIR/splash-runtime.js" acquire "$@") || die 'Splash could not start the selected local model'
-  _SPLASH_LEASE=$(printf '%s' "$_splash_result" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>process.stdout.write(JSON.parse(s).lease))') || die 'Invalid Splash lease result'
-  RUNTIME_CONTEXT_TOKENS=$(printf '%s' "$_splash_result" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>process.stdout.write(String(JSON.parse(s).context)))') || die 'Invalid Splash context result'
+  "$NODE_BIN" "$LIB_DIR/splash-runtime.js" acquire "$@" --lease-token "$_SPLASH_LEASE" --cancel-file "$_SPLASH_SYNC_DIR/cancelled" \
+    </dev/null >"$_SPLASH_SYNC_DIR/result.json" 2>"$_SPLASH_SYNC_DIR/error.log" &
+  _SPLASH_ACQUIRE_PID=$!
+  _SPLASH_ACQUIRE_STAMP=$(LC_ALL=C ps -p "$_SPLASH_ACQUIRE_PID" -o lstart= 2>/dev/null) || _SPLASH_ACQUIRE_STAMP=
+  _splash_acquire_rc=0
+  wait "$_SPLASH_ACQUIRE_PID" || _splash_acquire_rc=$?
+  _SPLASH_ACQUIRE_PID= _SPLASH_ACQUIRE_STAMP=
+  [ "$_splash_acquire_rc" -eq 0 ] || die "Splash could not start the selected local model; inspect $_SPLASH_SYNC_DIR/error.log"
+  RUNTIME_CONTEXT_TOKENS=$("$NODE_BIN" -e '
+    const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
+    if(r.lease!==process.argv[2]||r.model!==process.argv[3]||r.url!=="http://127.0.0.1:"+process.argv[4]||
+      !Number.isSafeInteger(r.context)||r.context<1||r.context>Number(process.argv[5]))process.exit(1);
+    process.stdout.write(String(r.context));
+  ' "$_SPLASH_SYNC_DIR/result.json" "$_SPLASH_LEASE" "$_splash_model" "$_splash_port" "$CONTEXT_TOKENS") || die "Invalid Splash lease result; inspect $_SPLASH_SYNC_DIR/error.log"
+  _SPLASH_SYNC_READY=1
   _local_adapter_url=$BASE_URL
 }
 splash_start() {
   _SPLASH_SESSION_DIR=
   _SPLASH_SESSION_PID=
-  _SPLASH_LEASE=
+  _SPLASH_LEASE= _SPLASH_SYNC_DIR= _SPLASH_ACQUIRE_PID= _SPLASH_ACQUIRE_STAMP= _SPLASH_SYNC_READY=0
   if [ "${_SPLASH_DEFER_START:-0}" != 1 ]; then splash_start_sync; return; fi
   _SPLASH_SESSION_DIR=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/crouter-splash-session.XXXXXX") || die 'Could not create Splash session'
   chmod 700 "$_SPLASH_SESSION_DIR"
@@ -102,22 +126,37 @@ splash_stop() {
     # Stop verifies this session process. Keep diagnostics if ownership or
     # shutdown cannot be proved; never delete a live session directory.
     if [ ! -s "$_SPLASH_SESSION_DIR/owner.json" ] && [ ! -s "$_SPLASH_SESSION_DIR/gate.json" ]; then
-      # An interrupt can arrive before Node imports its module. Do not wait
-      # for an unregistered child or delete its directory; its parent watch
-      # will clean up once this crouter process exits.
       return 0
     fi
-    if "$NODE_BIN" "$LIB_DIR/splash-session.js" stop "$_SPLASH_SESSION_DIR"; then
-      if [ -n "${_SPLASH_SESSION_PID:-}" ]; then wait "$_SPLASH_SESSION_PID" 2>/dev/null || true; fi
-      if [ -s "$_SPLASH_SESSION_DIR/frontend.json" ] && [ ! -e "$_SPLASH_SESSION_DIR/startup-failed" ] && [ ! -e "$_SPLASH_SESSION_DIR/cleanup-failed" ]; then
-        rm -rf "$_SPLASH_SESSION_DIR"
-      fi
-      _SPLASH_SESSION_DIR=
-      _SPLASH_SESSION_PID=
+    "$NODE_BIN" "$LIB_DIR/splash-session.js" stop "$_SPLASH_SESSION_DIR" || return 1
+    if [ -n "${_SPLASH_SESSION_PID:-}" ]; then wait "$_SPLASH_SESSION_PID" 2>/dev/null || true; fi
+    # A gate killed before its own cleanup may have committed a native
+    # lease. Its private preallocated claim authorizes an idempotent release
+    # only after the parent has verified the gate is gone.
+    "$NODE_BIN" "$LIB_DIR/splash-session.js" release-claim "$_SPLASH_SESSION_DIR" "$_splash_kind" "$_splash_state" || return 1
+    if [ -s "$_SPLASH_SESSION_DIR/frontend.json" ] && [ ! -e "$_SPLASH_SESSION_DIR/startup-failed" ] && [ ! -e "$_SPLASH_SESSION_DIR/cleanup-failed" ]; then
+      rm -rf "$_SPLASH_SESSION_DIR"
     fi
+    _SPLASH_SESSION_DIR= _SPLASH_SESSION_PID=
+  fi
+  if [ -n "${_SPLASH_ACQUIRE_PID:-}" ]; then
+    # Cooperatively cancel before any signal. This covers TERM even before
+    # the helper imports its module or the shell captures its birth stamp.
+    (umask 077; set -C; : >"$_SPLASH_SYNC_DIR/cancelled") 2>/dev/null || [ -e "$_SPLASH_SYNC_DIR/cancelled" ] || return 1
+    if [ -n "${_SPLASH_ACQUIRE_STAMP:-}" ] &&
+       [ "$(LC_ALL=C ps -p "$_SPLASH_ACQUIRE_PID" -o lstart= 2>/dev/null)" = "$_SPLASH_ACQUIRE_STAMP" ] &&
+       [ "$(LC_ALL=C ps -p "$_SPLASH_ACQUIRE_PID" -o ppid= 2>/dev/null | tr -d '[:space:]')" = "$_splash_owner" ]; then
+      kill -TERM "$_SPLASH_ACQUIRE_PID" 2>/dev/null || true
+    fi
+    wait "$_SPLASH_ACQUIRE_PID" 2>/dev/null || true
+    _SPLASH_ACQUIRE_PID= _SPLASH_ACQUIRE_STAMP=
   fi
   if [ -n "${_SPLASH_LEASE:-}" ]; then
-    "$NODE_BIN" "$LIB_DIR/splash-runtime.js" release "$_splash_kind" "$_splash_state" "$_SPLASH_LEASE" || true
+    "$NODE_BIN" "$LIB_DIR/splash-runtime.js" release "$_splash_kind" "$_splash_state" "$_SPLASH_LEASE" || return 1
     _SPLASH_LEASE=
   fi
+  if [ -n "${_SPLASH_SYNC_DIR:-}" ] && [ "${_SPLASH_SYNC_READY:-0}" -eq 1 ]; then
+    rm -rf "$_SPLASH_SYNC_DIR"
+  fi
+  _SPLASH_SYNC_DIR= _SPLASH_SYNC_READY=0
 }
