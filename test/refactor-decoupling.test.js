@@ -815,3 +815,110 @@ for (const stream of [false, true]) {
     }
   });
 }
+
+for (const transport of ['json', 'sse', 'json-in-stream']) {
+  test(`MLX ${transport}: embedded upstream errors preserve valid status, type and message`, {timeout: 12000}, async (t) => {
+    const mlx = await import(mlxModuleUrl);
+    const stream = transport !== 'json';
+    let reply;
+    let mime;
+    let httpStatus = 200;
+    let holdOpen = false;
+    let released = false;
+    const upstream = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        res.writeHead(httpStatus, {'content-type': mime, 'retry-after': '27'});
+        // Exercise the actual payload classifier even when the first chunk is
+        // only whitespace and the response disagrees with the requested mode.
+        res.write(' \n');
+        if (holdOpen) {
+          res.once('close', () => { released = !res.writableFinished; });
+          res.write(reply); // deliberately never end
+        } else setTimeout(() => res.end(reply), 15);
+      });
+    });
+    const upstreamPort = await startServer(upstream);
+    const adapter = mlx.createMlxAdapterServer(mlx.resolveMlxConfig(['node', 'proxy'], {
+      MLX_UPSTREAM_HOST: '127.0.0.1', MLX_UPSTREAM_PORT: String(upstreamPort),
+      MLX_MODEL: 'qwen3.8-27b', MLX_HEARTBEAT_INTERVAL_MS: '50',
+    }));
+    const port = await startServer(adapter);
+    t.after(async () => { await closeServer(adapter); await closeServer(upstream); });
+
+    const eventsOf = text => text.split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)));
+    const request = () => sendHttp({port, body: {
+      model: 'qwen3.8-27b', stream, messages: [{role: 'user', content: 'fixture'}],
+    }});
+    for (const [packet, status, type, detail] of [
+      [{error:{code:1000,status:429,message:'queue full'}}, 429, 'rate_limit_error', /queue full/],
+      [{error:{code:'rate_limit_exceeded',status:'429',message:'retry later'}}, 429, 'rate_limit_error', /retry later/],
+      [{error:{code:'forbidden',status:403,type:'explicit_permission',message:'model forbidden'}}, 403, 'explicit_permission', /model forbidden/],
+      [{error:'temporarily unavailable',status:503}, 503, 'api_error', /temporarily unavailable/],
+      [{error:{code:'unknown',private_field:'private-fixture'}}, 502, 'api_error', /without a message/],
+    ]) {
+      mime = transport === 'sse' ? 'text/event-stream'
+        : transport === 'json-in-stream' && status === 429 ? 'text/plain' : 'application/json; charset=utf-8';
+      reply = transport === 'sse'
+        ? 'data: ' + JSON.stringify(packet) + '\n\ndata: [DONE]\n\n'
+        : JSON.stringify(packet);
+      // Explicit HTTP error status remains possible before response headers are
+      // committed. Streaming callers have already received heartbeat headers.
+      const result = await request();
+      assert.equal(result.status, stream ? 200 : status);
+      const events = stream ? eventsOf(result.text) : [];
+      const payload = stream ? events.at(-1) : JSON.parse(result.text);
+      assert.equal(payload.type, 'error');
+      assert.equal(payload.error.type, type);
+      assert.match(payload.error.message, detail);
+      assert.doesNotMatch(result.text, /private-fixture/);
+      if (!stream) assert.equal(result.headers['retry-after'], '27');
+      else {
+        assert.equal(events.filter(e => e.type === 'error').length, 1);
+        assert.ok(!events.some(e => e.type === 'message_stop' || e.type === 'message_delta'));
+        if (transport === 'json-in-stream') assert.ok(!events.some(e => e.type === 'message_start'));
+      }
+    }
+    // An actual HTTP failure takes precedence over any embedded logical
+    // status and must retain the existing transport error semantics.
+    httpStatus = 503;
+    mime = 'application/json';
+    reply = JSON.stringify({error:{status:429,message:'backend unavailable'}});
+    const httpError = await request();
+    assert.equal(httpError.status, stream ? 200 : 503);
+    const actual = stream ? eventsOf(httpError.text).at(-1) : JSON.parse(httpError.text);
+    assert.equal(actual.error.type, 'api_error');
+    assert.match(actual.error.message, /HTTP 503: backend unavailable/);
+    if (!stream) assert.equal(httpError.headers['retry-after'], '27');
+    httpStatus = 200;
+
+    if (stream) {
+      // Compatible native backends sometimes label valid event data as JSON.
+      // Conversely an ordinary JSON success body is not a valid streamed answer.
+      mime = 'application/json';
+      reply = 'data: {"choices":[{"delta":{"content":"still streaming"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+      const valid = eventsOf((await request()).text);
+      assert.deepEqual(valid.filter(e => e.delta?.type === 'text_delta').map(e => e.delta.text), ['still streaming']);
+      assert.equal(valid.at(-1).type, 'message_stop');
+      reply = JSON.stringify({choices:[{message:{content:'not an event'}}]});
+      const wrongProtocol = eventsOf((await request()).text);
+      assert.equal(wrongProtocol.at(-1).type, 'error');
+      assert.ok(!wrongProtocol.some(e => e.type === 'message_start' || e.type === 'message_stop'));
+    }
+    if (transport === 'json-in-stream') {
+      // A backend can keep a huge non-SSE diagnostic open indefinitely. The
+      // bounded fallback must terminate the client and release that socket.
+      holdOpen = true;
+      reply = '{"error":{"message":"' + 'x'.repeat(1024 * 1024);
+      const oversized = eventsOf((await request()).text);
+      assert.equal(oversized.at(-1).type, 'error');
+      assert.match(oversized.at(-1).error.message, /oversized non-SSE response/);
+      assert.ok(!oversized.some(e => e.type === 'message_start'));
+      const limit = Date.now() + 2000;
+      while (!released && Date.now() < limit) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      assert.equal(released, true, 'oversized diagnostic must release its upstream');
+    }
+  });
+}

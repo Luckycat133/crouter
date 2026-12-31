@@ -4,8 +4,6 @@ set -eu
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 NODE_BIN=${NODE_BIN:-$(command -v node)}
 TMP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t crouter-mlx-media)
-UPSTREAM_PORT=19481
-PROXY_PORT=19482
 UPSTREAM_PID=
 PROXY_PID=
 cleanup() {
@@ -15,10 +13,10 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-CAPTURE_PATH="$TMP_DIR/request.json" UPSTREAM_PORT="$UPSTREAM_PORT" "$NODE_BIN" - <<'NODE' &
+CAPTURE_PATH="$TMP_DIR/request.json" READY_PATH="$TMP_DIR/upstream.port" "$NODE_BIN" - <<'NODE' &
 const fs = require('fs');
 const http = require('http');
-http.createServer((request, response) => {
+const mock = http.createServer((request, response) => {
   const chunks = [];
   request.on('data', chunk => chunks.push(chunk));
   request.on('end', () => {
@@ -69,9 +67,24 @@ http.createServer((request, response) => {
     response.writeHead(200, {'content-type': 'application/json'});
     response.end(JSON.stringify({id:'mock', choices:[{message:{content:'ok'}, finish_reason:'stop'}], usage:input === 'no metrics' ? null : {prompt_tokens:10,completion_tokens:1}}));
   });
-}).listen(Number(process.env.UPSTREAM_PORT), '127.0.0.1');
+});
+mock.listen(0, '127.0.0.1', () => fs.writeFileSync(process.env.READY_PATH, String(mock.address().port)));
 NODE
 UPSTREAM_PID=$!
+
+# The proxy's own /health does not probe its upstream. Wait for the mock's real
+# listen callback; under load the proxy can otherwise win startup and return 502.
+_try=0
+while [ "$_try" -lt 50 ]; do
+  [ ! -s "$TMP_DIR/upstream.port" ] || break
+  kill -0 "$UPSTREAM_PID" 2>/dev/null || break
+  sleep 0.1
+  _try=$((_try + 1))
+done
+[ -s "$TMP_DIR/upstream.port" ] || { printf 'FAIL  mock MLX upstream did not listen\n' >&2; exit 1; }
+UPSTREAM_PORT=$(cat "$TMP_DIR/upstream.port")
+# Do not contend with another test's fixed port. The CLI accepts concrete ports.
+PROXY_PORT=$("$NODE_BIN" -e 'const s=require("net").createServer(); s.listen(0,"127.0.0.1",()=>{console.log(s.address().port); s.close();});')
 
 # Retired Songe adapter flags must not override the independent MLX route.
 OLLAMA_SONGE_ADAPTER=1 OLLAMA_SONGE_HUIHUI_MODEL=songe/retired-huihui-fixture \
@@ -80,10 +93,17 @@ OLLAMA_SONGE_ADAPTER=1 OLLAMA_SONGE_HUIHUI_MODEL=songe/retired-huihui-fixture \
   MLX_MODEL=qwen3.8-27b "$NODE_BIN" "$ROOT_DIR/lib/anthropic-openai-proxy.mjs" >"$TMP_DIR/proxy.log" 2>&1 &
 PROXY_PID=$!
 
+ready=0
 for _try in 1 2 3 4 5 6 7 8 9 10; do
-  curl -fsS "http://127.0.0.1:$PROXY_PORT/health" >/dev/null 2>&1 && break
+  if kill -0 "$PROXY_PID" 2>/dev/null &&
+      curl -fsS "http://127.0.0.1:$PROXY_PORT/health" >"$TMP_DIR/health.json" 2>/dev/null &&
+      grep -Fq "\"upstream\":\"127.0.0.1:$UPSTREAM_PORT\"" "$TMP_DIR/health.json"; then
+    ready=1
+    break
+  fi
   sleep 0.1
 done
+[ "$ready" = 1 ] || { printf 'FAIL  MLX proxy did not listen on fixture endpoint\n' >&2; cat "$TMP_DIR/proxy.log" >&2; exit 1; }
 
 curl -fsS -X POST "http://127.0.0.1:$PROXY_PORT/v1/messages" \
   -H 'content-type: application/json' \
