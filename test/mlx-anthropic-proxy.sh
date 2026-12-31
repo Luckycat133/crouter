@@ -33,6 +33,23 @@ http.createServer((request, response) => {
       response.end(input === 'corrupt tail' ? bad : bad + '\n\n' + text('later') + 'data: [DONE]\n\n');
       return;
     }
+    if (input === 'unfinished stream') {
+      response.writeHead(200, {'content-type': 'text/event-stream'});
+      const delta = {tool_calls:[{index:0, id:'call_1', function:{name:'lookup',arguments:'{"key":'}}]};
+      // Both HTTP and JSON framing are valid; model generation never finished.
+      response.end('data: ' + JSON.stringify({choices:[{delta}]}) + '\n\n');
+      return;
+    }
+    if (input === 'done before transport') {
+      response.once('close', () => {
+        if (!response.writableFinished) fs.writeFileSync(process.env.CAPTURE_PATH + '.released', 'closed');
+      });
+      response.writeHead(200, {'content-type':'text/event-stream'});
+      response.write('data: {"choices":[{"delta":{"content":"complete"}}]}\n\ndata: [DONE]\n\n');
+      // Invalid data after the sentinel must not invalidate a completed message.
+      response.write('data: {invalid}\n\n');
+      return; // deliberately keep the HTTP response open
+    }
     if (input === 'complete tail') {
       response.writeHead(200, {'content-type': 'text/event-stream'});
       const data = obj => 'data: ' + JSON.stringify(obj);
@@ -159,3 +176,32 @@ assert.equal(summary.usage.output_tokens, 4);
 assert.equal(events.at(-1).type, 'message_stop');
 NODE
 printf 'ok    MLX valid batched content and trailing usage still complete normally\n'
+
+for fixture in 'unfinished stream' 'done before transport'; do
+  curl -fsS --max-time 5 -X POST "http://127.0.0.1:$PROXY_PORT/v1/messages" \
+    -H 'content-type: application/json' \
+    --data-binary "{\"model\":\"qwen3.8-27b\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"$fixture\"}]}" \
+    >"$TMP_DIR/terminal.sse"
+  "$NODE_BIN" - "$fixture" "$TMP_DIR/terminal.sse" <<'NODE'
+const assert = require('node:assert/strict');
+const lines = require('node:fs').readFileSync(process.argv[3], 'utf8').split('\n');
+const events = lines.filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6)));
+if (process.argv[2] === 'unfinished stream') {
+  assert.equal(events.at(-1).type, 'error', 'HTTP EOF is not a model completion');
+  assert.equal(events.filter(e => e.type === 'error').length, 1);
+  assert.equal(events.some(e => e.type === 'message_stop' || e.type === 'message_delta' || e.content_block?.type === 'tool_use'), false);
+} else {
+  assert.equal(events.at(-1).type, 'message_stop');
+  assert.equal(events.filter(e => e.type === 'message_stop').length, 1);
+  assert.deepEqual(events.filter(e => e.delta?.type === 'text_delta').map(e => e.delta.text), ['complete']);
+  assert.equal(events.some(e => e.type === 'error'), false);
+}
+NODE
+done
+# The mock never calls end(): its server-side close proves the adapter released it.
+for _try in 1 2 3 4 5 6 7 8 9 10; do
+  [ ! -s "$TMP_DIR/request.json.released" ] || break
+  sleep 0.1
+done
+[ -s "$TMP_DIR/request.json.released" ]
+printf 'ok    MLX streaming distinguishes end of generation from end of transport\n'

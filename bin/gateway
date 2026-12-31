@@ -38,7 +38,6 @@ const http = require('http');
 const net = require('node:net');
 const https = require('https');
 const fs = require('fs');
-const crypto = require('crypto');
 const { setTimeout: delay } = require('timers/promises');
 const {
   candidateModel,
@@ -52,16 +51,12 @@ const {
 } = require('../lib/gateway-helpers.js');
 const {
   applyAuth,
-  canWriteResponse,
   createCandidateCooldown,
   createRequestScope,
-  DEFAULT_MAX_BODY_BYTES,
   pipeUpstreamResponse,
   forwardHeaders,
   isRetryableStatus,
-  readBoundedBody,
   requestToken,
-  writeJsonError,
 } = require('../lib/proxy-common.js');
 
 function fail(msg) {
@@ -100,10 +95,17 @@ function log(msg) {
 function handleMessage(clientReq, clientRes) {
   const scope = createRequestScope(clientReq, clientRes);
   const {signal, upstreamRequests, upstreamResponses, cancel, stopped} = scope;
-  readBoundedBody(clientReq, { maxBytes: DEFAULT_MAX_BODY_BYTES, isStopped: stopped })
-    .then((body) => {
-      if (stopped() || body === null) return;
-      let parsed;
+  const chunks = [];
+  let size = 0;
+  clientReq.on('data', (c) => {
+    if (stopped()) return;
+    chunks.push(c);
+    size += c.length;
+  });
+  clientReq.on('end', () => {
+    if (stopped()) return;
+    const body = Buffer.concat(chunks, size);
+    let parsed;
     try {
       parsed = JSON.parse(body.toString('utf8'));
     } catch (e) {
@@ -178,8 +180,8 @@ function handleMessage(clientReq, clientRes) {
         const cand = route.candidates[candidateIndex];
         // A surface may expose a provider-specific model for the same logical
         // route (for example a plan router versus a pay-as-you-go model ID).
-        const candidatePayload = { ...parsed, model: candidateModel(cand, realModel) };
-        const newBody = Buffer.from(JSON.stringify(candidatePayload), 'utf8');
+        parsed.model = candidateModel(cand, realModel);
+        const newBody = Buffer.from(JSON.stringify(parsed), 'utf8');
         const headers = buildHeaders(cand, clientReq, forwardHeaders, applyAuth);
         // The model prefix rewrite changes the UTF-8 body length. Native
         // Messages servers such as Splash reject chunked request bodies.
@@ -208,10 +210,8 @@ function handleMessage(clientReq, clientRes) {
           settle(attempt < MAX_CANDIDATE_RETRIES ? { kind: 'retry' } : { kind: 'failover' });
         }
         function openUpstream(peer) {
-          const reqOptions = peer
-            ? { ...options, createConnection: () => peer }
-            : options;
-          const up = transport.request(reqOptions, (upRes) => {
+          if (peer) options.createConnection = () => peer;
+          const up = transport.request(options, (upRes) => {
             upstreamResponses.add(upRes);
             upRes.once('close', () => upstreamResponses.delete(upRes));
             // Discarded error responses may fail while another candidate is active.
@@ -226,15 +226,16 @@ function handleMessage(clientReq, clientRes) {
             const serverError = status >= 500 && status < 600;
             if (authFailure || serverError) route._candidateCooldown.fail(candidateIndex, upRes.headers);
             else route._candidateCooldown.clear(candidateIndex);
-            if (authFailure && hasNextCandidate) {
-              // Preserve the final candidate's status, headers and error body.
-              upRes.resume();
-              settle({ kind: 'failover' });
-              return;
-            }
             if (serverError && attempt < MAX_CANDIDATE_RETRIES) {
               upRes.resume(); // drain, do not pipe
               settle({ kind: 'retry', delayMs: RETRY_BACKOFF_MS * (attempt + 1) });
+              return;
+            }
+            // These are explicit upstream failures, and nothing has been
+            // committed downstream. Keep the last candidate's status and body.
+            if (hasNextCandidate && (authFailure || serverError)) {
+              upRes.resume();
+              settle({ kind: 'failover' });
               return;
             }
             settle({ kind: 'response', res: upRes });
@@ -287,8 +288,7 @@ function handleMessage(clientReq, clientRes) {
     runCandidateChain({
       candidateOrder, maxRetries: MAX_CANDIDATE_RETRIES, stopped, clientRes, prefix,
       signal, delay, log, attemptCand, pipeUpstreamResponse, scope,
-    }).catch((err) => {
-      log('runCandidateChain error: ' + (err && (err.stack || err.message || String(err))));
+    }).catch(() => {
       if (stopped()) return;
       if (clientRes.headersSent) clientRes.destroy();
       else clientRes.writeHead(502, { 'content-type': 'application/json' }).end(
@@ -296,25 +296,7 @@ function handleMessage(clientReq, clientRes) {
       );
       cancel();
     });
-    }).catch((error) => {
-      if (stopped() || !canWriteResponse(clientRes)) return;
-      const isTooLarge = error && error.code === 'ERR_BODY_TOO_LARGE';
-      const status = isTooLarge ? 413 : 400;
-      writeJsonError(clientRes, status, {
-        error: {
-          type: isTooLarge ? 'request_too_large' : 'invalid_request',
-          message: isTooLarge ? 'Request body too large' : error.message,
-        },
-      });
-    });
-}
-
-function tokensMatch(actual, expected) {
-  if (typeof actual !== 'string' || typeof expected !== 'string') return false;
-  if (actual.length === 0 || expected.length === 0) return false;
-  const a = crypto.createHash('sha256').update(actual, 'utf8').digest();
-  const b = crypto.createHash('sha256').update(expected, 'utf8').digest();
-  return crypto.timingSafeEqual(a, b);
+  });
 }
 
 const server = http.createServer((req, res) => {
@@ -323,7 +305,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (req.method === 'POST' && req.url.split('?')[0] === '/v1/messages') {
-    if (!tokensMatch(requestToken(req.headers), GATEWAY_TOKEN)) {
+    if (requestToken(req.headers) !== GATEWAY_TOKEN) {
       req.resume();
       rejectUnauthorized(res);
       return;

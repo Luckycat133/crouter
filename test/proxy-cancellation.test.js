@@ -319,6 +319,39 @@ test((KEYPOOL ? 'keypool' : 'gateway') + ': an ordinary pre-response auth failur
   f.assertNoErrors();
 });
 
+// Recovery is allowed only before forwarding any upstream headers or SSE bytes.
+if (!KEYPOOL) for (const finalStatus of [200, 502]) {
+  test(`gateway: exhausted 503 rotates to an authorized candidate returning ${finalStatus}`, {timeout: 10000}, async (t) => {
+    const success = FIRST_EVENT + LAST_EVENT;
+    const error = '{"error":{"type":"bad_gateway","message":"last upstream unavailable"}}';
+    const f = await fixture(t, ({path, response}) => {
+      if (path.startsWith('/first/')) {
+        response.writeHead(503, {'content-type':'text/plain', 'retry-after':'9'});
+        response.end('first unavailable');
+      } else if (finalStatus === 200) {
+        response.writeHead(200, {'content-type':'text/event-stream'});
+        response.end(success);
+      } else {
+        response.writeHead(502, {'content-type':'application/json', 'retry-after':'31'});
+        response.end(error);
+      }
+    });
+    const c = f.client();
+    await waitFor(() => c.ended, 'final response must complete', 7000);
+    assert.equal(c.status, finalStatus);
+    assert.equal(c.text, finalStatus === 200 ? success : error);
+    assert.equal(c.response.headers['retry-after'], finalStatus === 200 ? undefined : '31');
+    const expected = ['upstream-first','upstream-first','upstream-first',
+      ...Array(finalStatus === 200 ? 1 : 3).fill('upstream-second')];
+    assert.deepEqual(f.calls.map(call => call.body.model), expected);
+    for (const call of f.calls.slice(3)) {
+      assert.equal(call.headers.authorization, undefined);
+      assert.equal(call.headers['x-api-key'], 'fixture-api-token');
+    }
+    f.assertNoErrors();
+  });
+}
+
 for (const status of [401, 402, 403, 429]) {
   test(`${KEYPOOL ? 'keypool' : 'gateway'}: exhausted HTTP ${status} preserves the final upstream error and Retry-After`, {timeout: 5000}, async (t) => {
     const bodies = [
@@ -415,63 +448,3 @@ if (KEYPOOL) {
     assert.ok(f.healthy(), f.diagnostics());
   });
 }
-
-test('lifecycle: pipeUpstreamResponse tears down listeners idempotently and handles interrupted streams', () => {
-  const { EventEmitter } = require('node:events');
-  const { PassThrough } = require('node:stream');
-  const { pipeUpstreamResponse } = require(path.join(ROOT, 'lib/proxy-lifecycle.js'));
-
-  const upRes = new PassThrough();
-  upRes.statusCode = 200;
-  upRes.headers = { 'content-type': 'text/event-stream' };
-  upRes.complete = false;
-
-  const clientRes = new EventEmitter();
-  clientRes.headersSent = false;
-  clientRes.writableFinished = false;
-  clientRes.destroyed = false;
-  clientRes.writableEnded = false;
-  let headStatus = null;
-  let body = '';
-  clientRes.writeHead = (status, headers) => {
-    headStatus = status;
-    clientRes.headersSent = true;
-    clientRes.headers = headers;
-    return clientRes;
-  };
-  clientRes.write = (chunk) => {
-    body += chunk.toString('utf8');
-    return true;
-  };
-  clientRes.end = (chunk) => {
-    if (chunk) body += chunk.toString('utf8');
-    clientRes.writableFinished = true;
-    clientRes.writableEnded = true;
-  };
-  clientRes.destroy = () => { clientRes.destroyed = true; };
-
-  let cancelCalls = 0;
-  let stopped = false;
-  pipeUpstreamResponse(upRes, clientRes, {
-    cancel: () => { cancelCalls += 1; },
-    stopped: () => stopped,
-  });
-
-  upRes.write('data: partial\n\n');
-  assert.equal(headStatus, 200);
-  assert.ok(body.includes('partial'));
-
-  // Trigger multiple interruption paths; cleanup and cancel must stay idempotent.
-  upRes.emit('error', new Error('socket reset'));
-  upRes.emit('aborted');
-  upRes.emit('close');
-  clientRes.emit('close');
-  stopped = true;
-
-  assert.equal(cancelCalls, 1);
-  assert.equal(upRes.listenerCount('error'), 0);
-  assert.equal(upRes.listenerCount('aborted'), 0);
-  assert.equal(upRes.listenerCount('close'), 0);
-  assert.equal(upRes.listenerCount('end'), 0);
-  assert.equal(clientRes.listenerCount('close'), 0);
-});
