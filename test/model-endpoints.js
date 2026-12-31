@@ -12,8 +12,27 @@ const post=(port,model)=>new Promise((resolve,reject)=>{const p=http.request({ho
  const good=build({});assert.equal(good.status,0,good.stderr);const route=JSON.parse(good.stdout);assert.equal(route.modelEndpoints['hauhau/qwen3.6-35b-a3b'],`http://127.0.0.1:${b}`);assert.equal(route.modelEndpoints['splash/qwen3.8-27b'],`http://127.0.0.1:${c}`);assert.equal(route.modelEndpoints['splash-huihui/qwen3.8-27b'],`http://127.0.0.1:${d}`);assert.equal(route.modelEndpoints['inkling-2-mini-unbound-v3'],`http://127.0.0.1:${e}`);
  for(const bad of [{CR_MODEL_ENDPOINT_OVERRIDES:'other=http://127.0.0.1:1'},{CR_MODEL_ENDPOINT_OVERRIDES:'hauhau/qwen3.6-35b-a3b=https://remote.example'},{CR_MODEL_ENDPOINT_OVERRIDES:'hauhau/qwen3.6-35b-a3b=http://user:secret@127.0.0.1:1'},{CR_AUTH_MODE:'static',CR_API_KEY:'fake-key'}])assert.notEqual(build(bad).status,0);
  console.log('ok model endpoints exact unauthenticated loopback declaration');
+ let busyCalls = 0;
+ const busy = http.createServer((req, res) => {
+   req.resume();
+   busyCalls++;
+   res.writeHead(429, {'content-type': 'application/json', 'retry-after': '600'});
+   res.end('{"error":{"type":"rate_limit_error"}}');
+ });
+ servers.push(busy);
+ await new Promise(resolve => busy.listen(0, '127.0.0.1', resolve));
+ route.models.push('busy', 'busy-alias');
+ route.modelEndpoints.busy = 'http://127.0.0.1:' + busy.address().port;
+ route.modelEndpoints['busy-alias'] = route.modelEndpoints.busy + '/';
  const file=path.join(tmp,'routes.json');fs.writeFileSync(file,JSON.stringify([route]));gateway=spawn(process.execPath,[path.join(root,'bin/gateway')],{env:{PATH:process.env.PATH,CROUTER_ROUTES_FILE:file,CROUTER_GATEWAY_PORT:'0',CROUTER_GATEWAY_TOKEN:'fixture-token'},stdio:['ignore','pipe','pipe']});let output='';const port=await new Promise((resolve,reject)=>{gateway.stdout.on('data',c=>{output+=c;const m=output.match(/CROUTER_GATEWAY_LISTENING_PORT=(\d+)/);if(m)resolve(Number(m[1]));});gateway.on('exit',code=>reject(new Error('gateway exited '+code)));});
  for(const id of ['inkling-2-mini','hauhau/qwen3.6-35b-a3b','splash/qwen3.8-27b','splash-huihui/qwen3.8-27b','inkling-2-mini-unbound-v3']){const result=await post(port,'splash/'+id);assert.equal(result.model,id);assert.equal(result.seen.tools[0].name,'test');assert.equal(result.seen.messages[0].content,'测试 Unicode 🌟');}
  console.log('ok model endpoints gateway forwards native Unicode body with exact UTF-8 Content-Length to the selected listener');
+ assert.equal((await post(port, 'splash/busy')).error.type, 'rate_limit_error');
+ assert.equal((await post(port, 'splash/busy-alias')).error.type, 'overloaded_error');
+ assert.equal((await post(port, 'splash/inkling-2-mini')).model, 'inkling-2-mini',
+   'a rejected listener must not cool a different local endpoint');
+ assert.equal((await post(port, 'splash/busy')).error.type, 'overloaded_error');
+ assert.equal(busyCalls, 1, 'aliases sharing a listener must respect its cooldown');
+ console.log('ok model endpoints isolate cooldowns but share them across equivalent listener URLs');
  const badFile=path.join(tmp,'bad-routes.json');route.modelEndpoints['hauhau/qwen3.6-35b-a3b']='https://remote.example';fs.writeFileSync(badFile,JSON.stringify([route]));const rejected=spawnSync(process.execPath,[path.join(root,'bin/gateway')],{env:{PATH:process.env.PATH,CROUTER_ROUTES_FILE:badFile,CROUTER_GATEWAY_PORT:'0'},encoding:'utf8'});assert.notEqual(rejected.status,0);console.log('ok model endpoints gateway independently rejects unsafe snapshots');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{if(gateway)gateway.kill('SIGTERM');for(const s of servers)s.close();fs.rmSync(tmp,{recursive:true,force:true});});

@@ -285,9 +285,11 @@ test('ollama-heartbeat-proxy: codec parity, SSE error framing, truncated upstrea
   });
 
   let mode = '404';
+  let upstreamRequests = 0;
   let activeSockets = 0;
   let closedBeforeFinish = false;
   const upstream = http.createServer((req, res) => {
+    upstreamRequests++;
     res.once('close', () => { closedBeforeFinish = !res.writableFinished; });
     req.resume();
     req.on('end', () => {
@@ -429,7 +431,10 @@ test('ollama-heartbeat-proxy: codec parity, SSE error framing, truncated upstrea
   assert.equal(closedBeforeFinish, true);
   assert.equal(activeSockets, 0, 'cancelled Ollama stream must release upstream socket');
 
-  // 413 oversized body returns normalized message (or resets/EPIPEs socket on early close) and client abort mid-upload does not crash.
+  // Avoid a hanging fixture if an oversized upload is accidentally forwarded.
+  // Assert a real HTTP rejection, not a synthetic 413 on socket failure.
+  mode = '404';
+  const beforeOversize = upstreamRequests;
   const tooLarge = await new Promise((resolve, reject) => {
     const req = http.request({
       host: '127.0.0.1',
@@ -443,16 +448,11 @@ test('ollama-heartbeat-proxy: codec parity, SSE error framing, truncated upstrea
       res.on('end', () => resolve({status: res.statusCode, text: Buffer.concat(chunks).toString('utf8')}));
       res.on('error', reject);
     });
-    req.on('error', (err) => {
-      if (err.code === 'ECONNRESET' || err.code === 'EPIPE') {
-        resolve({status: 413, text: JSON.stringify({error: 'Request body too large'})});
-      } else {
-        reject(err);
-      }
-    });
-    req.write('x'.repeat(proxyCommon.DEFAULT_MAX_BODY_BYTES + 1024));
+    req.on('error', reject);
+    req.write(Buffer.alloc(proxyCommon.DEFAULT_MAX_BODY_BYTES + 1, 120));
     req.end();
   });
+  assert.equal(upstreamRequests, beforeOversize, 'an oversized body must never reach Ollama');
   assert.equal(tooLarge.status, 413);
   assert.deepEqual(JSON.parse(tooLarge.text), {error: 'Request body too large'});
 

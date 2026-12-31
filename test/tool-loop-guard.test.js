@@ -56,6 +56,14 @@ test('break on 5+ consecutive identical turns', () => {
   assert.match(res.message, /Bash/);
 });
 
+test('an earlier loop must not block a fresh instruction or bridge a new round', () => {
+  const messages = makeLoopMessages(5);
+  messages.push({ role: 'user', content: 'Now try a different task' });
+  assert.equal(applyToolLoopGuard({messages}).action, 'pass');
+  messages.push(...makeLoopMessages(1).slice(1));
+  assert.equal(applyToolLoopGuard({messages}).action, 'pass');
+});
+
 test('opt-out env CROUTER_TOOL_LOOP_GUARD=0 disables guard', () => {
   const prev = process.env.CROUTER_TOOL_LOOP_GUARD;
   process.env.CROUTER_TOOL_LOOP_GUARD = '0';
@@ -68,12 +76,15 @@ test('opt-out env CROUTER_TOOL_LOOP_GUARD=0 disables guard', () => {
   }
 });
 
-test('proxy integration: non-streaming and streaming break without calling upstream', async () => {
+test('proxy integration: nudge, local JSON/SSE break, and recovery on a fresh instruction', async () => {
   let upstreamHits = 0;
-  const fakeUpstream = http.createServer((_req, res) => {
+  let forwarded;
+  const fakeUpstream = http.createServer(async (req, res) => {
     upstreamHits += 1;
-    res.writeHead(500);
-    res.end('should not be called');
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    forwarded = JSON.parse(body);
+    res.end(JSON.stringify({choices: [{message: {content: 'upstream'}}]}));
   });
   await new Promise((r) => fakeUpstream.listen(0, '127.0.0.1', r));
   const upPort = fakeUpstream.address().port;
@@ -103,6 +114,8 @@ test('proxy integration: non-streaming and streaming break without calling upstr
     const json = await nonStream.json();
     assert.equal(json.type, 'message');
     assert.match(json.content[0].text, /Loop guard stopped execution/);
+    assert.equal(json.stop_reason, 'end_turn');
+    assert.equal(json.usage.output_tokens, 0);
 
     const streamRes = await fetch(`http://127.0.0.1:${port}/v1/messages`, {
       method: 'POST',
@@ -115,6 +128,26 @@ test('proxy integration: non-streaming and streaming break without calling upstr
     assert.match(sseText, /Loop guard stopped execution/);
     assert.match(sseText, /event: message_stop/);
     assert.equal(upstreamHits, 0);
+
+    const send = async (messages) => {
+      const reply = await fetch(`http://127.0.0.1:${port}/v1/messages`, {
+        method: 'POST',
+        headers: {'content-type': 'application/json'},
+        body: JSON.stringify({model: 'qwen3.8-27b', temperature: 0.1, messages}),
+      });
+      assert.equal((await reply.json()).content[0].text, 'upstream');
+    };
+    await send(anthropicMessages.slice(0, 6));
+    assert.equal(forwarded.temperature, 0.8);
+    assert.match(forwarded.messages.find((m) => m.tool_call_id === 't_2').content, /crouter-loop-guard/);
+    await send([...anthropicMessages, {role: 'user', content: 'new instruction'}]);
+    assert.equal(forwarded.temperature, 0.1);
+    assert.equal(forwarded.messages.at(-1).content, 'new instruction');
+    const mixed = structuredClone(anthropicMessages);
+    mixed.at(-1).content.push({type: 'text', text: 'another instruction'});
+    await send(mixed);
+    assert.equal(forwarded.messages.at(-1).content, 'another instruction');
+    assert.equal(upstreamHits, 3);
   } finally {
     adapter.close();
     fakeUpstream.close();

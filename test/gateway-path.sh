@@ -109,7 +109,7 @@ UNAUTH_CODE=$(curl -sS -o "$TEST_DIR/unauthorized.body" -w '%{http_code}' \
 }
 
 # Valid JSON with the wrong shape must not crash the shared gateway.
-for invalid_body in 'null' '[]' 'true' '7' '"text"' '{"model":7}' '{"model":null}' '{"model":[]}' '{"model":{}}'; do
+for invalid_body in 'null' '[]' 'true' '7' '"text"' '{"model":7}' '{"model":null}' '{"model":[]}' '{"model":{}}' '{"model":"demo/"}' '{"model":"demo/  "}'; do
   code=$(curl -sS --max-time 3 -o "$TEST_DIR/invalid.body" -w '%{http_code}' \
     -X POST "http://127.0.0.1:$GATEWAY_PORT/v1/messages" \
     -H 'authorization: Bearer gateway-secret' -H 'content-type: application/json' \

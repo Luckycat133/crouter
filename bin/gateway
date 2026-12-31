@@ -138,6 +138,11 @@ function handleMessage(clientReq, clientRes) {
     }
     const prefix = model.slice(0, slash);
     const realModel = model.slice(slash + 1);
+    if (!realModel.trim()) {
+      clientRes.writeHead(400, { 'content-type': 'application/json' });
+      clientRes.end(JSON.stringify({ error: { type: 'unknown_model', message: 'missing model after provider prefix' } }));
+      return;
+    }
     const route = routeByModel(ROUTES, prefix, realModel);
     if (!route) {
       clientRes.writeHead(400, { 'content-type': 'application/json' });
@@ -158,7 +163,9 @@ function handleMessage(clientReq, clientRes) {
     // times before failing over, so transient glitches don't immediately break
     // the request. 401/402/403/429 mean the candidate is exhausted: fail over
     // immediately without retrying.
-    const {order: candidateOrder, retryAfterSeconds} = route._candidateCooldown.select();
+    const endpoint = route._modelEndpoints.get(realModel);
+    const cooldown = (endpoint || route)._candidateCooldown;
+    const {order: candidateOrder, retryAfterSeconds} = cooldown.select();
     if (!candidateOrder.length) {
       writeCooldownResponse(clientRes, retryAfterSeconds);
       return;
@@ -183,7 +190,7 @@ function handleMessage(clientReq, clientRes) {
         }
         signal.addEventListener('abort', onAbort, { once: true });
         const cand = route.candidates[candidateIndex];
-        const observedCooldown = route._candidateCooldown.generation(candidateIndex);
+        const observedCooldown = cooldown.generation(candidateIndex);
         // A surface may expose a provider-specific model for the same logical
         // route (for example a plan router versus a pay-as-you-go model ID).
         parsed.model = candidateModel(cand, realModel);
@@ -192,7 +199,7 @@ function handleMessage(clientReq, clientRes) {
         // The model prefix rewrite changes the UTF-8 body length. Native
         // Messages servers such as Splash reject chunked request bodies.
         headers['content-length'] = String(newBody.length);
-        const target = route._modelEndpoints.get(realModel) || cand;
+        const target = endpoint || cand;
         const path = target._pathBase + (clientReq.url || '/');
         const options = {
           protocol: target._proto,
@@ -212,7 +219,7 @@ function handleMessage(clientReq, clientRes) {
           // Once a response has been handed off, its body owns error handling.
           if (settled) return;
           log('upstream error (' + prefix + ' cand ' + candidateIndex + ' attempt ' + (attempt + 1) + '): ' + e.message);
-          route._candidateCooldown.fail(candidateIndex);
+          cooldown.fail(candidateIndex);
           settle(attempt < MAX_CANDIDATE_RETRIES ? { kind: 'retry' } : { kind: 'failover' });
         }
         function openUpstream(peer) {
@@ -230,8 +237,8 @@ function handleMessage(clientReq, clientRes) {
             const status = upRes.statusCode;
             const authFailure = isRetryableStatus(status);
             const serverError = status >= 500 && status < 600;
-            if (authFailure || serverError) route._candidateCooldown.fail(candidateIndex, upRes.headers);
-            else route._candidateCooldown.clear(candidateIndex, observedCooldown);
+            if (authFailure || serverError) cooldown.fail(candidateIndex, upRes.headers);
+            else cooldown.clear(candidateIndex, observedCooldown);
             if (serverError && attempt < MAX_CANDIDATE_RETRIES) {
               upRes.resume(); // drain, do not pipe
               settle({ kind: 'retry', delayMs: RETRY_BACKOFF_MS * (attempt + 1) });

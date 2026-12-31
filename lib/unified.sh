@@ -99,6 +99,7 @@ cmd_all() {
     if "$NODE_BIN" "$LIB_DIR/route-build.js" inspect "$_routes_file"; then _check_rc=0; else _check_rc=$?; fi
     _all_cleanup; trap - EXIT INT TERM; return "$_check_rc"
   fi
+  _def=$(_default_namespaced_model "$_routes_file") || exit 1
   check_claude_binary
   _out=$(umask 077 && mktemp "${TMPDIR:-/tmp}/call-gw.XXXXXX") || die 'failed to create unified gateway output file'
   _gateway_token=$(_new_local_proxy_token) || die 'failed to generate a local gateway token'
@@ -119,7 +120,6 @@ cmd_all() {
   CROUTER_GATEWAY_PID=$_gwpid
   CROUTER_GATEWAY_ROUTES_FILE=$_routes_file
   POST_STOP='_crouter_internal_post_stop'
-  _def=$(_default_namespaced_model "$_routes_file")
   BASE_URL="http://127.0.0.1:$_port"
   MODEL=$_def MODEL_OPUS=$_def MODEL_SONNET=$_def MODEL_HAIKU=$_def MODEL_SUBAGENT=$_def
   AUTH_MODE=none AUTH_TOKEN= CONTEXT_TOKENS=

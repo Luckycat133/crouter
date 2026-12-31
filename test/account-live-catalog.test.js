@@ -112,6 +112,24 @@ test('account-live: the default 7s deadline accepts the proxy cold response beyo
   assert.equal(hits, 1);
 });
 
+test('route discovery releases a rejected account directory even if its body never ends', async (t) => {
+  let hits = 0;
+  const base = await fixtureServer(t, (_req, res) => {
+    hits++;
+    res.writeHead(503, {'content-type': 'application/json'});
+    res.write('{"error":"stalled');
+  });
+  const {stdout} = await promisify(execFile)(process.execPath,
+    [path.join(__dirname, '../lib/route-build.js'), 'candidates'], {
+      env: {...policy(base), CR_PREFIX: 'antigravity', CR_AUTH_MODE: 'static',
+        CR_API_URL: base, CR_API_KEY: 'fixture-only'}, timeout: 2500,
+    });
+  const route = JSON.parse(stdout);
+  assert.equal(hits, 1);
+  assert.deepEqual(route.models, []);
+  assert.deepEqual(route.accountCatalog, {status: 'unavailable', reason: 'catalog-http-503'});
+});
+
 test('real CLI: inventory, models and unified honor account switch and failures; all --check never reads network', async (t) => {
   const root = path.join(__dirname, '..');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crouter-account-live-'));
@@ -184,6 +202,26 @@ test('real CLI: inventory, models and unified honor account switch and failures;
     assert.ok(!listed.some((m) => m.id.startsWith('antigravity')));
     assert.ok(listed.some((m) => m.id === 'openrouter/nvidia/nemotron-3.5-super-vl:free'));
   }
+  // Without a remote credential the first route can be an empty App directory.
+  // Do not send "antigravity/" to Claude or silently revive a static seed.
+  env.CROUTER_ALL_EXCLUDE_PROVIDERS = 'openrouter';
+  fs.writeFileSync(claude, '#!/bin/sh\nprintf "%s\\n" "$ANTHROPIC_MODEL"\n');
+  const local = path.join(dir, 'providers', 'zz-local.sh');
+  fs.writeFileSync(local, 'PROVIDER_NAME=zz-local\nMODEL=local-model\nBASE_URL=http://127.0.0.1:9\nAUTH_MODE=none\n');
+  const beforeLocalCheck = hits;
+  assert.match((await run(['all', '--check'])).stdout, /^default: zz-local\/local-model$/m);
+  assert.equal(hits, beforeLocalCheck);
+  assert.equal((await run(['all'])).stdout.trim().split('\n').at(-1), 'zz-local/local-model');
+  env.CROUTER_ALL_EXCLUDE_PROVIDERS = 'openrouter zz-local';
+  const beforeEmptyCheck = hits;
+  assert.match((await run(['all', '--check'])).stdout, /^default: \(no advertised models\)$/m);
+  assert.equal(hits, beforeEmptyCheck);
+  await assert.rejects(run(['all']), (error) => {
+    assert.match(error.stderr, /no advertised models/);
+    assert.doesNotMatch(error.stdout, /unified gateway on/);
+    return true;
+  });
+  assert.deepEqual(fs.readdirSync(dir).filter((name) => name.startsWith('call-')), []);
   assert.equal(fs.existsSync(securityLog), false, 'no Keychain credential discovery');
   assert.equal(fs.readFileSync(cacheFile, 'utf8'), oldCache, 'live reads neither consume nor overwrite an old-account cache');
 });
