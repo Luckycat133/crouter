@@ -121,10 +121,10 @@ async function fixture(t, handler) {
   assert.ok(!childExited, 'gateway exited before readiness: ' + stderr);
   const port = Number(stdout.match(/(?:CROUTER_GATEWAY|KEYPOOL)_LISTENING_PORT=(\d+)/)[1]);
 
-  function client({stream = true, id = 'fixture-request', partialUpload = false, headers = {}} = {}) {
+  function client({stream = true, id = 'fixture-request', partialUpload = false, rawBody, headers = {}} = {}) {
     const state = {text: '', status: null, response: null, ended: false, closed: false,
       aborted: false, requestFinished: false};
-    const body = JSON.stringify({model: KEYPOOL ? 'logical-model' : 'fixture/logical-model', stream, max_tokens: 42,
+    const body = rawBody ?? JSON.stringify({model: KEYPOOL ? 'logical-model' : 'fixture/logical-model', stream, max_tokens: 42,
       messages: [{role: 'user', content: id}]});
     state.request = http.request({hostname: '127.0.0.1', port, path: '/v1/messages', method: 'POST',
       headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + LOCAL_TOKEN,
@@ -522,3 +522,38 @@ if (KEYPOOL) {
     assert.ok(f.healthy(), f.diagnostics());
   });
 }
+
+test(`${KEYPOOL ? 'keypool' : 'gateway'}: discarded auth-error body cannot leave a hanging upstream`, {timeout:6500}, async (t) => {
+  const f = await fixture(t, ({path,response}) => {
+    if(path.startsWith('/first/')) {
+      response.writeHead(429, {'content-type':'application/json', 'retry-after':'20'});
+      response.write('{"error":"never finishes');
+    } else response.end('{"ok":true}');
+  });
+  const c=f.client({stream:false});
+  await waitFor(()=>c.ended,'discarded rejection must not indefinitely stall a new candidate',3000);
+  assert.equal(c.status,200);assert.equal(c.text,'{"ok":true}');
+  await waitFor(()=>f.calls[0].closedBeforeFinish,'discarded body must be closed');
+  assert.equal(f.calls.length,2);f.assertNoErrors();
+});
+
+
+test(`${KEYPOOL ? 'keypool' : 'gateway'}: oversized upload returns HTTP 413 without contacting any candidate`, {timeout:8000}, async(t)=>{
+  const f=await fixture(t,({response})=>response.end('{}'));
+  const c=f.client({rawBody:Buffer.alloc(16*1024*1024+1,120)});
+  await waitFor(()=>c.ended,'oversized upload must receive HTTP response',4000);
+  assert.equal(c.status,413);assert.match(c.text,/Request body too large/);
+  assert.equal(f.calls.length,0);f.assertNoErrors();
+});
+
+if(!KEYPOOL) test('gateway: a discarded rejection is released before another candidate finishes', {timeout:6500}, async(t)=>{
+  const f=await fixture(t,({path,response})=>{
+    if(path.startsWith('/first/')) {response.writeHead(429,{'content-type':'application/json'});response.write('{"error":"never ends');}
+  });
+  const c=f.client({stream:false});
+  await waitFor(()=>f.calls[1]?.body,'second candidate must receive request',3000);
+  await waitFor(()=>f.calls[0].closedBeforeFinish,'discarded upstream must close while the next is still active',1800);
+  assert.ok(!c.ended);
+  f.calls[1].response.end('{"ok":true}');
+  await waitFor(()=>c.ended,'second candidate must complete');assert.equal(c.status,200);f.assertNoErrors();
+});

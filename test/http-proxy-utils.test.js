@@ -171,3 +171,26 @@ test('readBoundedBody handles synchronous destroy throw on maxBytes', async () =
   stream.write('12345');
   await assert.rejects(promise, (err) => err.code === 'ERR_BODY_TOO_LARGE' && err.statusCode === 413);
 });
+
+
+test('readBoundedBody rejects a partial body on close despite complete HTTP framing', async () => {
+  const stream = new PassThrough();
+  stream.complete = true;
+  const promise = readBoundedBody(stream, {maxBytes:64});
+  stream.write('partial');
+  stream.emit('close');
+  await assert.rejects(promise, error => error.code === 'ERR_STREAM_PREMATURE_CLOSE');
+});
+
+
+test('incremental bounded pages preserve bytes at the limit across tiny fragments', () => {
+  const {createBoundedBuffer, createTextBuffer} = proxyCommon;
+  const limit=65539, body=createBoundedBuffer(limit), expected=Buffer.alloc(limit);
+  const octet=Buffer.alloc(1);
+  for(let i=0;i<limit;i+=1){ octet[0]=i%251;expected[i]=octet[0];assert.equal(body.append(octet),true); }
+  assert.equal(body.size,limit);assert.equal(body.append(Buffer.from('x')),false);
+  assert.deepEqual(body.take(),expected);assert.equal(body.size,0);
+  assert.equal(body.append(Buffer.from('石桥')),true);assert.equal(body.take().toString(),'石桥');
+  const text=createTextBuffer();const fragments=Array.from({length:2500},(_,i)=>i%2?'石':'桥');
+  fragments.forEach(fragment=>text.append(fragment));assert.equal(text.take(),fragments.join(''));assert.equal(text.take(),'');
+});

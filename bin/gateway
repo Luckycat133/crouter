@@ -56,8 +56,10 @@ const {
   pipeUpstreamResponse,
   forwardHeaders,
   isRetryableStatus,
+  readBoundedBody,
   requestToken,
   writeCooldownResponse,
+  writeJsonError,
 } = require('../lib/proxy-common.js');
 
 function fail(msg) {
@@ -95,17 +97,9 @@ function log(msg) {
 // ---- POST /v1/messages ----------------------------------------------------
 function handleMessage(clientReq, clientRes) {
   const scope = createRequestScope(clientReq, clientRes);
-  const {signal, upstreamRequests, upstreamResponses, cancel, stopped} = scope;
-  const chunks = [];
-  let size = 0;
-  clientReq.on('data', (c) => {
-    if (stopped()) return;
-    chunks.push(c);
-    size += c.length;
-  });
-  clientReq.on('end', () => {
-    if (stopped()) return;
-    const body = Buffer.concat(chunks, size);
+  const {signal, cancel, stopped} = scope;
+  readBoundedBody(clientReq, {isStopped: stopped}).then(body => {
+    if (stopped() || body === null) return;
     let parsed;
     try {
       parsed = JSON.parse(body.toString('utf8'));
@@ -225,12 +219,7 @@ function handleMessage(clientReq, clientRes) {
         function openUpstream(peer) {
           if (peer) options.createConnection = () => peer;
           const up = transport.request(options, (upRes) => {
-            upstreamResponses.add(upRes);
-            upRes.once('close', () => upstreamResponses.delete(upRes));
-            // Discarded error responses may fail while another candidate is active.
-            upRes.on('error', () => {});
-            if (stopped()) {
-              upRes.destroy();
+            if (!scope.trackResponse(upRes)) {
               settle({ kind: 'cancelled' });
               return;
             }
@@ -240,21 +229,20 @@ function handleMessage(clientReq, clientRes) {
             if (authFailure || serverError) cooldown.fail(candidateIndex, upRes.headers);
             else cooldown.clear(candidateIndex, observedCooldown);
             if (serverError && attempt < MAX_CANDIDATE_RETRIES) {
-              upRes.resume(); // drain, do not pipe
               settle({ kind: 'retry', delayMs: RETRY_BACKOFF_MS * (attempt + 1) });
+              upRes.destroy(); // rejected body cannot outlive this attempt
               return;
             }
             // These are explicit upstream failures, and nothing has been
             // committed downstream. Keep the last candidate's status and body.
             if (hasNextCandidate && (authFailure || serverError)) {
-              upRes.resume();
               settle({ kind: 'failover' });
+              upRes.destroy();
               return;
             }
             settle({ kind: 'response', res: upRes });
           });
-          upstreamRequests.add(up);
-          up.once('close', () => upstreamRequests.delete(up));
+          scope.trackRequest(up);
           up.on('error', onUpstreamError);
           if (newBody.length) up.write(newBody);
           up.end();
@@ -309,6 +297,13 @@ function handleMessage(clientReq, clientRes) {
       );
       cancel();
     });
+  }).catch(error => {
+    if (stopped()) return;
+    const tooLarge = error.code === 'ERR_BODY_TOO_LARGE';
+    writeJsonError(clientRes, tooLarge ? 413 : 400, {error: {
+      type: tooLarge ? 'request_too_large' : 'invalid_request',
+      message: tooLarge ? 'Request body too large' : 'Invalid request body',
+    }});
   });
 }
 
