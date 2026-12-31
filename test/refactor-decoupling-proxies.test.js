@@ -472,3 +472,88 @@ test('ollama-heartbeat-proxy: codec parity, SSE error framing, truncated upstrea
     }, 15);
   });
 });
+
+test('Ollama: a streaming request does not splice an HTTP 200 JSON diagnostic into the event stream', {timeout: 10000}, async (t) => {
+  const ollama = await import(ollamaModuleUrl);
+  let reply;
+  let preface = ' \r\n';
+  let mime = 'application/json';
+  let holdOpen = false;
+  let released = false;
+  const upstream = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, {'content-type': mime});
+      // A chunk of whitespace must not commit to a passthrough mode.
+      res.write(preface);
+      res.once('close', () => { released = !res.writableFinished; });
+      setTimeout(() => {
+        if (holdOpen) res.write(reply);
+        else res.end(reply);
+      }, 15);
+    });
+  });
+  const upstreamPort = await startServer(upstream);
+  const relay = ollama.createOllamaHeartbeatServer({
+    listenHost: '127.0.0.1', listenPort: 0,
+    upstreamHost: '127.0.0.1', upstreamPort, heartbeatMs: 25,
+    effortCap: '', preserveSystemModels: new Set(),
+  });
+  const port = await startServer(relay);
+  t.after(async () => { await closeServer(relay); await closeServer(upstream); });
+  const request = (stream = true) => sendHttp({port, body: {
+    model: 'fixture-local-model', stream, messages: [{role: 'user', content: 'fixture'}],
+  }});
+  function expectError(result, type, detail) {
+    assert.equal(result.status, 200); // already committed for the heartbeat
+    const frames = result.text.split('\n\n').filter(frame => frame && !frame.startsWith(':'));
+    assert.equal(frames.length, 1, 'only a terminal error event may follow the heartbeat');
+    assert.match(frames[0], /^event: error\ndata: /);
+    const payload = JSON.parse(frames[0].split('\n')[1].slice(6));
+    assert.equal(payload.type, 'error');
+    assert.equal(payload.error.type, type);
+    assert.match(payload.error.message, detail);
+    assert.doesNotMatch(result.text, /private-fixture|event: message_start|event: message_stop/);
+  }
+  reply = JSON.stringify({error: {status: 429, message: 'local queue full', private_field: 'private-fixture'}});
+  expectError(await request(), 'rate_limit_error', /local queue full/);
+
+  // Even a UTF-8 BOM split across transport chunks must not turn JSON into SSE.
+  preface = Buffer.from([0xef]);
+  reply = Buffer.concat([Buffer.from([0xbb, 0xbf]), Buffer.from(JSON.stringify({error:'local failure 石桥'}))]);
+  expectError(await request(), 'api_error', /local failure 石桥/);
+  preface = ' \r\n';
+
+  // The payload, not merely its claimed media type, determines whether it is
+  // an event stream. Ordinary non-streaming responses are still unchanged.
+  mime = 'text/event-stream';
+  reply = JSON.stringify({error: {status: 403, type: 'explicit_permission', message: 'model denied'}});
+  expectError(await request(), 'explicit_permission', /model denied/);
+  const direct = await request(false);
+  assert.equal(direct.status, 200);
+  assert.equal(direct.text, ' \r\n' + reply);
+
+  mime = 'application/json';
+  reply = JSON.stringify({content: [{type: 'text', text: 'not a stream'}]});
+  expectError(await request(), 'api_error', /returned JSON rather than SSE/);
+  reply = '{"error": "private-fixture"';
+  expectError(await request(), 'api_error', /malformed JSON rather than SSE/);
+  reply = '';
+  expectError(await request(), 'api_error', /ended before any events/);
+
+  // A mislabeled but valid native SSE stream remains byte-for-byte passthrough.
+  reply = 'event: message_start\r\ndata: {"type":"message_start"}\r\n\r\n' +
+    'event: message_stop\r\ndata: {"type":"message_stop"}\r\n\r\n';
+  const valid = await request();
+  assert.equal(valid.status, 200);
+  assert.equal(valid.text.replaceAll(': crouter-ollama-heartbeat\n\n', ''), ' \r\n' + reply);
+
+  // Bound a diagnostic that never finishes, and verify transport cleanup.
+  holdOpen = true;
+  released = false;
+  reply = '{"error":{"message":"' + 'x'.repeat(1024 * 1024);
+  expectError(await request(), 'api_error', /oversized non-SSE response/);
+  const limit = Date.now() + 2000;
+  while (!released && Date.now() < limit) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(released, true, 'oversized diagnostic must release its upstream');
+});
