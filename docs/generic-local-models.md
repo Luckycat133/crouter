@@ -132,7 +132,40 @@ first request waits for verified readiness. `-p` / `--print` stays synchronous.
 Use `CROUTER_LOCAL_WAIT_FOR_READY=1` for synchronous MLX-VLM, llama.cpp or Bonsai
 entry, and `SPLASH_WAIT_FOR_READY=1` for Splash. Unknown client context stays
 unspecified. Session ownership and last-lease cleanup still protect reused
-services. The lifecycle module does not read or store inference bodies.
+services.
+
+### Native runtime leases and recovery
+
+Each registered model has a private, sealed runtime record in the configured
+local-model state directory. A direct launcher parent owns the acquisition;
+the launcher allocates its exact claim before starting the helper, so a
+cancelled or truncated result does not lose the release credential. Healthy
+sessions with the same sealed plan share the native process and (where
+applicable) adapter; releasing one live lease does not stop the shared pair.
+
+Model and sorted listener-port locks serialize lifecycle changes and prevent
+two profiles from starting against the same not-yet-bound port. A registered
+runtime with live leases retains its listener reservation even if one endpoint
+exits. A new acquisition never silently replaces such a degraded runtime:
+release the remaining sessions first, then retry. Independent port sets can
+still start concurrently within the configured state directory. Unmanaged
+listeners, mismatched source/adapter identity and unverifiable process births
+are left untouched.
+
+Last-lease cleanup records the draining phase before signalling either
+process. If one endpoint has already exited, the surviving endpoint's
+identity is verified before cleanup. Once shutdown is authorized, completed
+steps are recorded; a retry of the exact release or the same model acquisition
+can finish a partially completed drain even after its HTTP listener closes.
+The graceful termination limit remains 100 polls at 100 ms per process; no
+forced kill is added. A crashed helper's lock is reclaimable only when its
+record explicitly confirms that all started children were registered.
+An interruption inside the spawn/registration interval, an older unverifiable
+lock, or damaged registry state is intentionally left for inspection rather
+than guessing ownership. Startup failures keep the private claim and logs;
+do not delete a registry lock or signal a process based only on a port.
+
+The lifecycle module does not read or store inference bodies.
 Backend/adapter stderr logs are retained for diagnostics; this does not
 guarantee that every native error log is free of prompt content. Registration
 and offline tests do not prove model compatibility,

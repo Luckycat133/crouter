@@ -82,7 +82,15 @@ already running client's window. Early interactive entry and synchronous
 print/override behavior apply to registry launches.
 Registered endpoints appear in unified route metadata, but `all` still does
 not acquire leases or cold-start models. Distinct concurrent profiles need
-distinct listener ports. See [generic local models](generic-local-models.md).
+distinct listener ports. `local-model-runtime.js` owns process startup and
+native/adapter health verification; `local-runtime-registry.js` owns sealed
+lease records, process-birth checks, sorted per-port lifecycle locks and the
+durable drain transition. A registered startup claim precedes result
+publication. A degraded endpoint does not transfer the other sessions' live
+leases or their reserved ports to a replacement process. Known drain progress
+survives helper exit; lock recovery is deliberately disabled while a newly
+spawned child's exact birth has not yet been recorded. The prior startup and
+graceful termination limits are unchanged. See [generic local models](generic-local-models.md).
 
 ## Interactive local startup ordering
 
