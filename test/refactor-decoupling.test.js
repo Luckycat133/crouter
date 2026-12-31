@@ -620,3 +620,103 @@ test('ollama-heartbeat-proxy: codec parity, SSE error framing, truncated upstrea
   assert.equal(closedBeforeFinish, true);
   assert.equal(activeSockets, 0, 'cancelled Ollama stream must release upstream socket');
 });
+
+test('proxy-common: raw SSE heartbeat gate recognizes LF, CRLF, bare CR and partial lines', () => {
+  const gate = proxyCommon.createSseFrameBoundary();
+  assert.equal(gate.canWriteHeartbeat(), true);
+  for (const [chunk, expected] of [
+    ['event: x\r', false], ['\ndata: x\r\n', false],
+    ['\r', false], ['\n', true],
+    ['data: y\r\r', false], ['next', false], ['\r', false], ['\n\n', true],
+    ['\n', true], ['data: z\n\npartial', false], ['\n\n', true],
+  ]) {
+    gate.observe(Buffer.from(chunk));
+    assert.equal(gate.canWriteHeartbeat(), expected, JSON.stringify(chunk));
+  }
+});
+
+test('ollama-heartbeat-proxy: heartbeats cannot split upstream UTF-8, CRLF, or an unfinished SSE event', {timeout: 10000}, async (t) => {
+  const ollama = await import(ollamaModuleUrl);
+  let peer;
+  const upstream = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      peer = res;
+      res.writeHead(200, {'content-type': 'text/event-stream'});
+    });
+  });
+  const upstreamPort = await startServer(upstream);
+  const relay = ollama.createOllamaHeartbeatServer({
+    listenHost: '127.0.0.1', listenPort: 0,
+    upstreamHost: '127.0.0.1', upstreamPort, heartbeatMs: 25,
+    effortCap: '', preserveSystemModels: new Set(),
+  });
+  const relayPort = await startServer(relay);
+  const heartbeat = Buffer.from(': crouter-ollama-heartbeat\n\n');
+  const chunks = [];
+  const received = () => Buffer.concat(chunks);
+  const nap = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+  async function until(condition, detail) {
+    const limit = Date.now() + 2000;
+    while (!condition()) {
+      assert.ok(Date.now() < limit, detail);
+      await nap(5);
+    }
+  }
+
+  const client = http.request({
+    host: '127.0.0.1', port: relayPort, method: 'POST', path: '/v1/messages',
+    headers: {'content-type': 'application/json'},
+  });
+  const complete = new Promise((resolve, reject) => {
+    client.on('response', res => {
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('end', resolve);
+      res.on('error', reject);
+    });
+    client.on('error', reject);
+  });
+  complete.catch(() => {}); // cleanup may interrupt a failing assertion
+  t.after(async () => {
+    client.destroy();
+    await closeServer(relay);
+    await closeServer(upstream);
+  });
+  client.end(JSON.stringify({model: 'qwen3.8:27b-dflash', stream: true, messages: []}));
+
+  await until(() => peer && received().length >= heartbeat.length * 2, 'heartbeats while backend is still silent');
+
+  const firstFrame = Buffer.from('event: content_block_delta\r\ndata: {"delta":{"text":"石桥"}}\r\n\r\n');
+  const unicodeSplit = firstFrame.indexOf(Buffer.from('石')) + 1; // split a multibyte codepoint
+  async function holdUnfinished(fragment, label) {
+    const offset = received().length;
+    peer.write(fragment);
+    await until(() => received().subarray(offset).includes(fragment), 'upstream must forward ' + label);
+    const before = received();
+    await nap(125); // five heartbeat periods while the event is incomplete
+    assert.deepEqual(received(), before, 'unexpected heartbeat inside ' + label);
+  }
+  await holdUnfinished(firstFrame.subarray(0, unicodeSplit), 'a split UTF-8 character');
+  await holdUnfinished(firstFrame.subarray(unicodeSplit, -1), 'a split CRLF terminator');
+  const offset = received().length;
+  peer.write(firstFrame.subarray(-1)); // last LF closes frame
+  await until(() => received().subarray(offset).includes(Buffer.concat([firstFrame.subarray(-1), heartbeat])),
+    'heartbeat must resume once the frame is complete');
+
+  const secondFrame = Buffer.from('event: message_stop\ndata: {"type":"message_stop"}\n\n');
+  await holdUnfinished(secondFrame.subarray(0, -1), 'an open SSE data event after a complete line');
+  peer.end(secondFrame.subarray(-1));
+  await complete;
+
+  // Remove the separately tested, complete heartbeat frames, without decoding
+  // split transport chunks first. All actual upstream bytes must be preserved.
+  const wire = received();
+  const upstreamParts = [];
+  let start = 0;
+  for (let at; (at = wire.indexOf(heartbeat, start)) >= 0;) {
+    upstreamParts.push(wire.subarray(start, at));
+    start = at + heartbeat.length;
+  }
+  upstreamParts.push(wire.subarray(start));
+  assert.deepEqual(Buffer.concat(upstreamParts), Buffer.concat([firstFrame, secondFrame]));
+});
