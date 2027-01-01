@@ -54,9 +54,6 @@ __pycache__/
 # Reviewed project hook sources; other agent/claude state remains local.
 !.agents/
 .agents/*
-!.agents/rules/
-!.agents/skills/
-!.agents/SKILLS.md
 !.agents/hooks.json
 !.agents/hooks/
 .agents/hooks/*
