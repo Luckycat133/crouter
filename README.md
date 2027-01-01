@@ -1170,6 +1170,36 @@ Claude starts. Unified mode expects a running endpoint.
 Codex requires `icebear0828/codex-proxy` on port 19000 and a completed ChatGPT
 OAuth PKCE login. Its available catalog remains account-dependent.
 
+### oMLX native local provider
+
+`crouter omlx --plan` previews the selected local model without loading it.
+`crouter models omlx --list` reads the native local directory, and `crouter omlx`
+uses its Anthropic Messages endpoint directly (interactive startup queues
+requests until the model is ready). The default `OMLX_URL` is
+`http://127.0.0.1:8000`; only an exact credential-free loopback origin is
+accepted. Use `OMLX_MODEL` to select an exposed model. Set `OMLX_AUTO_START=0`
+to disable all automatic startup; otherwise a configured foreground
+`OMLX_START_CMD` or matching local LaunchAgent plist can start a session-owned
+child. For multiple simultaneous clients, start oMLX persistently outside
+crouter: a private session-owned engine is not reused by unrelated clients or
+the unified gateway. Startup retains the default 180s total deadline.
+
+Optional metrics are stored in `${XDG_STATE_HOME:-$HOME/.local/state}/crouter/omlx-metrics/`.
+Set `OMLX_METRICS=0` to turn off recording or
+`OMLX_METRICS_NO_HARDWARE=1` for log-only telemetry. From this checkout:
+
+```sh
+python3 lib/omlx-telemetry.py summary
+python3 lib/omlx-telemetry.py summary --model DeepSeek-V4.1-Flash-1214 --csv metrics.csv
+python3 lib/omlx-telemetry.py ingest --log /path/to/omlx.log
+```
+
+Metrics keep unknown/ambiguous log measurements null and report observed
+power-window coverage. Window energy includes the entire machine during the
+request, not an exclusive attribution when inference overlaps. Re-ingesting
+the same physical log or an interrupted recorder does not duplicate committed
+records. Existing hardware APIs remain optional on supported Mac devices.
+
 ### Songe learning proxy
 
 ```sh

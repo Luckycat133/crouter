@@ -422,6 +422,61 @@ Claude Code. They are intended for HAPI and other integration consumers.
 Per-provider `MAX_CONTEXT` environment variables continue to apply as before;
 do not claim `crouter all` natively applies per-model windows.
 
+## Native oMLX and telemetry
+
+The oMLX provider uses its native Anthropic Messages endpoint. Its declaration,
+ordinary/local directories, doctor, direct launch and unified route require
+the same exact credential-free HTTP `127.0.0.1` origin with an explicit port.
+`omlx-models.js` shares the native model row parser across consumers. Duplicate
+valid numeric bounds keep the tightest known value; an explicit unavailable
+representation suppresses that identity. Unknown, malformed or unrelated
+metadata never becomes an invented one-token limit. A launch requires the
+selected model in the actual native directory and the same healthy service PID
+before and after that bounded read. The existing 180-second default startup
+timeout is one monotonic elapsed budget, including probes and loading waits;
+a stalled, occupied or foreign endpoint is not proof that starting another
+server is safe.
+
+Explicit auto-start owns a private foreground child. A gated registration
+records its parent and birth before executing the configured command/plist;
+health from a foreign process never establishes ownership. The exact per-port
+private reservation under the user's crouter runtime state prevents concurrent
+direct starts or reuse of a session-owned engine, and unified requests check
+that reservation before each attempt. Multiple independent sessions can share
+a separately started persistent external oMLX instance; a crouter-owned child
+is not such a service. Interrupted/unverified ownership is a recovery barrier,
+not permission to signal another process. Cleanup verifies the exact registered
+child (and its observed descendant when applicable); it retires only its
+reservation and known private files, preserving failed diagnostics. Stop the
+producer before the optional recorder and backfill its closed log through the
+same ledger before retiring a successful session.
+
+The Python telemetry command keeps the native Apple IOReport/SMC hardware
+interface independent of the logfile, attribution, storage and report layers.
+The no-hardware mode records synthetic log metrics without probing hardware.
+`omlx_metrics.py` joins cache/MoE records by request ID and compatible output
+window, and MTP start/end by UID with compatible output counts. The completion
+log lacks a direct request ID; indistinguishable candidates stay unidentified
+rather than borrowing another request's measurements. Unknown cache/phase
+values remain null. Historical local log timestamps use the offset on their
+actual date; reported-rate timing estimates are labeled separately from a
+matched MTP interval.
+
+`omlx_log_tail.py` retains incomplete lines until complete, drains rotated
+descriptors and detects copytruncate. Physical file identity plus completion
+offset/content separates distinct events and deduplicates rereads of the same
+physical log (including renames). `omlx_metrics_store.py` treats committed
+JSONL rows as the durable source of truth, not the legacy bounded seen-ID
+sidecar. Concurrent recorders/ingest hold a private writer lock, incrementally
+scan committed rows, and retain interrupted tail bytes as recovery files before
+continuing. Hardware samples merge disk and recent memory without counting the
+same point twice. Power averages are time-weighted over observed, bounded-gap
+intervals. Coverage is explicit; incomplete windows never produce extrapolated
+joules or borrow an entire-request average for an unknown decode phase.
+Joules and J/token describe the observed **system window**, not causal energy
+exclusive to one request during concurrent inference. The summary sorts by
+event time and skips malformed records; CSV export uses a private staged file.
+
 ## Ollama transport
 
 Current model defaults, effort and per-model window caps are defined in `providers/ollama.sh`; read that file instead of copying a dated model catalog into instructions. The session-owned relay in `lib/ollama-heartbeat-proxy.mjs` listens on port 11435 and sends transport-only SSE comments every 60 seconds during upstream silence when at a confirmed SSE frame boundary. During a partial upstream event or ambiguous trailing CR it suspends comments, then resumes after a complete event boundary, forwarding raw upstream bytes unchanged. Preserve upstream response events and session-owned cleanup.

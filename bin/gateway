@@ -152,6 +152,20 @@ function handleMessage(clientReq, clientRes) {
       } }));
       return;
     }
+    function guardOmlxOwnership() {
+      if (route.prefix !== 'omlx') return true;
+      const path = require('node:path');
+      const ownerRoot = process.env.CROUTER_OMLX_OWNER_ROOT ||
+        path.join(process.env.XDG_STATE_HOME || path.join(require('node:os').homedir(), '.local/state'), 'crouter/omlx-runtime');
+      try {
+        for (const candidate of route.candidates) require('../lib/omlx-metadata.js').reservationCheck(ownerRoot, candidate.url);
+        return true;
+      } catch (_) {
+        writeJsonError(clientRes, 503, {error:{type:'overloaded_error',message:'oMLX endpoint is session-owned or its ownership is unverified; use a persistent external oMLX service'}});
+        return false;
+      }
+    }
+    if (!guardOmlxOwnership()) return;
     // Try candidates in order; fail over on auth/quota errors or upstream error.
     // 5xx server errors and network blips are retried on the same candidate a few
     // times before failing over, so transient glitches don't immediately break
@@ -178,7 +192,7 @@ function handleMessage(clientReq, clientRes) {
           signal.removeEventListener('abort', onAbort);
           resolve(result);
         }
-        if (stopped()) {
+        if (stopped() || !guardOmlxOwnership()) {
           settle({ kind: 'cancelled' });
           return;
         }

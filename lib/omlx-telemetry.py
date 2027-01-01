@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import ctypes
-import csv
 import fcntl
 import glob
 import json
@@ -22,58 +21,29 @@ import struct
 import subprocess
 import sys
 import time
-import urllib.request
+import http.client
+import math
+import socket
+import stat
+import threading
 from ctypes import POINTER, Structure, c_char_p, c_int32, c_int64, c_size_t, c_uint8, c_uint16, c_uint32, c_void_p
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-SCHEMA_VERSION = 1
+from omlx_metrics import (
+    SCHEMA_VERSION, OmlxLogParser, align_power, iso_from_epoch, local_tz, parse_log_ts,
+    number, merge_samples,
+)
+
 DEFAULT_METRICS_DIR = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "crouter/omlx-metrics"
 
-TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),(\d{3})\s+-\s+")
-CACHE_RESTORE_RE = re.compile(
-    r"Prefix cache restore for ([^:]+):\s+source=(\S+)\s+cached=(\d+)\s+suffix=(\d+)\s+blocks=(\d+)"
-    r"(?:\s+lookup=([\d.]+)ms)?(?:\s+reconstruct=([\d.]+)ms)?"
+
+from omlx_metrics_store import (
+    RequestLedger, atomic_append_jsonl, commit_request, load_samples_for_range,
+    read_jsonl, write_csv,
 )
-MTP_START_RE = re.compile(r"MTP path activated for uid=(\d+)\s+\(.*?primed=(\d+)\)")
-MTP_END_RE = re.compile(
-    r"MTP\[(\d+)\]\s+finish=(\S+)\s+tokens=(\d+)\s+cycles=(\d+)\s+tok/cycle=([\d.]+)\s+"
-    r"accept=(\d+)/(\d+)\s+\(([\d.]+)%\).*?"
-    r"(?:copy=(\d+)/(\d+)\s+in\s+(\d+)\s+)?"
-    r"timing\[backbone=([\d.]+)ms\s+mtp=([\d.]+)ms\s+sample=([\d.]+)ms\s+cache=([\d.]+)ms\]"
-)
-MOE_OFFLOAD_RE = re.compile(
-    r"MoE offload:\s+request=(\S+)\s+hit_rate=([\d.]+)%\s+hits=(\d+)\s+misses=(\d+)\s+"
-    r"fetched=([\d.]+)\s+MB\s+prompt=(\d+)\s+output=(\d+)"
-)
-REQ_DONE_RE = re.compile(
-    r"(Anthropic message|Chat completion):\s+model=([^,]+),\s+(\d+)\s+tokens\s+in\s+([\d.]+)s\s+\(([\d.]+)\s+tok/s\)"
-    r"(?:,\s+prompt:\s+(\d+))?"
-)
-
-
-def local_tz():
-    return datetime.now().astimezone().tzinfo
-
-
-def parse_log_ts(date_part: str, ms_part: str) -> float:
-    dt = datetime.strptime(f"{date_part}.{ms_part}000", "%Y-%m-%d %H:%M:%S.%f").replace(tzinfo=local_tz())
-    return dt.timestamp()
-
-
-def iso_from_epoch(ts: float) -> str:
-    return datetime.fromtimestamp(ts, tz=local_tz()).isoformat(timespec="milliseconds")
-
-
-def atomic_append_jsonl(path: Path, record: Dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    line = (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8")
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-    try:
-        os.write(fd, line)
-    finally:
-        os.close(fd)
+from omlx_log_tail import LogTail, LogFollowers
 
 
 class _SMCKeyData_vers_t(Structure):
@@ -370,17 +340,13 @@ class AppleHardwareProbe:
             "model_memory_gb": None,
         }
         if health_url:
-            try:
-                req = urllib.request.Request(health_url, headers={"Accept": "application/json"})
-                with urllib.request.urlopen(req, timeout=1.5) as resp:
-                    body = json.loads(resp.read().decode("utf-8"))
+            body = read_local_health(health_url)
+            if body is not None:
                 rec["omlx_pid"] = body.get("pid")
                 rec["omlx_status"] = body.get("status")
-                pool = body.get("engine_pool") or {}
-                if isinstance(pool.get("current_model_memory"), (int, float)):
-                    rec["model_memory_gb"] = round(pool["current_model_memory"] / 1e9, 2)
-            except Exception:
-                pass
+                memory = number(body["engine_pool"].get("current_model_memory"), True)
+                if memory is not None:
+                    rec["model_memory_gb"] = round(memory / 1e9, 2)
         return rec
 
     def close(self) -> None:
@@ -398,302 +364,6 @@ class AppleHardwareProbe:
             except Exception:
                 pass
             self._smc_conn = 0
-
-
-def align_power(samples: List[Dict[str, Any]], start_ts: float, decode_ts: Optional[float], end_ts: float,
-                request_seconds: float, decode_seconds: Optional[float], output_tokens: int) -> Dict[str, Any]:
-    window = [s for s in samples if (start_ts - 0.5) <= float(s.get("ts", 0)) <= (end_ts + 0.5)]
-    if not window:
-        return {"power_samples": 0}
-
-    def avg(rows: List[Dict[str, Any]], key: str) -> Optional[float]:
-        vals = [float(r[key]) for r in rows if isinstance(r.get(key), (int, float))]
-        return round(sum(vals) / len(vals), 2) if vals else None
-
-    def peak(rows: List[Dict[str, Any]], key: str) -> Optional[float]:
-        vals = [float(r[key]) for r in rows if isinstance(r.get(key), (int, float))]
-        return round(max(vals), 2) if vals else None
-
-    prefill_win = [s for s in window if decode_ts is not None and float(s["ts"]) < decode_ts]
-    decode_win = [s for s in window if decode_ts is not None and float(s["ts"]) >= decode_ts]
-
-    avg_sys = avg(window, "system_watts")
-    avg_gpu = avg(window, "gpu_watts")
-    dec_sys = avg(decode_win, "system_watts") if decode_win else avg_sys
-    dec_gpu = avg(decode_win, "gpu_watts") if decode_win else avg_gpu
-
-    req_j = round(avg_sys * request_seconds, 2) if (avg_sys is not None and request_seconds > 0) else None
-    req_wh = round(req_j / 3600.0, 5) if req_j is not None else None
-    dec_j = round(dec_sys * decode_seconds, 2) if (dec_sys is not None and decode_seconds and decode_seconds > 0) else None
-    j_per_tok = round(req_j / output_tokens, 3) if (req_j is not None and output_tokens > 0) else None
-    dec_j_per_tok = round(dec_j / output_tokens, 3) if (dec_j is not None and output_tokens > 0) else None
-
-    return {
-        "power_samples": len(window),
-        "avg_system_watts": avg_sys,
-        "max_system_watts": peak(window, "system_watts"),
-        "prefill_avg_system_watts": avg(prefill_win, "system_watts"),
-        "decode_avg_system_watts": dec_sys,
-        "avg_gpu_watts": avg_gpu,
-        "max_gpu_watts": peak(window, "gpu_watts"),
-        "prefill_avg_gpu_watts": avg(prefill_win, "gpu_watts"),
-        "decode_avg_gpu_watts": dec_gpu,
-        "avg_mem_vr_watts": avg(window, "mem_vr_watts"),
-        "avg_cpu_rail_watts": avg(window, "cpu_rail_watts"),
-        "avg_gpu_active_pct": avg(window, "gpu_active_pct"),
-        "max_cpu_temp_c": peak(window, "cpu_temp_c"),
-        "max_gpu_temp_c": peak(window, "gpu_temp_c"),
-        "max_model_memory_gb": peak(window, "model_memory_gb"),
-        "max_swap_used_mb": peak(window, "swap_used_mb"),
-        "request_energy_joules": req_j,
-        "request_energy_wh": req_wh,
-        "decode_energy_joules": dec_j,
-        "joules_per_output_token": j_per_tok,
-        "decode_joules_per_token": dec_j_per_tok,
-    }
-
-
-class OmlxLogParser:
-    """Incrementally parses oMLX INFO log lines into structured request records."""
-
-    def __init__(self, source_log: str = "") -> None:
-        self.source_log = source_log
-        self._pending_cache: Optional[Dict[str, Any]] = None
-        self._pending_mtp_start: Optional[Dict[str, Any]] = None
-        self._pending_mtp_end: Optional[Dict[str, Any]] = None
-        self._pending_moe: Optional[Dict[str, Any]] = None
-
-    def feed_line(self, line: str) -> Optional[Dict[str, Any]]:
-        ts_m = TS_RE.match(line)
-        if not ts_m:
-            return None
-        ts = parse_log_ts(ts_m[1], ts_m[2])
-
-        m = CACHE_RESTORE_RE.search(line)
-        if m:
-            self._pending_cache = {
-                "ts": ts,
-                "request_id": m[1],
-                "cache_source": m[2],
-                "cached_tokens": int(m[3]),
-                "suffix_tokens": int(m[4]),
-                "cache_blocks": int(m[5]),
-                "cache_lookup_ms": float(m[6]) if m[6] else None,
-                "cache_reconstruct_ms": float(m[7]) if m[7] else None,
-            }
-            return None
-
-        m = MTP_START_RE.search(line)
-        if m:
-            self._pending_mtp_start = {"ts": ts, "uid": int(m[1]), "primed_tokens": int(m[2])}
-            return None
-
-        m = MTP_END_RE.search(line)
-        if m:
-            self._pending_mtp_end = {
-                "ts": ts,
-                "uid": int(m[1]),
-                "finish_reason": m[2],
-                "mtp_tokens": int(m[3]),
-                "mtp_cycles": int(m[4]),
-                "tok_per_cycle": float(m[5]),
-                "mtp_accepted": int(m[6]),
-                "mtp_drafted": int(m[7]),
-                "mtp_accept_pct": float(m[8]),
-                "sam_copy_accepted": int(m[9]) if m[9] else None,
-                "sam_copy_proposed": int(m[10]) if m[10] else None,
-                "backbone_ms": float(m[12]),
-                "mtp_ms": float(m[13]),
-                "sample_ms": float(m[14]),
-                "cache_ms": float(m[15]),
-            }
-            return None
-
-        m = MOE_OFFLOAD_RE.search(line)
-        if m:
-            self._pending_moe = {
-                "ts": ts,
-                "request_id": m[1],
-                "moe_hit_rate_pct": float(m[2]),
-                "moe_hits": int(m[3]),
-                "moe_misses": int(m[4]),
-                "moe_fetched_mb": float(m[5]),
-                "prompt_tokens": int(m[6]),
-                "output_tokens": int(m[7]),
-            }
-            return None
-
-        m = REQ_DONE_RE.search(line)
-        if not m:
-            return None
-
-        api_kind = "anthropic" if m[1].startswith("Anthropic") else "openai"
-        model = m[2].strip()
-        output_tokens = int(m[3])
-        request_seconds = float(m[4])
-        reported_decode_tok_s = float(m[5])
-        started_ts = ts - request_seconds
-
-        moe = self._pending_moe if (self._pending_moe and abs(ts - self._pending_moe["ts"]) <= 5.0) else None
-        mtp_end = self._pending_mtp_end if (self._pending_mtp_end and abs(ts - self._pending_mtp_end["ts"]) <= 5.0) else None
-        mtp_start = None
-        if self._pending_mtp_start and self._pending_mtp_start["ts"] >= started_ts - 2.0:
-            if mtp_end is None or self._pending_mtp_start["uid"] == mtp_end["uid"]:
-                mtp_start = self._pending_mtp_start
-        cache = None
-        if self._pending_cache and self._pending_cache["ts"] >= started_ts - 5.0:
-            if moe is None or self._pending_cache["request_id"] == moe["request_id"]:
-                cache = self._pending_cache
-
-        prompt_tokens = int(m[6]) if m[6] else (moe["prompt_tokens"] if moe else (mtp_start["primed_tokens"] + 1 if mtp_start else None))
-        cached_tokens = cache["cached_tokens"] if cache else 0
-        uncached_prompt_tokens = (prompt_tokens - cached_tokens) if prompt_tokens is not None else None
-
-        decode_started_ts = mtp_start["ts"] if mtp_start else None
-        if mtp_start and mtp_end and mtp_end["ts"] > mtp_start["ts"]:
-            decode_seconds = round(mtp_end["ts"] - mtp_start["ts"], 3)
-        elif reported_decode_tok_s > 0 and output_tokens > 0:
-            decode_seconds = round(output_tokens / reported_decode_tok_s, 3)
-        else:
-            decode_seconds = None
-
-        prefill_seconds = round(max(0.0, request_seconds - decode_seconds), 3) if decode_seconds is not None else None
-        if decode_started_ts is None and prefill_seconds is not None:
-            decode_started_ts = started_ts + prefill_seconds
-
-        decode_tok_s = round(output_tokens / decode_seconds, 2) if (decode_seconds and decode_seconds > 0 and output_tokens > 0) else reported_decode_tok_s
-        end_to_end_tok_s = round(output_tokens / request_seconds, 2) if (request_seconds > 0 and output_tokens > 0) else 0.0
-        effective_prefill_tok_s = round(prompt_tokens / prefill_seconds, 1) if (prompt_tokens and prefill_seconds and prefill_seconds > 0.01) else None
-        uncached_prefill_tok_s = round(uncached_prompt_tokens / prefill_seconds, 1) if (uncached_prompt_tokens is not None and uncached_prompt_tokens > 0 and prefill_seconds and prefill_seconds > 0.01) else None
-        cache_hit_pct = round(100.0 * cached_tokens / prompt_tokens, 1) if (prompt_tokens and prompt_tokens > 0) else 0.0
-
-        req_id = (moe and moe["request_id"]) or (cache and cache["request_id"]) or f"req-{int(ts * 1000)}-{output_tokens}"
-
-        record: Dict[str, Any] = {
-            "schema": SCHEMA_VERSION,
-            "request_id": req_id,
-            "api": api_kind,
-            "model": model,
-            "started_at": iso_from_epoch(started_ts),
-            "decode_started_at": iso_from_epoch(decode_started_ts) if decode_started_ts else None,
-            "ended_at": iso_from_epoch(ts),
-            "started_ts": round(started_ts, 3),
-            "decode_started_ts": round(decode_started_ts, 3) if decode_started_ts else None,
-            "ended_ts": round(ts, 3),
-            "prompt_tokens": prompt_tokens,
-            "cached_tokens": cached_tokens,
-            "uncached_prompt_tokens": uncached_prompt_tokens,
-            "cache_hit_pct": cache_hit_pct,
-            "cache_source": cache["cache_source"] if cache else None,
-            "cache_lookup_ms": cache["cache_lookup_ms"] if cache else None,
-            "cache_reconstruct_ms": cache["cache_reconstruct_ms"] if cache else None,
-            "output_tokens": output_tokens,
-            "request_seconds": round(request_seconds, 3),
-            "prefill_seconds": prefill_seconds,
-            "decode_seconds": decode_seconds,
-            "reported_decode_tok_s": reported_decode_tok_s,
-            "decode_tok_s": decode_tok_s,
-            "end_to_end_tok_s": end_to_end_tok_s,
-            "effective_prefill_tok_s": effective_prefill_tok_s,
-            "uncached_prefill_tok_s": uncached_prefill_tok_s,
-            "finish_reason": mtp_end["finish_reason"] if mtp_end else None,
-            "mtp_cycles": mtp_end["mtp_cycles"] if mtp_end else None,
-            "tok_per_cycle": mtp_end["tok_per_cycle"] if mtp_end else None,
-            "mtp_accept_pct": mtp_end["mtp_accept_pct"] if mtp_end else None,
-            "mtp_accepted": mtp_end["mtp_accepted"] if mtp_end else None,
-            "mtp_drafted": mtp_end["mtp_drafted"] if mtp_end else None,
-            "backbone_ms": mtp_end["backbone_ms"] if mtp_end else None,
-            "mtp_ms": mtp_end["mtp_ms"] if mtp_end else None,
-            "moe_hit_rate_pct": moe["moe_hit_rate_pct"] if moe else None,
-            "moe_hits": moe["moe_hits"] if moe else None,
-            "moe_misses": moe["moe_misses"] if moe else None,
-            "moe_fetched_mb": moe["moe_fetched_mb"] if moe else None,
-            "source_log": self.source_log,
-        }
-
-        self._pending_cache = None
-        self._pending_mtp_start = None
-        self._pending_mtp_end = None
-        self._pending_moe = None
-        return record
-
-
-def load_samples_for_range(out_dir: Path, start_ts: float, end_ts: float) -> List[Dict[str, Any]]:
-    days = set()
-    cur = datetime.fromtimestamp(start_ts, tz=local_tz()).date()
-    end_d = datetime.fromtimestamp(end_ts, tz=local_tz()).date()
-    while cur <= end_d:
-        days.add(cur.strftime("%Y-%m-%d"))
-        cur += timedelta(days=1)
-    rows: List[Dict[str, Any]] = []
-    for day in sorted(days):
-        p = out_dir / f"samples-{day}.jsonl"
-        if not p.exists():
-            continue
-        with p.open("r", encoding="utf-8", errors="replace") as f:
-            for line in f:
-                try:
-                    item = json.loads(line)
-                    t = float(item.get("ts", 0))
-                    if (start_ts - 1.0) <= t <= (end_ts + 1.0):
-                        rows.append(item)
-                except Exception:
-                    continue
-    return rows
-
-
-def commit_request(out_dir: Path, record: Dict[str, Any], recent_samples: Optional[List[Dict[str, Any]]] = None) -> bool:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    lock_path = out_dir / "requests.lock"
-    seen_path = out_dir / "seen_requests.json"
-    req_path = out_dir / "requests.jsonl"
-
-    with lock_path.open("a+") as lf:
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
-        try:
-            seen: Dict[str, float] = {}
-            if seen_path.exists():
-                try:
-                    seen = json.loads(seen_path.read_text(encoding="utf-8"))
-                except Exception:
-                    seen = {}
-            key = str(record["request_id"])
-            if key in seen:
-                return False
-
-            samples = recent_samples if recent_samples is not None else load_samples_for_range(
-                out_dir, float(record["started_ts"]), float(record["ended_ts"])
-            )
-            if not samples:
-                samples = load_samples_for_range(out_dir, float(record["started_ts"]), float(record["ended_ts"]))
-            power = align_power(
-                samples,
-                float(record["started_ts"]),
-                record.get("decode_started_ts"),
-                float(record["ended_ts"]),
-                float(record["request_seconds"]),
-                record.get("decode_seconds"),
-                int(record["output_tokens"] or 0),
-            )
-            record.update(power)
-            dec_tok_s = record.get("decode_tok_s")
-            dec_sys_w = record.get("decode_avg_system_watts")
-            dec_gpu_w = record.get("decode_avg_gpu_watts")
-            record["decode_tok_per_system_watt"] = round(dec_tok_s / dec_sys_w, 4) if (dec_tok_s and dec_sys_w and dec_sys_w > 0) else None
-            record["decode_tok_per_gpu_watt"] = round(dec_tok_s / dec_gpu_w, 4) if (dec_tok_s and dec_gpu_w and dec_gpu_w > 0) else None
-
-            atomic_append_jsonl(req_path, record)
-            seen[key] = float(record["ended_ts"])
-            if len(seen) > 10000:
-                keep = sorted(seen.items(), key=lambda kv: kv[1])[-5000:]
-                seen = dict(keep)
-            tmp = seen_path.with_suffix(".json.tmp")
-            tmp.write_text(json.dumps(seen), encoding="utf-8")
-            os.chmod(tmp, 0o600)
-            tmp.replace(seen_path)
-            return True
-        finally:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 
 
 def discover_active_omlx_logs() -> List[Path]:
@@ -726,163 +396,225 @@ def omlx_is_running() -> bool:
         return False
 
 
+def read_local_health(url: str) -> Optional[Dict[str, Any]]:
+    match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/health", url)
+    if not match or int(match[1]) > 65535:
+        return None
+    connection = http.client.HTTPConnection("127.0.0.1", int(match[1]), timeout=1.5)
+    deadline = time.monotonic() + 1.5
+    timer = None
+    try:
+        connection.connect()
+        sock = connection.sock
+
+        def interrupt():
+            try:
+                if sock is not None:
+                    sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+        # A connected peer can drip headers or chunks. Bound the entire
+        # optional diagnostic, not just each socket read's idle period.
+        timer = threading.Timer(max(0.0, deadline - time.monotonic()), interrupt)
+        timer.daemon = True
+        timer.start()
+        connection.request("GET", "/health", headers={"Accept": "application/json", "Connection": "close"})
+        response = connection.getresponse()
+        if response.status not in (200, 503):
+            return None
+        chunks = []
+        size = 0
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            if sock is not None:
+                sock.settimeout(remaining)
+            chunk = response.read1(min(8192, 65537 - size))
+            if not chunk:
+                break
+            size += len(chunk)
+            if size > 65536:
+                return None
+            chunks.append(chunk)
+        body = json.loads(b"".join(chunks))
+        if (isinstance(body, dict) and type(body.get("pid")) is int and body["pid"] > 1
+                and (response.status, body.get("status")) in ((200, "healthy"), (503, "loading"))
+                and isinstance(body.get("engine_pool"), dict)):
+            return body
+    except (OSError, ValueError, http.client.HTTPException):
+        pass
+    finally:
+        if timer is not None:
+            timer.cancel()
+        connection.close()
+    return None
+
+
+def watch_identity(pid: int) -> Optional[str]:
+    if pid <= 1:
+        return None
+    try:
+        raw = subprocess.check_output(["ps", "-p", str(pid), "-o", "stat=", "-o", "lstart="],
+                                      text=True, timeout=2, stderr=subprocess.DEVNULL,
+                                      env={**os.environ, "LC_ALL": "C", "LANG": "C"}).strip()
+        state, stamp = raw.split(None, 1)
+        return stamp if stamp and not state.startswith("Z") else None
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return None
+
+
 def cmd_record(args: argparse.Namespace) -> int:
-    out_dir = Path(args.out_dir).expanduser()
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = Path(args.out_dir).expanduser().resolve()
+    out_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    ledger = RequestLedger(out_dir)
     stop_flag = {"stop": False}
 
-    def _on_sig(_signum, _frame):
+    def on_signal(_signum, _frame):
         stop_flag["stop"] = True
 
-    signal.signal(signal.SIGTERM, _on_sig)
-    signal.signal(signal.SIGINT, _on_sig)
-
-    hw_lock_fd = None
-    probe: Optional[AppleHardwareProbe] = None
-    if not args.no_hardware:
-        hw_lock_path = out_dir / "hardware.lock"
-        hw_lock_fd = open(hw_lock_path, "a+")
-        try:
-            fcntl.flock(hw_lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            probe = AppleHardwareProbe()
-        except BlockingIOError:
-            # Another recorder already owns 1s hardware sampling; we still tail logs!
-            hw_lock_fd.close()
-            hw_lock_fd = None
-
-    # Track open log tails: path -> (file_handle, inode, parser)
-    tails: Dict[Path, Tuple[Any, int, OmlxLogParser]] = {}
+    signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGINT, on_signal)
+    owner_stamp = watch_identity(args.watch_pid) if args.watch_pid else None
+    if args.watch_pid and owner_stamp is None:
+        return 0
+    interval = float(args.interval)
+    if not math.isfinite(interval) or interval <= 0:
+        raise ValueError("invalid telemetry interval")
+    interval = max(0.25, interval)
+    health_url = args.url.rstrip("/") + "/health"
+    followers = LogFollowers()
     recent_samples: List[Dict[str, Any]] = []
     session_started = time.time()
     session_requests = 0
+    probe: Optional[AppleHardwareProbe] = None
+    hw_lock_fd = None
 
-    def ensure_tail(log_path: Path, seek_end: bool = False) -> None:
-        if not log_path.exists():
+    def try_hardware():
+        nonlocal probe, hw_lock_fd
+        if args.no_hardware or probe is not None:
             return
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(out_dir / "hardware.lock", flags, 0o600)
         try:
-            st = log_path.stat()
-        except OSError:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise ValueError("invalid hardware sampler lock")
+            os.fchmod(fd, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
             return
-        cur = tails.get(log_path)
-        if cur and cur[1] == st.st_ino and st.st_size >= cur[0].tell():
-            return
-        if cur:
-            try:
-                cur[0].close()
-            except Exception:
-                pass
-        fh = log_path.open("r", encoding="utf-8", errors="replace")
-        if seek_end:
-            fh.seek(0, os.SEEK_END)
-        tails[log_path] = (fh, st.st_ino, OmlxLogParser(source_log=str(log_path)))
+        except BaseException:
+            os.close(fd)
+            raise
+        try:
+            probe = AppleHardwareProbe()
+            hw_lock_fd = fd
+        except Exception:
+            # An unavailable hardware probe does not disable logfile
+            # capture. Another iteration can acquire the sampler again.
+            os.close(fd)
+            probe = None
 
-    def drain_logs() -> int:
-        added = 0
-        for log_path, (fh, _ino, parser) in list(tails.items()):
-            while True:
-                line = fh.readline()
-                if not line:
-                    break
-                rec = parser.feed_line(line)
-                if rec is not None:
-                    if commit_request(out_dir, rec, recent_samples if recent_samples else None):
-                        added += 1
-        return added
+    def drain(final=False):
+        return sum(ledger.commit(row, recent_samples) for row in followers.drain(final))
 
-    health_url = (args.url.rstrip("/") + "/health") if args.url else "http://127.0.0.1:8000/health"
-    interval = max(0.25, float(args.interval))
+    def refresh():
+        if args.follow_all:
+            if omlx_is_running():
+                followers.refresh(discover_active_omlx_logs())
+            else:
+                followers.refresh([])
+                return False
+        else:
+            followers.refresh([Path(args.log).expanduser()] if args.log else [])
+        return True
 
     try:
         while not stop_flag["stop"]:
-            if args.watch_pid:
-                try:
-                    os.kill(int(args.watch_pid), 0)
-                except ProcessLookupError:
-                    break
-                except PermissionError:
-                    pass
-
-            if args.follow_all:
-                running = omlx_is_running()
-                if not running:
-                    # Drain any final lines from existing tails, then idle cheaply.
-                    session_requests += drain_logs()
-                    for _ in range(10):
-                        if stop_flag["stop"]:
-                            break
-                        time.sleep(0.5)
-                    continue
-                for lp in discover_active_omlx_logs():
-                    ensure_tail(lp, seek_end=False)
-                # Drop deleted session logs
-                for lp in list(tails.keys()):
-                    if not lp.exists():
+            if args.watch_pid and watch_identity(args.watch_pid) != owner_stamp:
+                break
+            running = refresh()
+            if running:
+                # A different recorder may release the hardware sampler
+                # later; retry its nonblocking lease rather than lose all
+                # power data for the rest of this overlapping session.
+                try_hardware()
+                if probe is not None:
+                    try:
+                        sample = probe.sample(health_url=health_url)
+                    except Exception:
+                        # Hardware instrumentation is optional. Release a
+                        # failed lease and keep consuming complete log lines.
                         try:
-                            tails[lp][0].close()
-                        except Exception:
-                            pass
-                        del tails[lp]
-            else:
-                if args.log:
-                    ensure_tail(Path(args.log), seek_end=False)
-
-            if probe is not None:
-                sample = probe.sample(health_url=health_url)
-                day = datetime.fromtimestamp(sample["ts"], tz=local_tz()).strftime("%Y-%m-%d")
-                atomic_append_jsonl(out_dir / f"samples-{day}.jsonl", sample)
-                recent_samples.append(sample)
-                # Keep last 15 minutes in RAM for instant zero-disk-read alignment
-                cutoff = sample["ts"] - 900.0
-                if len(recent_samples) > 1000:
-                    recent_samples = [s for s in recent_samples if s["ts"] >= cutoff]
-
-            session_requests += drain_logs()
-
-            sleep_end = time.monotonic() + interval
+                            probe.close()
+                        finally:
+                            probe = None
+                            if hw_lock_fd is not None:
+                                os.close(hw_lock_fd)
+                                hw_lock_fd = None
+                        sample = None
+                    if sample is not None:
+                        sample["sample_interval_s"] = interval
+                        day = datetime.fromtimestamp(sample["ts"]).date().isoformat()
+                        atomic_append_jsonl(out_dir / f"samples-{day}.jsonl", sample)
+                        recent_samples.append(sample)
+                        cutoff = sample["ts"] - 900
+                        recent_samples = [row for row in recent_samples if row["ts"] >= cutoff]
+            elif probe is not None:
+                # Follow-all goes idle without holding the global hardware
+                # lease away from an active explicitly targeted recorder.
+                probe.close()
+                probe = None
+                if hw_lock_fd is not None:
+                    os.close(hw_lock_fd)
+                    hw_lock_fd = None
+            session_requests += drain()
+            sleep_end = time.monotonic() + (interval if running else 5.0)
             while not stop_flag["stop"] and time.monotonic() < sleep_end:
                 time.sleep(min(0.2, max(0.01, sleep_end - time.monotonic())))
     finally:
-        # Final drain so the last request before SIGTERM is never lost.
-        session_requests += drain_logs()
-        for fh, _ino, _parser in tails.values():
-            try:
-                fh.close()
-            except Exception:
-                pass
-        if not args.follow_all and session_requests > 0:
-            atomic_append_jsonl(out_dir / "sessions.jsonl", {
-                "schema": SCHEMA_VERSION,
-                "session_id": args.session_id or f"omlx-{int(session_started)}",
-                "started_at": iso_from_epoch(session_started),
-                "ended_at": iso_from_epoch(time.time()),
-                "duration_seconds": round(time.time() - session_started, 2),
-                "requests_recorded": session_requests,
-                "source_log": args.log or "",
-            })
-        if probe is not None:
-            probe.close()
-        if hw_lock_fd is not None:
-            try:
-                fcntl.flock(hw_lock_fd.fileno(), fcntl.LOCK_UN)
-                hw_lock_fd.close()
-            except Exception:
-                pass
+        # Retire source descriptors only after their last complete lines have
+        # been drained, including a rotation immediately before cancellation.
+        try:
+            refresh()
+            session_requests += drain(final=True)
+            if not args.follow_all and session_requests > 0:
+                atomic_append_jsonl(out_dir / "sessions.jsonl", {
+                    "schema": SCHEMA_VERSION,
+                    "session_id": args.session_id or f"omlx-{int(session_started)}-{os.getpid()}",
+                    "started_at": iso_from_epoch(session_started),
+                    "ended_at": iso_from_epoch(time.time()),
+                    "duration_seconds": round(time.time() - session_started, 2),
+                    "requests_recorded": session_requests,
+                    "source_log": args.log or "",
+                })
+        finally:
+            followers.close()
+            if probe is not None:
+                probe.close()
+            if hw_lock_fd is not None:
+                os.close(hw_lock_fd)
     return 0
 
 
 def cmd_ingest(args: argparse.Namespace) -> int:
-    out_dir = Path(args.out_dir).expanduser()
+    out_dir = Path(args.out_dir).expanduser().resolve()
+    ledger = RequestLedger(out_dir)
     added = 0
     for log_arg in args.log:
-        p = Path(log_arg).expanduser()
-        if not p.exists():
+        try:
+            tail = LogTail(Path(log_arg).expanduser())
+        except FileNotFoundError:
             continue
-        parser = OmlxLogParser(source_log=str(p))
-        with p.open("r", encoding="utf-8", errors="replace") as f:
-            for line in f:
-                rec = parser.feed_line(line)
-                if rec is not None and commit_request(out_dir, rec, None):
+        try:
+            for row in tail.drain(accept_partial=True):
+                if ledger.commit(row):
                     added += 1
+        finally:
+            tail.close()
     print(f"ingested {added} new request(s) into {out_dir / 'requests.jsonl'}")
     return 0
 
@@ -906,29 +638,34 @@ def cmd_summary(args: argparse.Namespace) -> int:
         print(f"No recorded requests yet in {req_path}")
         return 0
     rows: List[Dict[str, Any]] = []
-    with req_path.open("r", encoding="utf-8", errors="replace") as f:
-        for line in f:
-            try:
-                item = json.loads(line)
-            except Exception:
-                continue
-            if args.model and item.get("model") != args.model:
-                continue
-            rows.append(item)
+    for item in read_jsonl(req_path):
+        if not isinstance(item.get("model"), str) or not isinstance(item.get("ended_at"), str):
+            continue
+        if args.model and item["model"] != args.model:
+            continue
+        # Old rows can have missing measurements. Keep unknown values as
+        # unknown; malformed numeric data is not a real token/power sample.
+        output = number(item.get("output_tokens"), True)
+        if output is None or not output.is_integer():
+            continue
+        for key in ("prompt_tokens", "cached_tokens", "output_tokens"):
+            value = number(item.get(key), True)
+            item[key] = int(value) if value is not None and value.is_integer() else None
+        for key in ("decode_tok_s", "end_to_end_tok_s", "mtp_accept_pct", "tok_per_cycle",
+                    "moe_hit_rate_pct", "avg_system_watts", "avg_gpu_watts", "joules_per_output_token",
+                    "cache_hit_pct", "prefill_seconds", "decode_seconds"):
+            item[key] = number(item.get(key), True)
+        if (item["cached_tokens"] is not None and item["prompt_tokens"] is not None
+                and item["cached_tokens"] > item["prompt_tokens"]):
+            item["cached_tokens"] = item["cache_hit_pct"] = None
+        rows.append(item)
+    rows.sort(key=lambda row: (number(row.get("ended_ts")) or 0, str(row.get("record_id", ""))))
     if not rows:
         print("No matching requests recorded yet.")
         return 0
 
     if args.csv:
-        csv_path = Path(args.csv).expanduser()
-        csv_path.parent.mkdir(parents=True, exist_ok=True)
-        keys = list(dict.fromkeys(k for r in rows for k in r.keys()))
-        tmp = csv_path.with_suffix(csv_path.suffix + ".tmp")
-        with tmp.open("w", encoding="utf-8-sig", newline="") as fh:
-            w = csv.DictWriter(fh, fieldnames=keys)
-            w.writeheader()
-            w.writerows(rows)
-        tmp.replace(csv_path)
+        write_csv(Path(args.csv).expanduser(), rows)
 
     dec_speeds = [float(r["decode_tok_s"]) for r in rows if isinstance(r.get("decode_tok_s"), (int, float)) and r["decode_tok_s"] > 0]
     e2e_speeds = [float(r["end_to_end_tok_s"]) for r in rows if isinstance(r.get("end_to_end_tok_s"), (int, float)) and r["end_to_end_tok_s"] > 0]
@@ -937,15 +674,20 @@ def cmd_summary(args: argparse.Namespace) -> int:
     moe_hit = [float(r["moe_hit_rate_pct"]) for r in rows if isinstance(r.get("moe_hit_rate_pct"), (int, float))]
     sys_w = [float(r["avg_system_watts"]) for r in rows if isinstance(r.get("avg_system_watts"), (int, float))]
     gpu_w = [float(r["avg_gpu_watts"]) for r in rows if isinstance(r.get("avg_gpu_watts"), (int, float))]
-    j_tok = [float(r["joules_per_output_token"]) for r in rows if isinstance(r.get("joules_per_output_token"), (int, float))]
+    j_tok = [float(r["joules_per_output_token"]) for r in rows if r.get("power_scope") == "system_window"
+             and isinstance(r.get("joules_per_output_token"), (int, float))]
 
     tot_prompt = sum(int(r.get("prompt_tokens") or 0) for r in rows)
     tot_cached = sum(int(r.get("cached_tokens") or 0) for r in rows)
     tot_out = sum(int(r.get("output_tokens") or 0) for r in rows)
-    cache_pct = (100.0 * tot_cached / tot_prompt) if tot_prompt > 0 else 0.0
+    comparable = [r for r in rows if r["prompt_tokens"] and r["cached_tokens"] is not None
+                  and r["cached_tokens"] <= r["prompt_tokens"]]
+    known_prompt = sum(r["prompt_tokens"] for r in comparable)
+    cache_pct = (100.0 * sum(r["cached_tokens"] for r in comparable) / known_prompt) if known_prompt else None
+    cache_display = f"{cache_pct:.1f}%" if cache_pct is not None else "unknown"
 
     print(f"oMLX Real-World Metrics ({req_path})")
-    print(f"  Requests: {len(rows)} | Prompt: {tot_prompt:,} tok (cached {tot_cached:,}, {cache_pct:.1f}%) | Output: {tot_out:,} tok")
+    print(f"  Requests: {len(rows)} | Prompt: {tot_prompt:,} tok (cached {tot_cached:,}, {cache_display}) | Output: {tot_out:,} tok")
     if dec_speeds:
         print(f"  Decode tok/s:  mean={statistics.mean(dec_speeds):.2f}  p50={_pct(dec_speeds, 0.5):.2f}  p90={_pct(dec_speeds, 0.9):.2f}  max={max(dec_speeds):.2f}")
     if e2e_speeds:
@@ -960,7 +702,7 @@ def cmd_summary(args: argparse.Namespace) -> int:
         print(
             f"  Power (W):     system avg={_fmt(statistics.mean(sys_w) if sys_w else None, 'W')} (max {_fmt(max(sys_w) if sys_w else None, 'W')})  "
             f"GPU avg={_fmt(statistics.mean(gpu_w) if gpu_w else None, 'W')}  "
-            f"J/tok={_fmt(statistics.mean(j_tok) if j_tok else None)}"
+            f"system-window J/tok={_fmt(statistics.mean(j_tok) if j_tok else None)}"
         )
 
     buckets = [
@@ -989,7 +731,7 @@ def cmd_summary(args: argparse.Namespace) -> int:
         print(f"\n  Last {min(args.recent, len(rows))} Requests:")
         for r in rows[-args.recent:]:
             print(
-                f"  {r['ended_at'][11:19]} prompt={r.get('prompt_tokens') or 0:>6d} (cache={r.get('cached_tokens') or 0:>6d}) "
+                f"  {r['ended_at'][11:19]} prompt={str(r['prompt_tokens']) if r['prompt_tokens'] is not None else '-':>6s} (cache={str(r['cached_tokens']) if r['cached_tokens'] is not None else '-':>6s}) "
                 f"out={r.get('output_tokens') or 0:>4d} prefill={_fmt(r.get('prefill_seconds'), 's'):>7s} "
                 f"decode={_fmt(r.get('decode_tok_s'), ' t/s'):>10s} moe={_fmt(r.get('moe_hit_rate_pct'), '%'):>6s} "
                 f"sys={_fmt(r.get('avg_system_watts'), 'W'):>7s} gpu={_fmt(r.get('avg_gpu_watts'), 'W'):>7s}"

@@ -74,7 +74,9 @@ status_one() (
       if [ -n "${ANTHROPIC_FOUNDRY_AUTH_TOKEN:-}${ANTHROPIC_FOUNDRY_API_KEY:-}" ]; then _auth=ok; else _auth=UNVERIFIED; fi ;;
   esac
   if [ -n "$HEALTH_CHECK_URL" ]; then
-    if check_health; then _health=up; else _health=DOWN; fi
+    if [ "$PROVIDER_NAME" = omlx ]; then
+      if omlx_check_health; then _health=up; else _health=DOWN; fi
+    elif check_health; then _health=up; else _health=DOWN; fi
   else _health=-; fi
   printf '%-22s auth:%-9s health:%-6s %s\n' "$1" "$_auth" "$_health" "$BASE_URL"
   _status=0

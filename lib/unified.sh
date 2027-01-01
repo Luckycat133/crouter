@@ -113,6 +113,7 @@ cmd_all() {
   _gateway_token=$(_new_local_proxy_token) || die 'failed to generate a local gateway token'
   CROUTER_ROUTES_FILE="$_routes_file" CROUTER_GATEWAY_PORT="${CROUTER_GATEWAY_PORT:-18799}" \
   CROUTER_GATEWAY_TOKEN="$_gateway_token" CROUTER_CANDIDATE_COOLDOWN_MS="${CROUTER_CANDIDATE_COOLDOWN_MS:-300000}" \
+    CROUTER_OMLX_OWNER_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/crouter/omlx-runtime" \
     "$NODE_BIN" "$BIN_DIR/gateway" > "$_out" 2>/dev/null &
   _gwpid=$! _port= _i=0
   while [ "$_i" -lt 50 ]; do
