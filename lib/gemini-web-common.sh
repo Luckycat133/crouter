@@ -28,6 +28,16 @@ gemini_web_port() {
 
 gemini_web_base_url() { printf 'http://127.0.0.1:%s' "$(gemini_web_port)"; }
 
+gemini_web_gateway_bin() {
+  if [ -n "${GEMINI_WEB_GATEWAY_BIN:-}" ] && [ -x "$GEMINI_WEB_GATEWAY_BIN" ]; then
+    printf '%s' "$GEMINI_WEB_GATEWAY_BIN"
+  elif [ -x "${HOME:-}/.local/bin/gemini-web-gateway" ]; then
+    printf '%s' "${HOME}/.local/bin/gemini-web-gateway"
+  else
+    command -v gemini-web-gateway 2>/dev/null || true
+  fi
+}
+
 gemini_web_cli_bin() {
   if [ -n "${GEMINI_WEB_CLI_BIN:-}" ] && [ -x "$GEMINI_WEB_CLI_BIN" ]; then
     printf '%s' "$GEMINI_WEB_CLI_BIN"
@@ -39,7 +49,7 @@ gemini_web_cli_bin() {
 }
 
 gemini_web_gateway_running() {
-  curl -fsS --max-time 2 "$(gemini_web_base_url)/health" 2>/dev/null | grep -Fq '"service":"gemini-web-api"'
+  curl -fsS --max-time 2 "$(gemini_web_base_url)/health" 2>/dev/null | grep -Eq '"service"[[:space:]]*:[[:space:]]*"gemini-web-api"'
 }
 
 gemini_web_ensure_gateway() {
@@ -56,30 +66,47 @@ gemini_web_ensure_gateway() {
   GEMINI_WEB_GATEWAY_PID=""
   GEMINI_WEB_GATEWAY_PID_FILE=""
 
-  _cli=$(gemini_web_cli_bin)
-  [ -n "$_cli" ] && [ -x "$_cli" ] || {
-    echo "gemini-web-cli not found; install gemini-web-mcp first or set GEMINI_WEB_CLI_BIN" >&2
-    return 1
-  }
+  _gw=$(gemini_web_gateway_bin)
+  _cli=""
+  if [ -z "$_gw" ] || [ ! -x "$_gw" ]; then
+    _gw=""
+    _cli=$(gemini_web_cli_bin)
+    [ -n "$_cli" ] && [ -x "$_cli" ] || {
+      echo "gemini-web-gateway not found; install gemini-web-gateway first or set GEMINI_WEB_GATEWAY_BIN" >&2
+      return 1
+    }
+  fi
 
   _log_dir=${LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/crouter/logs}
   mkdir -p "$_log_dir"
   _port=$(gemini_web_port)
-  _pid_file="$_log_dir/gemini-web-api-$_port.pid"
-  rm -f "$_pid_file"
+  # A parallel launch must not replace our child's recorded PID.
+  _pid_file=$(mktemp "$_log_dir/gemini-web-api-$_port.pid.XXXXXX") || return 1
   echo "Starting Gemini Web API gateway on 127.0.0.1:$_port ..."
   # Launch in a detached subshell so the parent shell's job table never owns it
   # and does not emit "Terminated: 15" when POST_STOP stops it.
   (
-    nohup env \
-      GEMINI_BROWSER_AUTO_LOAD="${GEMINI_BROWSER_AUTO_LOAD:-true}" \
-      GEMINI_AUTO_REFRESH="false" \
-      GEMINI_COOKIE_PATH="${GEMINI_COOKIE_PATH:-$HOME/.local/state/gemini-web-mcp/cookies}" \
-      GEMINI_OPERATION_DB_PATH="${GEMINI_OPERATION_DB_PATH:-$HOME/.local/state/gemini-web-mcp/dsh/operations.sqlite3}" \
-      GEMINI_CLEANUP_DB_PATH="${GEMINI_CLEANUP_DB_PATH:-$HOME/.local/state/gemini-web-mcp/dsh/cleanup.sqlite3}" \
-      GEMINI_CHAT_RETENTION_SECONDS="${GEMINI_CHAT_RETENTION_SECONDS:-0}" \
-      "$_cli" serve --host 127.0.0.1 --port "$_port" --log-level warning \
-      </dev/null >> "$_log_dir/gemini-web-api.log" 2>&1 &
+    if [ -n "$_gw" ]; then
+      nohup env \
+        GEMINI_BROWSER_AUTO_LOAD="${GEMINI_BROWSER_AUTO_LOAD:-true}" \
+        GEMINI_AUTO_REFRESH="false" \
+        GEMINI_COOKIE_PATH="${GEMINI_COOKIE_PATH:-$HOME/.local/state/gemini-web-mcp/cookies}" \
+        GEMINI_OPERATION_DB_PATH="${GEMINI_OPERATION_DB_PATH:-$HOME/.local/state/gemini-web-mcp/dsh/operations.sqlite3}" \
+        GEMINI_CLEANUP_DB_PATH="${GEMINI_CLEANUP_DB_PATH:-$HOME/.local/state/gemini-web-mcp/dsh/cleanup.sqlite3}" \
+        GEMINI_CHAT_RETENTION_SECONDS="${GEMINI_CHAT_RETENTION_SECONDS:-0}" \
+        "$_gw" --host 127.0.0.1 --port "$_port" --log-level warning \
+        </dev/null >> "$_log_dir/gemini-web-api.log" 2>&1 &
+    else
+      nohup env \
+        GEMINI_BROWSER_AUTO_LOAD="${GEMINI_BROWSER_AUTO_LOAD:-true}" \
+        GEMINI_AUTO_REFRESH="false" \
+        GEMINI_COOKIE_PATH="${GEMINI_COOKIE_PATH:-$HOME/.local/state/gemini-web-mcp/cookies}" \
+        GEMINI_OPERATION_DB_PATH="${GEMINI_OPERATION_DB_PATH:-$HOME/.local/state/gemini-web-mcp/dsh/operations.sqlite3}" \
+        GEMINI_CLEANUP_DB_PATH="${GEMINI_CLEANUP_DB_PATH:-$HOME/.local/state/gemini-web-mcp/dsh/cleanup.sqlite3}" \
+        GEMINI_CHAT_RETENTION_SECONDS="${GEMINI_CHAT_RETENTION_SECONDS:-0}" \
+        "$_cli" serve --host 127.0.0.1 --port "$_port" --log-level warning \
+        </dev/null >> "$_log_dir/gemini-web-api.log" 2>&1 &
+    fi
     printf '%s\n' "$!" > "$_pid_file"
   )
   [ -s "$_pid_file" ] && IFS= read -r GEMINI_WEB_GATEWAY_PID < "$_pid_file" || true
@@ -90,9 +117,13 @@ gemini_web_ensure_gateway() {
     if gemini_web_gateway_running; then
       if command -v lsof >/dev/null 2>&1; then
         _listener_pid=$(lsof -t -a -iTCP:"$_port" -sTCP:LISTEN 2>/dev/null | head -n 1)
-        if [ -n "$_listener_pid" ]; then
-          GEMINI_WEB_GATEWAY_PID=$_listener_pid
-          printf '%s\n' "$_listener_pid" > "$_pid_file"
+        if [ -n "$_listener_pid" ] && [ "$_listener_pid" != "$GEMINI_WEB_GATEWAY_PID" ]; then
+          # A shared service may have become healthy during startup. Reuse
+          # the endpoint without transferring ownership of its process.
+          rm -f "$_pid_file"
+          GEMINI_WEB_GATEWAY_PID=""
+          GEMINI_WEB_GATEWAY_PID_FILE=""
+          return 0
         fi
       fi
       GEMINI_WEB_GATEWAY_OWNED=1
@@ -123,15 +154,11 @@ gemini_web_stop_gateway() {
     GEMINI_WEB_GATEWAY_PID_FILE=""
     return 0
   fi
-  stop_owned_gateway_pid "$_pid" "$_port" "Gemini Web API gateway" 20 0.25 0
-  _rc=$?
-  if [ "$_rc" -eq 2 ]; then
-    rm -f "$_pid_file"
-    GEMINI_WEB_GATEWAY_OWNED=0
-    GEMINI_WEB_GATEWAY_PID=""
-    GEMINI_WEB_GATEWAY_PID_FILE=""
-    return 0
-  fi
+  # Status 2 means the listener changed. Do not fail the completed job.
+  stop_owned_gateway_pid "$_pid" "$_port" "Gemini Web API gateway" 20 0.25 0 || {
+    _rc=$?
+    [ "$_rc" -eq 2 ] || return "$_rc"
+  }
   rm -f "$_pid_file"
   GEMINI_WEB_GATEWAY_OWNED=0
   GEMINI_WEB_GATEWAY_PID=""
