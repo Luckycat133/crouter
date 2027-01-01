@@ -9,17 +9,20 @@ const path = require('node:path');
 const http = require('node:http');
 const {spawn, execFileSync} = require('node:child_process');
 const gate = path.resolve(__dirname, '../lib/splash-session.js');
+const {createProbe} = require('./wait-gate-probe.js');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'crouter-local-gate-'));
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const children = new Set(), clients = new Set();
 let server, sequence = 0;
 const model = 'inkling-2-mini:latest';
+const selected=process.argv[2];
+if(selected&&!['dispatch-race','ownership-race','early-response'].includes(selected))throw Error('invalid gate fixture case');
 const cap = 1048576;
 const psStamp = pid => execFileSync('ps', ['-p', String(pid), '-o', 'lstart='], {
   encoding:'utf8', env:{...process.env, LC_ALL:'C', LANG:'C'},
 }).trim();
-function child(args) {
-  const proc = spawn(process.execPath, args, {stdio:['ignore','pipe','pipe']});
+function child(args, env=process.env) {
+  const proc = spawn(process.execPath, args, {stdio:['ignore','pipe','pipe'], env});
   children.add(proc); let stderr = '', done = false;
   proc.stderr.on('data', chunk => stderr += chunk);
   proc.stdout.resume(); proc.on('error', error => stderr += error.message);
@@ -37,10 +40,10 @@ async function until(predicate, message, timeout = 5000) {
 async function exited(proc, detail) { await until(proc.done, `${detail}: ${proc.errors()}`, 18000); return proc.exit; }
 async function run(args) { const proc = child(args); return {...await exited(proc, 'fixture command did not exit'), err:proc.errors()}; }
 function atomic(file, record) { fs.writeFileSync(file+'.tmp', JSON.stringify(record), {mode:0o600}); fs.renameSync(file+'.tmp',file); }
-function request(url, body = 'private-body', {partial = false} = {}) {
-  const out = {text:'',status:null,headers:null,ended:false,closed:false,sent:false};
+function request(url, body = 'private-body', {partial = false, id} = {}) {
+  const out = {id,text:'',status:null,headers:null,ended:false,closed:false,sent:false};
   out.response = new Promise((resolve,reject) => {
-    const req = http.request(url+'/v1/messages',{method:'POST',headers:partial?{'content-length':100}:{}},res => {
+    const req = http.request(url+'/v1/messages',{method:'POST',headers:{...(partial?{'content-length':100}:{}), ...(id?{'x-crouter-fixture-id':id}:{})}},res => {
       out.status=res.statusCode;out.headers=res.headers;res.setEncoding('utf8');
       res.on('data',chunk=>out.text+=chunk);
       res.once('end',()=>{out.ended=true;resolve({status:out.status,body:out.text,headers:out.headers});});
@@ -88,7 +91,8 @@ async function makeWorker(options={}) {
 async function start(options={}) {
   const item=await makeWorker(options);
   if(options.early) await item.publish();
-  item.gate=child(item.args);
+  item.probe=createProbe(path.join(item.dir,'probe'),{blockIdentity:options.blockIdentity});
+  item.gate=child([...item.probe.args,...item.args],item.probe.env);
   atomic(path.join(item.dir,'gate.json'),{pid:item.gate.pid,parent:process.pid,stamp:psStamp(item.gate.pid),parentStamp:psStamp(process.pid),role:'gate'});
   const file=path.join(item.dir,'frontend.json');
   await until(()=>fs.existsSync(file)||item.gate.done(), 'gate neither opened nor exited');
@@ -110,6 +114,11 @@ async function releasedResponse(item,body='private-body') {
 (async()=>{
   let seen=[],holds=[];
   server=http.createServer((req,res)=>{
+    if(req.headers['x-crouter-fixture-id']==='early-native'){
+      seen.push('early-native');req.on('error',()=>{});
+      res.writeHead(413,{'content-type':'text/plain','connection':'keep-alive','x-local-fixture':'early'});
+      res.end('native declined before upload finished');return;
+    }
     let body='';req.on('data',chunk=>body+=chunk);req.on('error',()=>{});
     req.on('end',()=>{
       seen.push(body);
@@ -121,6 +130,7 @@ async function releasedResponse(item,body='private-body') {
       res.writeHead(207,{'x-local-fixture':'unchanged'});res.end(body);
     });
   });await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  if(!selected){
   const cold=await start();assert.equal(cold.frontend.context,cap);
   const pending=request(cold.frontend.url);await until(()=>pending.sent,'pending upload not sent');assert.equal(seen.length,0);assert.equal(pending.ended,false);
   await cold.publish();const response=await pending.response;assert.equal(response.status,207);assert.equal(response.body,'private-body');assert.equal(response.headers['x-local-fixture'],'unchanged');assert.equal(seen.length,1);await stop(cold);assert.equal(server.listening,true);
@@ -131,15 +141,19 @@ async function releasedResponse(item,body='private-body') {
   assert.equal((await releasedResponse(sole,'sole')).status,207);await stop(sole);
   console.log('ok local wait - sibling gate cannot claim or clean the first registered gate worker');
 
-  seen=[];const cancelled=await start();const abandoned=request(cancelled.frontend.url,'abandoned',{partial:true});
-  await until(()=>abandoned.sent,'partial upload never reached the gate socket');abandoned.req.destroy();await until(()=>abandoned.closed,'abandoned upload did not close');await cancelled.publish();
+  seen=[];const cancelled=await start();const abandoned=request(cancelled.frontend.url,'abandoned',{partial:true,id:'partial'});
+  await until(()=>abandoned.sent&&cancelled.probe.has('received-partial'),'partial upload never reached the gate socket');abandoned.req.destroy();await until(()=>abandoned.closed&&cancelled.probe.has('closed-partial'),'abandoned upload did not close at the gate');await cancelled.publish();
   const next=await request(cancelled.frontend.url,'kept').response;assert.equal(next.status,207);assert.deepEqual(seen,['kept']);await stop(cancelled);
   console.log('ok local wait - cancelled pending partial input never forwards');
 
   const failed=await start({failed:true});const error=await releasedResponse(failed);assert.equal(error.status,503);assert.match(error.body,/could not start/);await stop(failed);
   const early=await start({failed:true,early:true});assert.equal(early.frontend,undefined,'early startup failure must not publish a usable frontend');
   assert.notEqual((await exited(early.gate,'early failed gate did not exit')).code,0);assert.ok(fs.existsSync(early.stopped));
-  console.log('ok local wait - startup failures before frontend and after frontend remain distinct');
+  const earlyReady=await start({early:true,context:131072});
+  assert.ok(earlyReady.frontend,earlyReady.gate.errors());assert.equal(earlyReady.frontend.loading,false);
+  assert.equal(earlyReady.frontend.context_pending,false);assert.equal(earlyReady.frontend.context,131072);
+  assert.equal((await request(earlyReady.frontend.url,'early-ready').response).status,207);await stop(earlyReady);
+  console.log('ok local wait - startup failures before frontend and after frontend remain distinct; preexisting readiness keeps its exact context');
 
   for(const [options,expected,detail] of [
     [{context:524288},503,/CROUTER_LOCAL_WAIT_FOR_READY=1/],
@@ -172,6 +186,16 @@ async function releasedResponse(item,body='private-body') {
   assert.deepEqual(seen,['before-death']);const stopped=await run([gate,'stop',dead.dir]);assert.equal(stopped.code,0,stopped.err);await exited(dead.gate,'dead-worker gate did not exit');
   console.log('ok local wait - worker death after readiness blocks stale dispatch');
 
+  seen=[];const adapterLost=await start({mode:'songe-dynamic',service:'songe'});
+  assert.equal((await releasedResponse(adapterLost,'before-adapter-death')).status,207);
+  const adapter=JSON.parse(fs.readFileSync(path.join(adapterLost.dir,'backend.json'),'utf8')).adapter;
+  process.kill(adapter.pid,'SIGTERM');
+  await until(()=>{try{process.kill(adapter.pid,0);return false;}catch(error){return error.code==='ESRCH';}},'owned fixture adapter did not exit');
+  const afterAdapter=await request(adapterLost.frontend.url,'must-not-replay').response;
+  assert.equal(afterAdapter.status,503);assert.match(afterAdapter.body,/Songe adapter exited/);
+  assert.deepEqual(seen,['before-adapter-death']);assert.equal(adapterLost.worker.done(),false);await stop(adapterLost);
+  console.log('ok local wait - Songe adapter death revokes the exact endpoint without treating a live worker as readiness');
+
   // The shared gate is not allowed to claim a worker just because a caller
   // can name its real PID and parent. Only the actual session parent may launch it.
   const foreign=await makeWorker();const attackerFile=path.join(foreign.dir,'attacker.js');
@@ -181,13 +205,76 @@ async function releasedResponse(item,body='private-body') {
   const forged=await makeWorker({registrationPatch:{parentStamp:'wrong-parent-stamp'}});const forgedGate=child(forged.args);const forgedResult=await exited(forgedGate,'forged registration must fail');assert.notEqual(forgedResult.code,0);assert.equal(fs.existsSync(path.join(forged.dir,'frontend.json')),false);assert.equal(fs.existsSync(forged.stopped),false);forged.worker.kill('SIGTERM');await exited(forged.worker,'fixture worker cleanup');
   console.log('ok local wait - foreign parent and forged registration cannot stop another worker');
 
+  }
+  // A deterministic race: the first admission is stalled while the remote
+  // clients close. A synchronous readiness fan-out would immediately commit
+  // every remaining queued request without polling the cancellation events.
+  if(!selected||selected==='dispatch-race'){
+    seen=[];const race=await start();
+    const first=request(race.frontend.url,'first',{id:'first'});
+    await until(()=>race.probe.has('received-first'),'first request did not reach gate');
+    const ids=Array.from({length:12},(_,i)=>'abandon-'+i);
+    const dropping=ids.map(id=>request(race.frontend.url,id,{id}));
+    const keeper=request(race.frontend.url,'keeper',{id:'keeper'});
+    await until(()=>[...ids,'keeper'].every(id=>race.probe.has('received-'+id)),'requests did not reach gate');
+    race.probe.set('hold-admission','first');
+    await race.publish();
+    await until(()=>race.probe.has('held-admission'),'first admission did not reach fixture barrier');
+    try{
+      for(const item of dropping)item.req.destroy();
+      await until(()=>dropping.every(item=>item.closed),'cancelled transports did not close locally');
+    }finally{race.probe.set('released-admission');}
+    assert.equal((await first.response).status,207);assert.equal((await keeper.response).status,207);
+    await until(()=>ids.every(id=>race.probe.has('closed-'+id)),'gate did not observe remote cancellation');
+    assert.deepEqual(ids.filter(id=>race.probe.has('native-'+id)),[],'queued client cancellations must fence native admission after an I/O turn');
+    assert.deepEqual(seen.sort(),['first','keeper']);await stop(race);
+    console.log('ok local wait - readiness fan-out polls remote cancellations between native admissions');
+  }
+  if(selected==='dispatch-race')return;
+
+  if(!selected||selected==='ownership-race'){
+    // Hold real ps output only after the frontend has proven ready. The gate
+    // must still observe the cancellation and free this exact request while
+    // its identity probe is blocked (no real process is spoofed).
+    seen=[];const slow=await start({blockIdentity:true});
+    assert.equal((await releasedResponse(slow,'warm-identity')).status,207);
+    slow.probe.set('hold-identity');
+    const aborted=request(slow.frontend.url,'must-not-forward',{id:'blocked-identity'});
+    try{
+      await until(()=>slow.probe.has('held-identity')&&slow.probe.has('received-blocked-identity'),'ownership check did not reach barrier');
+      aborted.req.destroy();
+      await until(()=>aborted.closed&&slow.probe.has('closed-blocked-identity'),'blocked ownership check starved server-side cancellation');
+      assert.equal(slow.probe.has('native-blocked-identity'),false);
+    }finally{slow.probe.set('released-identity');}
+    assert.equal((await request(slow.frontend.url,'survives-identity').response).status,207);
+    assert.deepEqual(seen,['warm-identity','survives-identity']);
+    await stop(slow);
+    console.log('ok local wait - blocked identity inspection does not starve cancellation or the next admission');
+  }
+  if(selected==='ownership-race')return;
+
+  if(!selected||selected==='early-response'){
+    seen=[];const earlyResponse=await start();await earlyResponse.publish();
+    const partial=request(earlyResponse.frontend.url,'partial',{partial:true,id:'early-native'});
+    const rejected=await partial.response;
+    assert.equal(rejected.status,413);assert.equal(rejected.headers['x-local-fixture'],'early');
+    assert.equal(rejected.body,'native declined before upload finished');
+    assert.equal(rejected.headers.connection,'close','unfinished native upload cannot return a reusable downstream socket');
+    await until(()=>partial.closed,'native early response did not close incomplete client upload');
+    assert.equal((await request(earlyResponse.frontend.url,'next-after-rejection').response).status,207);
+    assert.deepEqual(seen,['early-native','next-after-rejection']);
+    await stop(earlyResponse);
+    console.log('ok local wait - native early response preserves payload and closes unfinished upload safely');
+  }
+  if(selected==='early-response')return;
+
   // Saturate only the live pending queue, cancel clients, then reuse the slots.
-  seen=[];const queued=await start();const waiting=Array.from({length:65},(_,i)=>request(queued.frontend.url,'queued-'+i));
-  await until(()=>waiting.some(client=>client.status===429),'queue did not report the 64-request cap');
+  seen=[];const queued=await start();const waiting=Array.from({length:65},(_,i)=>request(queued.frontend.url,'queued-'+i,{id:'queued-'+i}));
+  await until(()=>waiting.some(client=>client.status===429)&&waiting.every(c=>queued.probe.has('received-'+c.id)),'queue did not report the 64-request cap');
   const accepted=waiting.filter(client=>client.status===null);assert.equal(accepted.length,64);
-  const kept=accepted.pop();for(const abandoned of accepted)abandoned.req.destroy();await until(()=>accepted.every(c=>c.closed),'pending slots did not close');
-  const recycled=request(queued.frontend.url,'recycled');await until(()=>recycled.sent,'recycled slot upload failed');await queued.publish();
-  assert.equal((await kept.response).status,207);assert.equal((await recycled.response).status,207);assert.equal(seen.length,2);assert.ok(seen.includes('recycled'));await stop(queued);
+  const kept=accepted.pop();for(const abandoned of accepted)abandoned.req.destroy();await until(()=>accepted.every(c=>c.closed&&queued.probe.has('closed-'+c.id)),'pending slots did not close at the gate');
+  const recycled=request(queued.frontend.url,'recycled',{id:'recycled'});await until(()=>recycled.sent&&queued.probe.has('received-recycled'),'recycled slot upload failed');await queued.publish();
+  assert.equal((await kept.response).status,207);assert.equal((await recycled.response).status,207);assert.equal(seen.length,2);assert.ok(seen.includes('recycled'));assert.deepEqual(accepted.filter(c=>queued.probe.has('native-'+c.id)),[],'cancelled slots did not open native HTTP requests');await stop(queued);
   console.log('ok local wait - cancelled queue entries release slots and never replay on readiness');
 
   seen=[];holds=[];const active=await start();await active.publish();const one=request(active.frontend.url,'hold-one'),two=request(active.frontend.url,'hold-two');

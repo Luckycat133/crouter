@@ -4,10 +4,17 @@ Interactive direct `crouter mlx-vlm`, `crouter llama-cpp`, `crouter bonsai`
 and `crouter songe` launches open Claude Code while the selected provider's original startup
 runs in an owned background worker. A private per-session HTTP loopback gate
 holds up to 64 live requests until all original native identity and adapter
-readiness checks pass. Pending input is not buffered by the gate, and
-cancelled requests immediately release their queue slot. Once ready, it
-forwards the request body and native response stream with backpressure and
-request-scoped cancellation, without translation or replay.
+readiness checks pass. Pending input is not buffered by the gate. Once the
+gate observes a canceled client, its queue slot is released; a local client
+close alone is not proof that a paused remote socket has reported it. The
+ready gate admits one live request at a time, yields to HTTP I/O between
+admissions, and rechecks the exact process ownership asynchronously before
+opening each native request. An aborted verification cannot later authorize
+a dispatch. Active requests retain their concurrency; body uploads and native
+response streams use backpressure and request-scoped cancellation, without
+translation or replay. An early native response preserves status, body and
+end-to-end headers, but closes a downstream connection with an unfinished
+upload instead of treating it as reusable.
 
 The gate uses an ephemeral frontend port. Configured native/adapter ports,
 selected model, sealed client limits and backend inference defaults stay

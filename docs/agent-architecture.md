@@ -306,9 +306,16 @@ private adapter endpoint.
 The gate forwards a request only after the worker reports full readiness. It
 passes the existing Anthropic-facing bodies and streams unchanged, adds no
 request replay, and does not replace the providers' existing protocol adapter.
-The shared gate uses a bounded live waiting set instead of attaching one
-unremovable readiness callback per cancelled client. Request-scoped transport
-cleanup preserves concurrent requests and does not replay a committed response.
+`lib/wait-gate-transport.js` owns the shared 64 live slots (waiting,
+verifying and active), a single deferred admission and request-scoped native
+transport. Readiness and publication are separate; each pending entry gets an
+I/O turn and a cancelable exact process-identity check before native dispatch.
+A late verifier result cannot revive a canceled or invalidated entry. Socket
+terminal observation is shared by pipelined scopes and normal upload/response
+completion is not cancellation. Cleanup preserves concurrent requests, does
+not replay a committed response, and closes an unfinished upload after an
+early native response. The gate cannot infer a disconnect that the transport
+has yet to report (for example behind upload backpressure).
 An early startup failure aborts frontend publication, a later failure returns
 503, and loss of the verified worker after readiness invalidates dispatch even
 if the old backend port remains open.
@@ -403,7 +410,7 @@ layer without an HTTP response, a local 502 remains appropriate; earlier
 discarded errors are not replayed. Existing gateway processes must be recreated
 to load updated code.
 
-The gateway, direct keypool proxy, MLX adapter and Ollama heartbeat relay share a request scope and upstream-body pump in `lib/proxy-lifecycle.js`, exported through `lib/proxy-common.js`. A pressured downstream pauses upstream reads and resumes on drain; a terminal outcome or cancellation detaches the data/drain/error listeners and releases that request's transport. Heartbeats do not accumulate while the writable is pressured; Ollama additionally inserts comments only between complete raw SSE frames. A normal completed request upload is not a cancellation. No committed answer or error is replayed or mixed with another candidate. The gateway disposes of rejected intermediate responses before retry/failover. The direct keypool still drains short intermediate auth/quota errors without buffering, up to 64 KiB or one second, then closes that response and rotates. Cancellation during the drain prevents rotation. Final gateway/keypool responses preserve upstream status, headers and body, without a diagnostic collection cap or synthetic terminal event.
+The gateway, direct keypool proxy, MLX adapter and Ollama heartbeat relay share a request scope and upstream-body pump in `lib/proxy-lifecycle.js`, exported through `lib/proxy-common.js`. A pressured downstream pauses upstream reads and resumes on drain; a terminal outcome or cancellation detaches the data/drain/error listeners and releases that request's transport. Heartbeats do not accumulate while the writable is pressured; Ollama additionally inserts comments only between complete raw SSE frames. A normal completed request upload is not a cancellation. Each scope reconciles terminal request/response/socket flags before further work; pipelined scopes share one socket observer and release their own upstream transport exactly once. No committed answer or error is replayed or mixed with another candidate. The gateway disposes of rejected intermediate responses before retry/failover. The direct keypool still drains short intermediate auth/quota errors without buffering, up to 64 KiB or one second, then closes that response and rotates. Cancellation during the drain prevents rotation. Final gateway/keypool responses preserve upstream status, headers and body, without a diagnostic collection cap or synthetic terminal event.
 
 Request bodies buffered for routing or translation (gateway, keypool, MLX and Ollama) use the same 16 MiB byte ceiling and incremental pages. Over-limit uploads receive a real HTTP 413 before forwarding. A premature readable close is not a complete body even if HTTP framing has completed. MLX non-streaming JSON completion bodies have a separate 16 MiB ceiling. Local native wait gates continue to pipe their native body and response bytes without translating or collecting them.
 
