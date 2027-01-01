@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const net = require('node:net');
 const {once} = require('node:events');
 const {createWaitGateTransport,MAX_SESSION_REQUESTS,TRANSPORT_TIMEOUT_MS} = require('../lib/wait-gate-transport.js');
 
@@ -16,7 +17,7 @@ async function until(predicate,message,timeout=5000){
 async function listen(server){server.listen(0,'127.0.0.1');await once(server,'listening');return server.address().port;}
 async function close(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 
-async function fixture(t,{authorize=()=>true,incompatible=()=>null,handler}={}){
+async function fixture(t,{authorize=()=>true,incompatible=()=>null,handler,preparePeer}={}){
   const seen=[],arrivals=[],clients=new Set();
   const upstream=http.createServer((req,res)=>{
     const entry={req,res,route:req.url,body:[],closed:false,finished:false};
@@ -27,7 +28,7 @@ async function fixture(t,{authorize=()=>true,incompatible=()=>null,handler}={}){
     req.once('end',()=>{res.writeHead(207,{'x-native':'unchanged'});res.end(Buffer.concat(entry.body));});
   });
   const port=await listen(upstream);
-  const transport=createWaitGateTransport({label:'Local model',authorize,incompatible});
+  const transport=createWaitGateTransport({label:'Local model',authorize,incompatible,preparePeer});
   const gate=http.createServer(transport.handle);
   gate.prependListener('request',(req,res)=>{
     const entry={req,res,route:req.url,cancelled:false};
@@ -118,6 +119,26 @@ test('a canceled verifier that never settles cannot occupy the sole live admissi
   }finally{release(true);}
   await pause(30);
   assert.deepEqual(f.seen.map(e=>e.route),['/recycled']);
+});
+test('a late prepared peer for a cancelled admission is destroyed, never handed to HTTP',{timeout:7000},async(t)=>{
+  let release,firstSignal,checks=0,destroyed=0;
+  const late={destroy(){destroyed++;}};
+  const f=await fixture(t,{async preparePeer(binding,signal){
+    if(++checks===1){firstSignal=signal;return new Promise(resolve=>release=resolve);}
+    const socket=net.createConnection({host:'127.0.0.1',port:binding.port,signal});
+    socket.on('error',()=>{});await once(socket,'connect');return socket;
+  }});
+  f.publish();f.ready();
+  const lost=f.request('/cancel-peer');await until(()=>release,'peer preparation did not start');
+  const next=f.request('/fresh-peer');await until(()=>f.arrivals.length===2,'second request did not arrive');
+  lost.req.destroy();
+  try{
+    await until(()=>firstSignal.aborted,'scope did not cancel connection preparation');
+    assert.equal((await next.response).status,207);
+    assert.deepEqual(f.seen.map(e=>e.route),['/fresh-peer']);
+  }finally{release(late);}
+  await until(()=>destroyed===1,'late peer was leaked');
+  assert.deepEqual(f.seen.map(e=>e.route),['/fresh-peer']);
 });
 for(const outcome of ['invalidate','close']){
   test(`pending and verifying requests settle on ${outcome}; late permits cannot dispatch`,{timeout:7000},async(t)=>{

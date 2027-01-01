@@ -31,13 +31,24 @@ function request(url,body='body-sentinel',route='/v1/messages',id){
 async function start({context=262144,cap=262144,kind='qwen36',fail=false,warm=false,early=false,cancelledBefore=false,invalidResult=false}={}){
   const dir=path.join(tmp,'case-'+ ++sequence),lib=path.join(dir,'lib'),session=path.join(dir,'session');
   fs.mkdirSync(lib,{recursive:true});fs.mkdirSync(session);
-  for(const name of ['splash-session.js','session-process.js','proxy-common.js','http-proxy-utils.js','proxy-lifecycle.js','proxy-sse.js','wait-gate-transport.js'])fs.copyFileSync(path.join(source,name),path.join(lib,name));
+  for(const name of ['splash-session.js','session-process.js','proxy-common.js','http-proxy-utils.js','proxy-lifecycle.js','proxy-sse.js','wait-gate-transport.js','local-runtime-registry.js','splash-registry.js','splash-endpoint.js','splash-lease.js'])fs.copyFileSync(path.join(source,name),path.join(lib,name));
   const gate=path.join(lib,'splash-session.js');
   const released=path.join(dir,'released'),started=path.join(dir,'acquire-started'),allow=path.join(dir,'allow-acquire'),committed=path.join(dir,'committed'),acquireParent=path.join(dir,'acquire-parent'),state=path.join(dir,'state');
   fs.writeFileSync(path.join(lib,'splash-runtime.js'),`
-const fs=require('node:fs');const args=process.argv.slice(2),token=args.includes('--lease-token')?args[args.indexOf('--lease-token')+1]:'owned-test-lease',committed=${JSON.stringify(committed)};
-if(args[0]==='release'){if(fs.existsSync(committed)&&fs.readFileSync(committed,'utf8')===args[3]){fs.appendFileSync(${JSON.stringify(released)},args[3]+'\\n');fs.rmSync(committed);}process.exit(0);}
-const complete=()=>{clearInterval(timer);${fail?"console.error('fixture startup failure');process.exitCode=1;":`fs.writeFileSync(committed,token);${invalidResult?"process.stdout.write('{\"lease\":');":`process.stdout.write(JSON.stringify({lease:token,context:${context},model:args[3],url:'http://127.0.0.1:'+args[6]}));`}`}};
+const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process');
+const {writeRecord}=require('./splash-registry.js'),{makeLeaseBinding}=require('./splash-lease.js');
+const args=process.argv.slice(2),token=args.includes('--lease-token')?args[args.indexOf('--lease-token')+1]:'owned-test-lease',committed=${JSON.stringify(committed)};
+const file=path.join(args[2],args[1],'server.json');
+if(args[0]==='release'){if(fs.existsSync(committed)&&fs.readFileSync(committed,'utf8')===args[3]){fs.appendFileSync(${JSON.stringify(released)},args[3]+'\\n');fs.rmSync(committed);fs.rmSync(file,{force:true});}process.exit(0);}
+const stamp=pid=>execFileSync('ps',['-p',String(pid),'-o','lstart='],{encoding:'utf8',env:{...process.env,LC_ALL:'C',LANG:'C'}}).trim();
+const complete=()=>{clearInterval(timer);${fail?"console.error('fixture startup failure');process.exitCode=1;":`
+  fs.writeFileSync(committed,token);
+  fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
+  const owner={pid:Number(args[8]),stamp:stamp(args[8])};
+  const native={pid:${process.pid},stamp:stamp(${process.pid})};
+  const record={schema:1,model:args[3],target:fs.realpathSync(args[4]),draft:fs.realpathSync(args[5]),port:Number(args[6]),binary:args[9],process:native,instance:'fixture-native-'+native.pid,phase:'ready',leases:[{token,session:owner}]};
+  writeRecord(file,record);
+  ${invalidResult?"process.stdout.write('{\"lease\":');":`process.stdout.write(JSON.stringify({lease:token,context:${context},model:args[3],url:'http://127.0.0.1:'+args[6],binding:makeLeaseBinding(args[1],fs.realpathSync(args[2]),record,token,owner)}));`}`}};
 const timer=setInterval(()=>{if(fs.existsSync(${JSON.stringify(allow)}))complete();},10);
 process.on('SIGTERM',()=>{clearInterval(timer);process.exit(1);});fs.writeFileSync(${JSON.stringify(started)},String(process.pid));fs.writeFileSync(${JSON.stringify(acquireParent)},args[8]);
 if(fs.existsSync(${JSON.stringify(allow)}))complete();

@@ -784,6 +784,18 @@ gate. Splash still releases only its own verified acquisition/lease, and the
 The registry serializes acquisition, tracks the server PID and process start
 identity, and verifies the native `/status` instance/engine model/real target
 path and `/v1/models` public and engine IDs before leasing a managed server.
+`splash-endpoint.js` attaches HTTP only to an already connected loopback
+socket proven to belong to the recorded native process (Linux reverse
+TCP tuple/socket FD, macOS system lsof). `splash-lease.js` binds acquisition
+receipts to the immutable runtime configuration, native process birth,
+instance and exact session token in the sealed ready record. Sibling lease
+updates do not invalidate a surviving receipt. The interactive gate checks
+that receipt before and after connected-peer preparation, never pools or
+redials an approved socket, and periodically revokes its own active/pending
+transport when the lease or native birth is lost. The synchronous direct
+handoff verifies the same receipt and actual endpoint before returning the
+native URL, but subsequent connections owned by an external direct client
+are outside the gate's continuous verification.
 `splash-registry.js` retains the six legacy state kinds while sharing the
 registered-model process-birth checks, atomic record writes and whole-lock
 retirement. A stale remover cannot delete a newly published lock generation;

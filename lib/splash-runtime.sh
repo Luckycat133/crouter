@@ -103,12 +103,9 @@ splash_start_sync() {
   wait "$_SPLASH_ACQUIRE_PID" || _splash_acquire_rc=$?
   _SPLASH_ACQUIRE_PID= _SPLASH_ACQUIRE_STAMP=
   [ "$_splash_acquire_rc" -eq 0 ] || die "Splash could not start the selected local model; inspect $_SPLASH_SYNC_DIR/error.log"
-  RUNTIME_CONTEXT_TOKENS=$("$NODE_BIN" -e '
-    const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
-    if(r.lease!==process.argv[2]||r.model!==process.argv[3]||r.url!=="http://127.0.0.1:"+process.argv[4]||
-      !Number.isSafeInteger(r.context)||r.context<1||r.context>Number(process.argv[5]))process.exit(1);
-    process.stdout.write(String(r.context));
-  ' "$_SPLASH_SYNC_DIR/result.json" "$_SPLASH_LEASE" "$_splash_model" "$_splash_port" "$_splash_sync_cap") || die "Invalid Splash lease result; inspect $_SPLASH_SYNC_DIR/error.log"
+  RUNTIME_CONTEXT_TOKENS=$("$NODE_BIN" "$LIB_DIR/splash-lease.js" verify-result "$_SPLASH_SYNC_DIR/result.json" \
+    "$_SPLASH_LEASE" "$_splash_kind" "$_splash_state" "$_splash_model" "$_splash_port" "$_splash_sync_cap" \
+    "$_splash_owner" "$_splash_target" "$_splash_draft" "$_splash_binary" "$_splash_mmproj" 2>>"$_SPLASH_SYNC_DIR/error.log") || die "Invalid Splash lease result; inspect $_SPLASH_SYNC_DIR/error.log"
   _SPLASH_SYNC_READY=1
   _local_adapter_url=$BASE_URL
 }

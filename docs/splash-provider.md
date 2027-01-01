@@ -163,9 +163,18 @@ Interactive direct launches open Claude Code while backend acquisition runs
 in the background. Each interactive session uses its own HTTP loopback wait
 gate on an ephemeral port; the model's fixed native backend port is unchanged. The gate holds
 requests until the lifecycle helper has verified the managed process,
-source, instance, engine/public model IDs and native readiness. Once ready,
-it forwards the native request body and response stream unchanged; it does
-not translate messages, change inference settings or replay requests.
+source, instance, engine/public model IDs and native readiness. The helper
+publishes a receipt bound to the immutable runtime configuration, native
+process birth/instance and exactly one session lease. Each interactive
+admission re-reads the sealed ready registry record and proves the actual
+connected TCP peer belongs to that native process before attaching the HTTP
+writer. This connection is not pooled or replaced after verification. A
+removed lease, changed record generation or exited process invalidates that
+gate's own queued/active requests, not siblings sharing the same native.
+Failure to verify a new socket rejects that request before input is sent.
+Native request bodies, response streams and downstream keep-alive semantics
+are preserved; the gate does not translate, change inference settings or
+replay requests.
 
 A 250 ms startup grace period lets an already ready backend return its
 `maximum_context_tokens`. The direct client then uses the smaller of that
@@ -204,8 +213,12 @@ provisional context and compaction settings remain subject to the gate's
 capacity check before requests are forwarded. None of these client limits
 changes saved model state or adds an inference context flag.
 `-p` / `--print` scripts retain the synchronous path: wait for verified
-readiness, declare the actual bounded context, and use the native backend URL
-directly. They do not use the early interactive gate or provisional context.
+readiness, verify the exact committed lease/native receipt again before
+handoff, declare the actual bounded context, and use the native backend URL
+directly. They do not use the early interactive gate or provisional context;
+after a direct socket handoff the external client owns its connections, so
+the gate's continuous per-request verification does not apply. The composed
+Songe native binding likewise retains its existing direct upstream contract.
 `SPLASH_WAIT_FOR_READY=1` selects this same synchronous path for an
 interactive launch.
 Claude's own output settings remain separate from a model output capability;
@@ -228,7 +241,16 @@ cleanup.
 
 For a managed server, startup checks the recorded process identity, native
 `/status` engine model/instance/real target path, and `/v1/models` served and
-engine IDs. Sessions using
+engine IDs. Each metadata probe first proves the exact server-side TCP socket
+by kernel ownership evidence, not an HTTP-reported PID. Linux checks the
+reverse loopback tuple and registered process's socket descriptor via procfs;
+if unavailable it can use `lsof`. macOS uses the stock system `lsof`
+(including its absolute system path when omitted from PATH). An unproven
+connection receives no HTTP bytes. A completed TCP handshake can precede
+the native process accepting its socket; the gate treats that observation
+as pending, bounded by the existing two-second status/proof budget, not
+as ownership. Missing inspection support is reported before loading a new
+native model. Sessions using
 the same source configuration share that server through separate leases.
 Normal session cleanup stops its own wait gate and releases its own lease;
 when cleanup releases the last live lease, the helper stops only the

@@ -868,15 +868,20 @@ Install [Splash](https://github.com/incoai/splash) and configure the existing
 local model sources and matching DFlash2 draft directories in ignored `config.sh`.
 An interactive direct launch opens Claude Code while the selected backend
 loads in the background. A session-owned loopback gate holds requests until the existing
-native identity and readiness checks pass, then forwards native bodies and
-streams unchanged without replay. A ready backend gets a 250 ms grace period
+native identity and readiness checks pass. The gate retains its exact lease
+and runtime generation; it proves the connected loopback TCP peer belongs to
+that registered native process before writing any request bytes, and revokes
+its own queued/active requests if the lease or process identity is lost.
+Linux uses socket/process evidence from procfs; macOS uses system `lsof`.
+Native bodies and streams remain unchanged without replay. A ready backend gets a 250 ms grace period
 to supply its actual context; a cold client uses the declared ceiling
 provisionally. If the eventual capacity is smaller, the gate returns a clear
 503 with a recovery command using `SPLASH_WAIT_FOR_READY=1` to wait for the
 actual context on the next launch; it never truncates input. Sampling,
 reasoning, memory, context allocation, cache, concurrency and drafting
 settings remain Splash's defaults. `-p` / `--print` scripts keep synchronous
-readiness, actual context and the direct native URL. Help, version, `--plan`
+readiness, actual context and the direct native URL (with the same checked
+lease receipt at handoff, but no ongoing gate for a direct client). Help, version, `--plan`
 and `--apply-only` do not start a backend. `crouter all` records distinct native endpoints
 for all five models, but does not cold-start their backends. See
 [the Splash provider guide](docs/splash-provider.md) for paths, ports,
