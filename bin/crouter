@@ -261,7 +261,7 @@ cmd_run() {
     if [ "$_skip_model_value" -eq 1 ]; then _skip_model_value=0; continue; fi
     if [ "$_i" -eq "$_pos_idx" ]; then continue; fi
     case $_first in
-      --) _passthrough=1; set -- "$@" "$_first" ;;
+      --) _passthrough=1 ;;
       --model) _skip_model_value=1 ;;
       --model=*|--browse|--apply-only|--plan|--set-default|--once|--refresh) ;;
       *) set -- "$@" "$_first" ;;

@@ -85,9 +85,17 @@ test('all uses its own gateway, empty MCP policy and no inherited provider skill
 });
 test('literal argv after -- cannot suppress managed MCP, effort or permission-option defaults',async t=>{
   const f=fixture(t,`${local}\nASSET_PROFILE=empty\nEFFORT=high`);
-  const tail=['--','--mcp-config','--effort','--permission-mode'];await f.run(['demo',...tail],{BYPASS_PERMISSIONS:'1'});const args=f.read().args;
+  const tail=['--','--mcp-config','--effort','--permission-mode'];await f.run(['demo','--', ...tail],{BYPASS_PERMISSIONS:'1'});const args=f.read().args;
   const marker=args.indexOf('--');assert.deepEqual(args.slice(marker),tail);const before=args.slice(0,marker);
   assert.ok(before.includes('--strict-mcp-config'));assert.ok(before.includes('--mcp-config'));assert.ok(before.includes('--dangerously-skip-permissions'));assert.equal(before[before.indexOf('--effort')+1],'high');
+});
+test('crouter -- separator before Claude flags is consumed and --permission-mode avoids duplicate bypass',async t=>{
+  const f=fixture(t,`${local}\nASSET_PROFILE=empty`);
+  await f.run(['demo','--once','--','-p','hello','--output-format','stream-json','--permission-mode','bypassPermissions'],{BYPASS_PERMISSIONS:'1'});
+  const args=f.read().args;
+  assert.equal(args.includes('--'),false);
+  assert.deepEqual(args.slice(-6),['-p','hello','--output-format','stream-json','--permission-mode','bypassPermissions']);
+  assert.equal(args.filter(a=>a==='--dangerously-skip-permissions').length,0);
 });
 test('explicit supplied MCP config remains an override; explicit strict alone retains the managed config',async t=>{
   const f=fixture(t,`${local}\nASSET_PROFILE=empty`);const user=path.join(f.dir,'user.json');fs.writeFileSync(user,'{"mcpServers":{}}');
