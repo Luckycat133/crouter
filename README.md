@@ -258,7 +258,9 @@ numbered menu; `crouter add --all` widens that menu to every provider, for
 adding or rotating a key.
 
 For provider launches, the first bare argument before any flag is a
-primary-model override. Remaining arguments are forwarded to Claude Code.
+primary-model override. Remaining arguments are forwarded to Claude Code,
+including an explicit `--` end-of-options delimiter and its literal arguments.
+The managed defaults are not suppressed by flag-like text after that delimiter.
 
 `crouter use <provider>` selects a provider from `crouter list --all`, while
 `crouter use app/<name>` selects a native CLI from `crouter app list`. Bare
@@ -541,17 +543,24 @@ therefore API-only and does not accept obsolete `sk-cp-` plan credentials.
 
 ## Provider MCPs and skills
 
-Managed assets are session-scoped. crouter renders a mode-600 temporary MCP
-configuration, supplies it with `--mcp-config`, loads provider skills with
-`--plugin-dir`, and deletes the temporary file at session exit. It never edits
-`~/.claude.json`, runs `claude mcp add`, or globally installs a plugin.
+Managed assets are session-scoped. crouter renders a mode-600 MCP
+configuration exclusively inside its own mode-700 temporary session directory,
+supplies it with `--mcp-config`, and loads provider skills with `--plugin-dir`.
+It removes its verified session-owned file/directory on exit, including
+interrupted launches; an unexpectedly replaced path is not overwritten or
+removed. It never edits `~/.claude.json`, runs `claude mcp add`, or globally
+installs a plugin. A configured credential reference alone is not a billing
+surface: a plan or API endpoint must actually be declared before that
+surface's credential can activate a tool or skill.
 
 By default, `--strict-mcp-config` suppresses user/project MCP definitions for a
 managed provider session. This prevents an old provider's tools or credentials
 from remaining active after switching plans. crouter-owned plugin names and
 skills are namespaced, so provider skills do not collide. Set
 `CROUTER_STRICT_PROVIDER_MCP=0` to merge existing MCPs, or
-`CROUTER_PROVIDER_ASSETS=0` to disable all managed assets.
+`CROUTER_PROVIDER_ASSETS=0` to disable all managed assets. An explicit Claude
+`--mcp-config` overrides the managed MCP file; `--strict-mcp-config` alone
+retains the managed file without duplicating the strict flag.
 
 Current profiles:
 
@@ -685,6 +694,14 @@ additional times on 5xx server errors and network blips before failing over to
 the next candidate, so transient upstream glitches (OpenRouter 5xx, network
 blips) no longer immediately break a request. 401/402/403/429 still fail over
 immediately since they mark the candidate as exhausted.
+
+Managed launches use a clean `env -i` environment. The selected endpoint,
+credential, model/tier mapping, native backend, and token ceilings cannot
+be overwritten by generic provider environment or passthrough declarations.
+The launcher transports its validated name/value records into that clean
+shell through a private pipe (not command-line arguments), preserving the
+original Claude stdin and explicit native deployment pins. Provider-owned
+skill credentials take priority over a conflicting generic extra value.
 
 The unified gateway switches model traffic only. Provider MCPs and skills are
 fixed when a Claude Code process starts. By default `all` supplies a strict,

@@ -39,16 +39,21 @@ _collect_token_pool() {
 # ---------------------------------------------------------------------------
 resolve_surface_tokens() {
   _allow_missing=${1:-0}
-  _collect_token_pool "${PLAN_KEY_ENV:-}" "${PLAN_KEYS:-}" 0
-  _PLAN_TOKENS=$_POOL_TOKENS
-  _PLAN_FIRST_TOKEN=$_POOL_FIRST_TOKEN
-  _SURFACE_COUNT=$_POOL_COUNT
-
-  _collect_token_pool "${API_KEY_ENV:-}" "${API_KEYS:-}" 0
-  _API_TOKENS=$_POOL_TOKENS
-  _API_FIRST_TOKEN=$_POOL_FIRST_TOKEN
-  _SURFACE_COUNT=$((_SURFACE_COUNT + _POOL_COUNT))
-
+  _PLAN_TOKENS= _PLAN_FIRST_TOKEN= _API_TOKENS= _API_FIRST_TOKEN= _SURFACE_COUNT=0
+  # A credential reference by itself does not declare a billing surface.
+  # Never fetch a token for a missing endpoint or expose it to session assets.
+  if [ -n "${PLAN_URL:-}" ]; then
+    _collect_token_pool "${PLAN_KEY_ENV:-}" "${PLAN_KEYS:-}" 0
+    _PLAN_TOKENS=$_POOL_TOKENS
+    _PLAN_FIRST_TOKEN=$_POOL_FIRST_TOKEN
+    _SURFACE_COUNT=$_POOL_COUNT
+  fi
+  if [ -n "${API_URL:-}" ]; then
+    _collect_token_pool "${API_KEY_ENV:-}" "${API_KEYS:-}" 0
+    _API_TOKENS=$_POOL_TOKENS
+    _API_FIRST_TOKEN=$_POOL_FIRST_TOKEN
+    _SURFACE_COUNT=$((_SURFACE_COUNT+_POOL_COUNT))
+  fi
   if [ "$_allow_missing" -eq 0 ] && [ "$_SURFACE_COUNT" -eq 0 ]; then
     die "provider '$PROVIDER_NAME': no Token Plan or API key configured (use crouter add '$PROVIDER_NAME' --surface plan|api)"
   fi
@@ -76,6 +81,7 @@ _launch_keypool_proxy() {
   _pool_output=$(umask 077 && mktemp "${TMPDIR:-/tmp}/crouter-keypool.XXXXXX") || return 1
   KEYPOOL_PID=""
   _kp_startup_cleanup() {
+    trap '' INT TERM HUP
     rm -f "${_pool_output:-}"
     if [ -n "${KEYPOOL_PID:-}" ]; then
       kill "$KEYPOOL_PID" 2>/dev/null || true
@@ -85,6 +91,7 @@ _launch_keypool_proxy() {
   }
   trap '_kp_startup_cleanup; exit 130' INT
   trap '_kp_startup_cleanup; exit 143' TERM
+  trap '_kp_startup_cleanup; exit 129' HUP
   KEYPOOL_CANDIDATES="$1" KEYPOOL_PORT=0 KEYPOOL_CLIENT_TOKEN="$KEYPOOL_AUTH_TOKEN" \
     CROUTER_CANDIDATE_COOLDOWN_MS="${CROUTER_CANDIDATE_COOLDOWN_MS:-300000}" \
     "$NODE_BIN" "$BIN_DIR/keypool-proxy" > "$_pool_output" 2>/dev/null &
@@ -153,8 +160,9 @@ _launch_keypool_proxy() {
     if command -v _crouter_prelaunch_cleanup >/dev/null 2>&1; then
       trap '_crouter_prelaunch_cleanup; exit 130' INT
       trap '_crouter_prelaunch_cleanup; exit 143' TERM
+      trap '_crouter_prelaunch_cleanup; exit 129' HUP
     else
-      trap - INT TERM
+      trap - INT TERM HUP
     fi
   }
   if [ -z "$_pool_port" ]; then
@@ -198,12 +206,14 @@ _surface_available() {
 
 surface_state() {
   _state=""
-  if _surface_available "${PLAN_KEY_ENV:-}" "${PLAN_KEYS:-}" 1; then
-    _state=plan
-  else [ "$?" -eq 1 ] || return 2; fi
-  if _surface_available "${API_KEY_ENV:-}" "${API_KEYS:-}" 1; then
-    _state="${_state:+$_state+}api"
-  else [ "$?" -eq 1 ] || return 2; fi
+  if [ -n "${PLAN_URL:-}" ]; then
+    if _surface_available "${PLAN_KEY_ENV:-}" "${PLAN_KEYS:-}" 1; then _state=plan
+    else [ "$?" -eq 1 ] || return 2; fi
+  fi
+  if [ -n "${API_URL:-}" ]; then
+    if _surface_available "${API_KEY_ENV:-}" "${API_KEYS:-}" 1; then _state="${_state:+$_state+}api"
+    else [ "$?" -eq 1 ] || return 2; fi
+  fi
   printf '%s' "$_state"
 }
 

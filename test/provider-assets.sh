@@ -82,10 +82,12 @@ assert.deepStrictEqual(stepfun['crouter-stepfun-web-search'], {
 });
 
 const aihubmix = load('aihubmix').mcpServers;
+// AIHubMix declares only its API surface. Even the dual-token fixture must
+// never bind its MCP to an unrelated plan token.
 assert.deepStrictEqual(aihubmix['crouter-aihubmix-api'], {
   type: 'http',
   url: 'https://aihubmix.com/mcp/',
-  headers: {Authorization: 'Bearer plan-secret'},
+  headers: {Authorization: 'Bearer api-secret'},
 });
 
 const ppio = load('ppio').mcpServers;
@@ -146,6 +148,9 @@ fi
 ROOT_DIR=$ROOT_DIR
 LIB_DIR="$ROOT_DIR/lib"
 STATE_DIR="$TMP_DIR/state"
+AUTH_MODE=surfaces
+PLAN_URL=https://plan.example.invalid
+API_URL=https://api.example.invalid
 ASSET_PROFILE=minimax
 ASSET_PLUGIN_DIRS=
 ASSET_PLAN_PLUGIN_DIRS="$ROOT_DIR/assets/plugins/minimax-token-plan"

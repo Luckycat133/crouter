@@ -141,6 +141,13 @@ usage_provider() { info 'usage: crouter provider show <provider>'; info '       
 usage_config() { info 'usage: crouter config show'; info '       crouter config path'; }
 usage_logs() { info 'usage: crouter logs list'; info '       crouter logs tail <provider>'; }
 for _mod in provider auth key-mgmt assets launch catalog; do . "$LIB_DIR/$_mod.sh"; done
+# These are owned results of this invocation, not user configuration. Never
+# trust an inherited proxy PID, route path, key or provider asset selection.
+KEYPOOL_URL= KEYPOOL_PID= KEYPOOL_AUTH_TOKEN= AUTH_TOKEN=
+CROUTER_GATEWAY_PID= CROUTER_GATEWAY_ROUTES_FILE= GATEWAY_PID=
+_PLAN_TOKENS= _PLAN_FIRST_TOKEN= _API_TOKENS= _API_FIRST_TOKEN= _SURFACE_COUNT=0
+_POOL_TOKENS= _POOL_FIRST_TOKEN= _POOL_COUNT=0
+PROVIDER_MCP_CONFIG= PROVIDER_PLUGIN_DIRS= PROVIDER_ASSET_ENV=
 
 # Resolving our optional wrapper as CLAUDE_BIN must fail before any hook runs.
 # Physical-file equality catches a symlink as well as the direct checkout path.
@@ -175,6 +182,12 @@ crouter_safe_eval() {
     case $_eval_cmd in
       *';'*|*'&'*|*'|'*|*'`'*|*'<'*|*'>'*|*'$('*|*'
 '*|*''*|*'	'*)
+        if [ "$_eval_label" = POST_STOP ]; then
+          # Refusing optional cleanup code must not prevent the launcher's
+          # own credential-file and child-process cleanup from completing.
+          printf 'crouter: refusing unsafe %s hook; set CROUTER_ALLOW_UNSAFE_HOOKS=1 to override\n' "$_eval_label" >&2
+          return 1
+        fi
         die "refusing unsafe $_eval_label hook; set CROUTER_ALLOW_UNSAFE_HOOKS=1 to override" ;;
     esac
   fi
@@ -183,7 +196,7 @@ crouter_safe_eval() {
 crouter_internal_post_stop_cleanup() {
   if [ -n "${CROUTER_GATEWAY_PID:-}" ]; then
     case ${CROUTER_GATEWAY_PID} in
-      *[!0-9]*|'') ;;
+      *[!0-9]*|''|0|1) ;;
       *) kill "${CROUTER_GATEWAY_PID}" 2>/dev/null || true; wait "${CROUTER_GATEWAY_PID}" 2>/dev/null || true ;;
     esac
   fi
@@ -243,7 +256,7 @@ cmd_run() {
     if [ "$_skip_model_value" -eq 1 ]; then _skip_model_value=0; continue; fi
     if [ "$_i" -eq "$_pos_idx" ]; then continue; fi
     case $_first in
-      --) _passthrough=1 ;;
+      --) _passthrough=1; set -- "$@" "$_first" ;;
       --model) _skip_model_value=1 ;;
       --model=*|--browse|--apply-only|--plan|--set-default|--once|--refresh) ;;
       *) set -- "$@" "$_first" ;;
@@ -299,10 +312,11 @@ EOF
     _crouter_prelaunch_cleanup() {
       [ "${_crouter_prelaunch_cleanup_done:-0}" -eq 0 ] || return 0
       _crouter_prelaunch_cleanup_done=1
+      trap '' INT TERM HUP
       [ -n "${POST_STOP:-}" ] && { crouter_safe_eval "$POST_STOP" "POST_STOP" || true; }
       if [ -n "${KEYPOOL_PID:-}" ]; then
         case ${KEYPOOL_PID} in
-          *[!0-9]*|'') ;;
+          *[!0-9]*|''|0|1) ;;
           *) kill "${KEYPOOL_PID}" 2>/dev/null || true; wait "${KEYPOOL_PID}" 2>/dev/null || true ;;
         esac
       fi
@@ -312,6 +326,7 @@ EOF
     trap '_crouter_prelaunch_cleanup' EXIT
     trap '_crouter_prelaunch_cleanup; exit 130' INT
     trap '_crouter_prelaunch_cleanup; exit 143' TERM
+    trap '_crouter_prelaunch_cleanup; exit 129' HUP
     _main_model=$LAUNCH_MODEL
     _local_adapter_url=
     # Interactive Splash sessions can enter Claude while weights load. Print
@@ -320,7 +335,7 @@ EOF
     if [ "$PROVIDER_NAME" = splash ] && [ "${SPLASH_WAIT_FOR_READY:-0}" != 1 ]; then
       _SPLASH_DEFER_START=1
       for _splash_arg in "$@"; do
-        case $_splash_arg in -p|--print|--print=*) _SPLASH_DEFER_START=0 ;; esac
+        case $_splash_arg in --) break ;; -p|--print|--print=*) _SPLASH_DEFER_START=0 ;; esac
       done
     fi
     _LOCAL_DEFER_START=0
@@ -329,7 +344,7 @@ EOF
         if [ "${CROUTER_LOCAL_WAIT_FOR_READY:-0}" != 1 ]; then
           _LOCAL_DEFER_START=1
           for _local_arg in "$@"; do
-            case $_local_arg in -p|--print|--print=*) _LOCAL_DEFER_START=0 ;; esac
+            case $_local_arg in --) break ;; -p|--print|--print=*) _LOCAL_DEFER_START=0 ;; esac
           done
         fi
         ;;
@@ -355,6 +370,8 @@ EOF
       else start_keypool; fi
     else resolve_auth; fi
     prepare_provider_assets
+  else
+    PROVIDER_MCP_CONFIG= PROVIDER_PLUGIN_DIRS= PROVIDER_ASSET_ENV=
   fi
   LAUNCH_SAVE_ON_SUCCESS=0
   if [ "$_once" -eq 0 ] && { [ "$_browse" -eq 1 ] || [ "$PROVIDER_NAME" = ollama ]; }; then LAUNCH_SAVE_ON_SUCCESS=1; fi

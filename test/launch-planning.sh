@@ -132,7 +132,7 @@ printf 'ok launch planning: save-only, side-effect order, model-bound limits, ti
 # Exercise the actual OpenRouter declaration, launcher, and child environment.
 # Only auth, asset initialization, and Claude itself are stubbed.
 cp "$ROOT_DIR/providers/openrouter.sh" "$REPO/providers/"
-cp "$ROOT_DIR/lib/launch.sh" "$REPO/lib/"
+cp "$ROOT_DIR/lib/launch.sh" "$ROOT_DIR/lib/launch-env.sh" "$REPO/lib/"
 cat > "$CLAUDE_BIN" <<'CLAUDE'
 #!/bin/sh
 printf 'model=%s\n' "$ANTHROPIC_MODEL"

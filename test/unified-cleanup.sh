@@ -76,7 +76,7 @@ EOF
 chmod +x "$FAKE_BIN/node-wrapper"
 
 assert_no_temp() {
-  if find "$TASK_TMP" -type f \( -name 'call-routes*' -o -name 'call-gw*' -o -name 'crouter-mcp*' \) | grep -q .; then
+  if find "$TASK_TMP" \( -name 'call-routes*' -o -name 'call-gw*' -o -name 'crouter-mcp*' \) | grep -q .; then
     printf 'FAIL  unified route, gateway, or MCP temp survived %s\n' "$1" >&2
     find "$TASK_TMP" -type f >&2
     exit 1

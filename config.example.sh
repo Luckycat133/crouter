@@ -54,6 +54,8 @@
 # prevents duplicate tool names and credentials crossing between Token Plans;
 # `crouter all` uses a strict empty profile because it cannot hot-swap plugins.
 # Set to 0 to merge the provider profile with existing MCP configuration.
+# A caller-provided --mcp-config overrides the managed file; an explicit
+# --strict-mcp-config alone keeps that file.
 #CROUTER_STRICT_PROVIDER_MCP=1
 
 # Tencent's WebSearch MCP URL contains a console-issued identifier and cannot

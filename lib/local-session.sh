@@ -11,7 +11,7 @@ local_session_worker() {
   _local_worker_cleanup() {
     [ "$_local_worker_cleaned" -eq 0 ] || return 0
     _local_worker_cleaned=1
-    trap '' INT TERM
+    trap '' INT TERM HUP
     if [ -n "$_local_guard" ]; then
       # The guard may have already exited after noticing parent death. Never
       # signal a recycled PID. A cooperative marker also handles TERM arriving
@@ -39,6 +39,7 @@ local_session_worker() {
   trap '_local_worker_cleanup' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  trap 'exit 129' HUP
   # Registration and the worker guard also cover a parent killed before the
   # registration file is published. A zombie parent is no longer a live owner.
   _local_parent_alive() {
@@ -155,7 +156,7 @@ local_session_stop() {
   if [ "$_local_worker_registered" -eq 1 ] && [ "$_local_gate_registered" -eq 1 ] &&
      [ ! -e "$_LOCAL_SESSION_DIR/cleanup-failed" ] && [ ! -e "$_LOCAL_SESSION_DIR/startup-failed" ] &&
      [ -s "$_LOCAL_SESSION_DIR/backend.json" ] && [ -s "$_LOCAL_SESSION_DIR/frontend.json" ] &&
-     { [ "$_local_worker_rc" -eq 0 ] || [ "$_local_worker_rc" -eq 143 ]; }; then
+     { [ "$_local_worker_rc" -eq 0 ] || [ "$_local_worker_rc" -eq 143 ] || [ "$_local_worker_rc" -eq 129 ]; }; then
     rm -rf "$_LOCAL_SESSION_DIR"
   fi
   _LOCAL_SESSION_DIR=

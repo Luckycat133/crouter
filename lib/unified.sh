@@ -77,6 +77,7 @@ cmd_all() {
   _all_cleanup() {
     [ "${_all_cleanup_done:-0}" -eq 0 ] || return 0
     _all_cleanup_done=1
+    trap '' INT TERM HUP
     if [ -n "${_gwpid:-}" ]; then kill "$_gwpid" 2>/dev/null || true; wait "$_gwpid" 2>/dev/null || true; fi
     [ -z "${_out:-}" ] || rm -f "$_out"
     [ -z "${_build_routes_file:-}" ] || rm -f "$_build_routes_file"
@@ -87,6 +88,7 @@ cmd_all() {
   trap '_all_cleanup' EXIT
   trap '_all_cleanup; exit 130' INT
   trap '_all_cleanup; exit 143' TERM
+  trap '_all_cleanup; exit 129' HUP
   _routes_file=$(umask 077 && mktemp "${TMPDIR:-/tmp}/call-routes-arr.XXXXXX") || die 'failed to create unified route file'
   _build_routes_file=$(umask 077 && mktemp "${TMPDIR:-/tmp}/call-routes.XXXXXX") || die 'failed to create unified route build file'
   _route_catalog_network=1
@@ -96,7 +98,7 @@ cmd_all() {
   [ -s "$_routes_file" ] || die 'no providers found to build the gateway'
   if [ "$_check" -eq 1 ]; then
     if "$NODE_BIN" "$LIB_DIR/route-build.js" inspect "$_routes_file"; then _check_rc=0; else _check_rc=$?; fi
-    _all_cleanup; trap - EXIT INT TERM; return "$_check_rc"
+    _all_cleanup; trap - EXIT INT TERM HUP; return "$_check_rc"
   fi
   _def=$(_default_namespaced_model "$_routes_file") || exit 1
   check_claude_binary
@@ -121,10 +123,15 @@ cmd_all() {
   POST_STOP='_crouter_internal_post_stop'
   BASE_URL="http://127.0.0.1:$_port"
   MODEL=$_def MODEL_OPUS=$_def MODEL_SONNET=$_def MODEL_HAIKU=$_def MODEL_SUBAGENT=$_def
-  AUTH_MODE=none AUTH_TOKEN= CONTEXT_TOKENS=
+  AUTH_MODE=none AUTH_TOKEN= _AUTH_SCHEME=
+  NATIVE_BACKEND= PASSTHROUGH_ENV= EFFORT=
+  CONTEXT_TOKENS= MAX_OUTPUT_TOKENS= CLIENT_OUTPUT_TOKENS= AUTO_COMPACT_TOKENS= RUNTIME_CONTEXT_TOKENS=
+  KEYPOOL_URL= KEYPOOL_PID= KEYPOOL_AUTH_TOKEN=
   EXTRA_ENV="ANTHROPIC_AUTH_TOKEN=$_gateway_token"
   _bypass_auth=0
-  PROVIDER_MCP_CONFIG= PROVIDER_PLUGIN_DIRS=
+  PROVIDER_MCP_CONFIG= PROVIDER_PLUGIN_DIRS= PROVIDER_ASSET_ENV=
+  ASSET_PLUGIN_DIRS= ASSET_PLAN_PLUGIN_DIRS= ASSET_API_PLUGIN_DIRS=
+  _PLAN_FIRST_TOKEN= _API_FIRST_TOKEN=
   if [ "${CROUTER_PROVIDER_ASSETS:-1}" != 0 ] && [ "${CROUTER_STRICT_PROVIDER_MCP:-1}" = 1 ]; then ASSET_PROFILE=empty; prepare_provider_assets; fi
   launch_claude "$_def" "$_bypass_auth" "$@"
 }

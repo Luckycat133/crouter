@@ -46,7 +46,40 @@ additional candidates. Presence-only views remain metadata-only; an unavailable
 credential is not evidence of a missing or expired entitlement.
 
 
-`lib/assets.sh` renders a mode-600 temporary MCP config and activates only the matching namespaced session assets. Cleanup removes the temporary file. Preserve the strict-profile default and existing explicit user overrides; do not install these assets globally.
+`lib/assets.sh` allocates a private mode-700 session directory and
+`provider-assets.js` exclusively creates the mode-600 MCP file in the
+verified directory. Renderer input is data, with bounded profile size, known
+credential shapes and vendor endpoint rules. Linked or pre-existing output
+paths are never truncated. Cleanup compares the directory and published file
+identities, removes only the owned path, and never recursively removes an
+unexpected replacement. Duplicate declared plugin paths are deduplicated;
+spaces, brackets and wildcard characters in paths are literal. A plan/API
+reference without its declared endpoint is neither resolved nor exposed as a
+session asset. AIHubMix is API-only; local plan skills retain the matching
+resolved plan token. Preserve the strict-profile default and explicit
+`--mcp-config` override; a strict flag alone is not a replacement config.
+Do not install these assets globally.
+
+`lib/launch.sh` assembles a single source-prioritized environment and actual
+Claude argv. Sealed endpoint/auth/model/tier/window/backend fields are not
+overridden by `EXTRA_ENV`, asset data, or `PASSTHROUGH_ENV`. Explicit native
+deployment tier pins remain allowed in their native backend. A provider's
+empty unused API-key placeholder remains supported, but cannot erase a
+resolved real/keypool credential. Managed skill credentials win over generic
+extra values; unsafe loader/OAuth and terminal keys cannot enter via a
+passthrough name. Literal multi-line native values are preserved; malformed
+environment diagnostics never print raw values. The clean `env -i` child
+receives the validated assignments through `launch-env.sh`'s private framed
+data pipe, not an external process's argv or evaluated shell source. Its
+original stdin is then restored before exec, and the real Claude process is
+still the launcher's tracked child. The dispatcher forwards `--` and the
+launcher considers only options before it when adding defaults. Owned
+runtime proxy/asset state is initialized per invocation, including `all`,
+which cannot inherit a provider's private skills or credential environment.
+Normal exit, TERM, INT and HUP converge on the owned cleanup path; additional
+terminal signals cannot interrupt a cleanup already in progress, and a refused
+unsafe POST_STOP cannot abort the remaining owned cleanup. Explicit
+native `crouter claude` login remains a transparent independent command.
 
 ## Persistent model and target state
 

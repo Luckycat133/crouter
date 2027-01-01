@@ -1,8 +1,8 @@
 #!/bin/sh
 # Claude Code launch with isolated env. Sourced by bin/crouter.
 # launch_claude <main_model> <bypass_auth> [claude args...]
-#   Builds a minimal, terminal-safe "env -i" environment and launches Claude Code
-#   as a child process (so POST_STOP / any local proxy is reaped on exit).
+#   Builds a minimal, terminal-safe env -i environment using a private data
+#   pipe rather than credential-bearing command arguments, then execs Claude.
 # Reads these globals at call time: CLAUDE_BIN, EFFORT, EXTRA_ENV, MODEL_*,
 # CONTEXT_TOKENS, MAX_OUTPUT_TOKENS, CLIENT_OUTPUT_TOKENS, AUTO_COMPACT_TOKENS, AUTH_MODE, AUTH_TOKEN, KEYPOOL_URL,
 # BASE_URL, POST_STOP,
@@ -38,55 +38,101 @@ _vertex_region_name_ok() {
   esac
 }
 
+# All configured env sources share one policy. Core launch decisions and
+# loader/terminal variables are reserved, including when a provider declares
+# them in PASSTHROUGH_ENV. Native deployment tier pins are the explicit exception.
+_launch_env_name_ok() {
+  case $1 in
+    ''|[!A-Za-z_]*|*[!A-Za-z0-9_]*|_CROUTER_WIRE_*|LD_*|DYLD_*|PATH|IFS|BASH_ENV|ENV|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|CURL_CA_BUNDLE|GIT_SSH_COMMAND|SHELLOPTS|BASHOPTS|PS4|BASH_XTRACEFD|HOSTALIASES|TMPDIR|SHELL|HOME|USER|LOGNAME|LANG|COLORTERM|TERM|PWD|OLDPWD|SHLVL|CDPATH|_|CLAUDE_CODE_OAUTH_TOKEN) return 1 ;;
+  esac
+  return 0
+}
+_launch_env_reserved() {
+  case $1 in
+    ANTHROPIC_BASE_URL|ANTHROPIC_MODEL|ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_MAX_CONTEXT_TOKENS|CLAUDE_CODE_MAX_OUTPUT_TOKENS|CLAUDE_CODE_AUTO_COMPACT_WINDOW|CLAUDE_CODE_USE_BEDROCK|CLAUDE_CODE_USE_VERTEX|CLAUDE_CODE_USE_FOUNDRY) return 0 ;;
+    ANTHROPIC_DEFAULT_OPUS_MODEL|ANTHROPIC_DEFAULT_SONNET_MODEL|ANTHROPIC_DEFAULT_HAIKU_MODEL|CLAUDE_CODE_SUBAGENT_MODEL)
+      case ${NATIVE_BACKEND:-} in bedrock|vertex|foundry) return 1 ;; *) return 0 ;; esac ;;
+  esac
+  return 1
+}
+_crouter_stream_launch_env() {
+  _sle_nl='
+'
+  for _sle_pair in "$@"; do
+    [ "$_sle_pair" != -- ] || { printf 'X\n'; return; }
+    _sle_key=${_sle_pair%%=*}; _sle_value=${_sle_pair#*=}
+    printf 'N%s\n' "$_sle_key" || return 1
+    while :; do
+      case $_sle_value in
+        *"$_sle_nl"*)
+          printf 'L%s\n' "${_sle_value%%"$_sle_nl"*}" || return 1
+          _sle_value=${_sle_value#*"$_sle_nl"} ;;
+        *) printf 'E%s\n' "$_sle_value" || return 1; break ;;
+      esac
+    done
+  done
+  return 1
+}
+_crouter_exec_launch_env() {
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
+  [ "$#" -gt 1 ] || return 125
+  shift
+  # Only the real Claude argv reaches the external env executable. The
+  # assignments stay in shell memory and the private inherited pipe.
+  exec "$_launch_env_command" -i /bin/sh "$_launch_env_helper" "$@"
+}
+
 launch_claude() {
   _main_model=$1; _bypass=$2; shift 2
 
   [ -n "$CLAUDE_BIN" ] || die "claude binary not found; set CLAUDE_BIN in config.sh"
   [ -x "$CLAUDE_BIN" ] || die "claude binary is not executable: $CLAUDE_BIN"
 
-  # Build "env -i KEY=VAL ... claude args..." via positional parameters so
-  # values with spaces survive. Everything is prepended in front of "$@".
-  set -- "$CLAUDE_BIN" "$@"
+  _launch_env_helper="${LIB_DIR:-${ROOT_DIR:-}/lib}/launch-env.sh"
+  [ -r "$_launch_env_helper" ] || die 'isolated launch environment helper is missing'
+  _launch_env_command=$(command -p -v env 2>/dev/null) || die 'env utility is unavailable'
+  [ -x "$_launch_env_command" ] || die 'env utility is not executable'
 
+  # Inspect actual caller options once, before injecting managed flags. A
+  # trailing literal prompt/argument after -- is never an override.
+  _has_mcp_override=0 _has_strict_mcp=0 _has_bypass=0 _has_effort=0
+  for _arg in "$@"; do
+    case $_arg in
+      --) break ;;
+      --mcp-config|--mcp-config=*) _has_mcp_override=1 ;;
+      --strict-mcp-config) _has_strict_mcp=1 ;;
+      --dangerously-skip-permissions|--permission-mode|--permission-mode=*) _has_bypass=1 ;;
+      --effort|--effort=*) _has_effort=1 ;;
+    esac
+  done
+  set -- "$CLAUDE_BIN" "$@"
   if [ -n "${PROVIDER_MCP_CONFIG:-}" ]; then
-    _has_mcp_override=0
-    for _arg in "$@"; do
-      case $_arg in --mcp-config|--mcp-config=*|--strict-mcp-config) _has_mcp_override=1; break ;; esac
-    done
     if [ "$_has_mcp_override" -eq 0 ]; then
       _claude_bin=$1; shift
-      if [ "${CROUTER_STRICT_PROVIDER_MCP:-1}" = 1 ]; then
-        set -- "$_claude_bin" "--strict-mcp-config" "--mcp-config" "$PROVIDER_MCP_CONFIG" "$@"
+      if [ "${CROUTER_STRICT_PROVIDER_MCP:-1}" = 1 ] && [ "$_has_strict_mcp" -eq 0 ]; then
+        set -- "$_claude_bin" --strict-mcp-config --mcp-config "$PROVIDER_MCP_CONFIG" "$@"
       else
-        set -- "$_claude_bin" "--mcp-config" "$PROVIDER_MCP_CONFIG" "$@"
+        set -- "$_claude_bin" --mcp-config "$PROVIDER_MCP_CONFIG" "$@"
       fi
     else
-      info "warn: explicit Claude MCP flags override crouter profile '$PROVIDER_MCP_CONFIG'"
+      info 'warn: explicit Claude MCP config overrides crouter profile'
     fi
   fi
 
   if [ -n "${PROVIDER_PLUGIN_DIRS:-}" ]; then
-    _old_ifs=$IFS
+    _old_ifs=$IFS _launch_restore_glob=0
+    case $- in *f*) ;; *) _launch_restore_glob=1; set -f ;; esac
     IFS='
 '
     for _plugin_dir in $PROVIDER_PLUGIN_DIRS; do
       _claude_bin=$1; shift
-      set -- "$_claude_bin" "--plugin-dir" "$_plugin_dir" "$@"
+      set -- "$_claude_bin" --plugin-dir "$_plugin_dir" "$@"
     done
     IFS=$_old_ifs
+    [ "$_launch_restore_glob" -eq 0 ] || set +f
   fi
-
-  if [ "${BYPASS_PERMISSIONS:-0}" = "1" ]; then
-    _has_bypass=0
-    for _arg in "$@"; do
-      case "$_arg" in
-        --dangerously-skip-permissions|--permission-mode|--permission-mode=*) _has_bypass=1; break ;;
-      esac
-    done
-    if [ "$_has_bypass" -eq 0 ]; then
-      _claude_bin="$1"; shift
-      set -- "$_claude_bin" "--dangerously-skip-permissions" "$@"
-    fi
+  if [ "${BYPASS_PERMISSIONS:-0}" = 1 ] && [ "$_has_bypass" -eq 0 ]; then
+    _claude_bin=$1; shift; set -- "$_claude_bin" --dangerously-skip-permissions "$@"
   fi
 
   _launch_effort=${EFFORT:-}
@@ -94,82 +140,80 @@ launch_claude() {
     ""|low|medium|high|xhigh|max) ;;
     *) info "warn: EFFORT is not a valid Claude Code effort level (low|medium|high|xhigh|max); ignoring"; _launch_effort= ;;
   esac
-  if [ -n "$_launch_effort" ]; then
-    _has_effort=0
-    for _arg in "$@"; do
-      case "$_arg" in --effort|--effort=*) _has_effort=1; break ;; esac
-    done
-    if [ "$_has_effort" -eq 0 ]; then
-      _claude_bin="$1"; shift
-      set -- "$_claude_bin" "--effort" "$_launch_effort" "$@"
-    fi
+  if [ -n "$_launch_effort" ] && [ "$_has_effort" -eq 0 ]; then
+    _claude_bin=$1; shift; set -- "$_claude_bin" --effort "$_launch_effort" "$@"
   fi
 
-  _seen_env_keys=''
-  for _env_block in "${EXTRA_ENV:-}" "${PROVIDER_ASSET_ENV:-}"; do
-    [ -n "$_env_block" ] || continue
-    _old_ifs=$IFS
-    IFS='
+  # The delimiter separates private env pairs from the unmodified child argv.
+  # Managed asset credentials take priority over generic provider env values.
+  set -- -- "$@"
+  _seen_env_keys= _blank_api_key=0 _local_auth_set=0 _local_auth_token=
+  _old_ifs=$IFS _launch_restore_glob=0
+  case $- in *f*) ;; *) _launch_restore_glob=1; set -f ;; esac
+  IFS='
 '
+  for _env_source in asset provider; do
+    case $_env_source in asset) _env_block=${PROVIDER_ASSET_ENV:-} ;; provider) _env_block=${EXTRA_ENV:-} ;; esac
     for _pair in $_env_block; do
-      [ -n "$_pair" ] || continue
-      case $_pair in
-        [A-Za-z_]*=*)
-          _env_key=${_pair%%=*}
-          case $_env_key in
-            *[!A-Za-z0-9_]*|LD_*|DYLD_*|PATH|IFS|BASH_ENV|ENV|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|CURL_CA_BUNDLE|GIT_SSH_COMMAND|SHELLOPTS|PS4|HOSTALIASES|TMPDIR|SHELL)
-              info "warn: skipping disallowed env key in launch_claude: $_env_key"
-              continue ;;
-          esac
-          _cr=$(printf '\r')
-          case $_pair in
-            *"$_cr"*)
-              info "warn: skipping control-char env entry in launch_claude: $_env_key"
-              continue ;;
-          esac
-          case " $_seen_env_keys " in
-            *" $_env_key "*) continue ;;
-          esac
-          _seen_env_keys="$_seen_env_keys $_env_key"
-          set -- "$_pair" "$@"
-          ;;
-        *)
-          info "warn: ignoring malformed env entry in launch_claude: $_pair"
-          ;;
+      case $_pair in *=*) ;; *) info 'warn: ignoring malformed provider env entry'; continue ;; esac
+      _env_key=${_pair%%=*} _env_value=${_pair#*=}
+      if ! _launch_env_name_ok "$_env_key"; then info 'warn: skipping disallowed provider env key'; continue; fi
+      _cr=$(printf '\r')
+      case $_pair in *"$_cr"*) info "warn: skipping control-char env entry: $_env_key"; continue ;; esac
+      case $_env_key in
+        ANTHROPIC_API_KEY)
+          # OpenRouter/local providers explicitly blank the unused API header.
+          # This cannot erase a real or managed keypool credential.
+          if [ "$_env_source" = provider ] && [ -z "$_env_value" ]; then _blank_api_key=1; fi
+          continue ;;
+        ANTHROPIC_AUTH_TOKEN)
+          # The no-auth local adapter/gateway sentinel is a declared provider
+          # value, not permission for other providers to replace auth.
+          if [ "$_env_source" = provider ] && [ "${AUTH_MODE:-}" = none ] && [ -z "${NATIVE_BACKEND:-}${KEYPOOL_URL:-}${AUTH_TOKEN:-}" ] && [ "$_local_auth_set" -eq 0 ]; then
+            _local_auth_set=1 _local_auth_token=$_env_value
+          fi
+          continue ;;
       esac
+      if _launch_env_reserved "$_env_key"; then continue; fi
+      case " $_seen_env_keys " in *" $_env_key "*) continue ;; esac
+      _seen_env_keys="$_seen_env_keys $_env_key"
+      set -- "$_pair" "$@"
     done
-    IFS=$_old_ifs
   done
-
+  IFS=$_old_ifs
   _native_pass_names=${PASSTHROUGH_ENV:-}
   if [ "${NATIVE_BACKEND:-}" = vertex ]; then
-    _vertex_region_names=$(env 2>/dev/null | LC_ALL=C sed -n '/^VERTEX_REGION_CLAUDE_[A-Z0-9_]*=/s/=.*//p' || true)
+    _vertex_region_names=$(command -p env 2>/dev/null | LC_ALL=C sed -n '/^VERTEX_REGION_CLAUDE_[A-Z0-9_]*=/s/=.*//p' || true)
     for _vertex_name in $_vertex_region_names; do
-      if _vertex_region_name_ok "$_vertex_name"; then
-        _native_pass_names="${_native_pass_names:+$_native_pass_names }$_vertex_name"
-      fi
+      if _vertex_region_name_ok "$_vertex_name"; then _native_pass_names="${_native_pass_names:+$_native_pass_names }$_vertex_name"; fi
     done
-    # Include unexported VERTEX_REGION_CLAUDE_* variables set by config.sh in the current shell.
     for _vertex_name in $(set 2>/dev/null | LC_ALL=C sed -n '/^VERTEX_REGION_CLAUDE_[A-Z0-9_]*=/s/=.*//p' || true); do
       if _vertex_region_name_ok "$_vertex_name"; then
-        case " $_native_pass_names " in
-          *" $_vertex_name "*) ;;
-          *) _native_pass_names="${_native_pass_names:+$_native_pass_names }$_vertex_name" ;;
-        esac
+        case " $_native_pass_names " in *" $_vertex_name "*) ;; *) _native_pass_names="${_native_pass_names:+$_native_pass_names }$_vertex_name" ;; esac
       fi
     done
   fi
+  _launch_nl='
+'
   for _pass_name in $_native_pass_names; do
-    case $_pass_name in
-      ''|[0-9]*|*[!A-Za-z0-9_]*) continue ;;
-    esac
+    _launch_env_name_ok "$_pass_name" || continue
+    if _launch_env_reserved "$_pass_name"; then continue; fi
+    case " $_seen_env_keys " in *" $_pass_name "*) continue ;; esac
     export "${_pass_name?}" 2>/dev/null || continue
-    _pass_value=$(printenv "$_pass_name" 2>/dev/null || true)
-    [ -n "$_pass_value" ] && set -- "$_pass_name=$_pass_value" "$@"
+    _pass_value=$(command -p printenv "$_pass_name" 2>/dev/null; _pass_rc=$?; printf x; exit "$_pass_rc") || continue
+    _pass_value=${_pass_value%x}
+    _pass_value=${_pass_value%"$_launch_nl"}
+    if [ -n "$_pass_value" ]; then
+      _seen_env_keys="$_seen_env_keys $_pass_name"
+      set -- "$_pass_name=$_pass_value" "$@"
+    fi
   done
+  [ "$_launch_restore_glob" -eq 0 ] || set +f
 
   case ${NATIVE_BACKEND:-} in
-    bedrock|vertex|foundry) ;;
+    bedrock) set -- 'CLAUDE_CODE_USE_BEDROCK=1' "$@" ;;
+    vertex) set -- 'CLAUDE_CODE_USE_VERTEX=1' "$@" ;;
+    foundry) set -- 'CLAUDE_CODE_USE_FOUNDRY=1' "$@" ;;
     *)
       set -- "CLAUDE_CODE_SUBAGENT_MODEL=$MODEL_SUBAGENT" "$@"
       set -- "ANTHROPIC_DEFAULT_HAIKU_MODEL=$MODEL_HAIKU" "$@"
@@ -197,40 +241,27 @@ launch_claude() {
   fi
   [ -z "$_client_compact_tokens" ] || set -- "CLAUDE_CODE_AUTO_COMPACT_WINDOW=$_client_compact_tokens" "$@"
 
+  _launch_has_api=0 _launch_base=$BASE_URL
   if [ -n "${NATIVE_BACKEND:-}" ]; then
     :
   elif [ -n "${KEYPOOL_URL:-}" ] && [ "$_bypass" -eq 0 ]; then
-    set -- "ANTHROPIC_BASE_URL=$KEYPOOL_URL" "$@"
+    _launch_base=$KEYPOOL_URL _launch_has_api=1
     set -- "ANTHROPIC_API_KEY=${KEYPOOL_AUTH_TOKEN:-keypool-local}" "$@"
     set -- "ANTHROPIC_AUTH_TOKEN=${KEYPOOL_AUTH_TOKEN:-keypool-local}" "$@"
-  elif [ "${AUTH_MODE:-}" = "keypool" ] && [ "$_bypass" -eq 0 ]; then
-    die "keypool proxy not started"
+  elif [ "${AUTH_MODE:-}" = keypool ] && [ "$_bypass" -eq 0 ]; then
+    die 'keypool proxy not started'
   elif [ -n "${AUTH_TOKEN:-}" ]; then
-    case "${_AUTH_SCHEME:-both}" in
-      bearer)
-        set -- "ANTHROPIC_AUTH_TOKEN=$AUTH_TOKEN" "$@" ;;
-      x-api-key)
-        set -- "ANTHROPIC_API_KEY=$AUTH_TOKEN" "$@" ;;
-      *)
-        set -- "ANTHROPIC_API_KEY=$AUTH_TOKEN" "$@"
-        set -- "ANTHROPIC_AUTH_TOKEN=$AUTH_TOKEN" "$@" ;;
+    case ${_AUTH_SCHEME:-both} in
+      bearer) set -- "ANTHROPIC_AUTH_TOKEN=$AUTH_TOKEN" "$@" ;;
+      x-api-key) _launch_has_api=1; set -- "ANTHROPIC_API_KEY=$AUTH_TOKEN" "$@" ;;
+      *) _launch_has_api=1; set -- "ANTHROPIC_API_KEY=$AUTH_TOKEN" "ANTHROPIC_AUTH_TOKEN=$AUTH_TOKEN" "$@" ;;
     esac
-  elif [ "${AUTH_MODE:-}" = "none" ] && [ -n "${EXTRA_ENV:-}" ]; then
-    _old_ifs=$IFS
-    IFS='
-'
-    for _pair in $EXTRA_ENV; do
-      case $_pair in
-        ANTHROPIC_AUTH_TOKEN=*)
-          _gw_tok=${_pair#ANTHROPIC_AUTH_TOKEN=}
-          [ -n "$_gw_tok" ] && set -- "ANTHROPIC_AUTH_TOKEN=$_gw_tok" "$@"
-          ;;
-      esac
-    done
-    IFS=$_old_ifs
+  elif [ "$_local_auth_set" -eq 1 ]; then
+    set -- "ANTHROPIC_AUTH_TOKEN=$_local_auth_token" "$@"
   fi
   if [ -z "${NATIVE_BACKEND:-}" ]; then
-    set -- "ANTHROPIC_BASE_URL=${KEYPOOL_URL:-$BASE_URL}" "$@"
+    if [ "$_blank_api_key" -eq 1 ] && [ "$_launch_has_api" -eq 0 ]; then set -- 'ANTHROPIC_API_KEY=' "$@"; fi
+    set -- "ANTHROPIC_BASE_URL=$_launch_base" "$@"
   fi
 
   set -- "LANG=${LANG:-en_US.UTF-8}" "$@"
@@ -247,6 +278,8 @@ launch_claude() {
   _crouter_launch_cleanup() {
     [ "${_crouter_cleanup_done:-0}" -eq 0 ] || return 0
     _crouter_cleanup_done=1
+    # Repeated terminal signals must not interrupt the one owned cleanup.
+    trap '' INT TERM HUP
     if [ -n "${POST_STOP:-}" ]; then
       if command -v crouter_safe_eval >/dev/null 2>&1; then
         crouter_safe_eval "$POST_STOP" "POST_STOP" || true
@@ -256,7 +289,7 @@ launch_claude() {
         else
           if [ -n "${CROUTER_GATEWAY_PID:-}" ]; then
             case ${CROUTER_GATEWAY_PID} in
-              *[!0-9]*|'') ;;
+              *[!0-9]*|''|0|1) ;;
               *) kill "${CROUTER_GATEWAY_PID}" 2>/dev/null || true; wait "${CROUTER_GATEWAY_PID}" 2>/dev/null || true ;;
             esac
           fi
@@ -272,12 +305,12 @@ launch_claude() {
         fi
       fi
     fi
-    exec 3<&- 2>/dev/null || true
+    { exec 3<&-; } 2>/dev/null || true
     if command -v stop_reap_pid >/dev/null 2>&1; then
       stop_reap_pid "${KEYPOOL_PID:-}"
     elif [ -n "${KEYPOOL_PID:-}" ]; then
       case ${KEYPOOL_PID} in
-        *[!0-9]*|'') ;;
+        *[!0-9]*|''|0|1) ;;
         *) kill "${KEYPOOL_PID}" 2>/dev/null || true; wait "${KEYPOOL_PID}" 2>/dev/null || true ;;
       esac
     fi
@@ -288,7 +321,7 @@ launch_claude() {
       stop_reap_pid "${_cg_pid:-}"
     elif [ -n "${_cg_pid:-}" ]; then
       case ${_cg_pid} in
-        *[!0-9]*|'') ;;
+        *[!0-9]*|''|0|1) ;;
         *) kill "${_cg_pid}" 2>/dev/null || true; wait "${_cg_pid}" 2>/dev/null || true ;;
       esac
     fi
@@ -296,8 +329,9 @@ launch_claude() {
   }
 
   _crouter_launch_signal() {
-    _crouter_pending_signal=$1
+    [ "$_crouter_pending_signal" -ne 0 ] || _crouter_pending_signal=$1
     [ -n "${_cg_pid:-}" ] || return 0
+    trap '' INT TERM HUP
     _crouter_launch_cleanup
     exit "$_crouter_pending_signal"
   }
@@ -305,13 +339,14 @@ launch_claude() {
   trap '_crouter_launch_cleanup' EXIT
   trap '_crouter_launch_signal 130' INT
   trap '_crouter_launch_signal 143' TERM
+  trap '_crouter_launch_signal 129' HUP
 
   [ "$_crouter_pending_signal" -eq 0 ] || exit "$_crouter_pending_signal"
   if { true >&3; } 2>/dev/null; then
     info 'warn: fd 3 already open before launch_claude stdin capture'
   fi
   exec 3<&0
-  env -i "$@" <&3 3<&- &
+  _crouter_stream_launch_env "$@" 3<&- | _crouter_exec_launch_env "$@" &
   _cg_pid=$!
   exec 3<&-
   if [ "$_crouter_pending_signal" -ne 0 ]; then
@@ -322,8 +357,9 @@ launch_claude() {
   wait "$_cg_pid"
   _rc=$?
   _cg_pid=""
-  trap - EXIT INT TERM
   _crouter_launch_cleanup
+  trap - EXIT INT TERM HUP
+  [ "$_crouter_pending_signal" -eq 0 ] || exit "$_crouter_pending_signal"
   if [ "$_rc" -eq 0 ] && [ "$_bypass" -eq 0 ] && [ "${LAUNCH_SAVE_ON_SUCCESS:-0}" -eq 1 ]; then
     if [ -n "${NODE_BIN:-}" ] && [ -f "$LIB_DIR/model-state.js" ]; then
       "$NODE_BIN" "$LIB_DIR/model-state.js" write-if-current "$PROVIDER_NAME" "$_main_model" "$LAUNCH_SAVED_CONTEXT" "$LAUNCH_SAVED_OUTPUT" "$LAUNCH_SELECTION_REVISION" ||
