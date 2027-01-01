@@ -17,7 +17,7 @@ for(const name of ['security','claude','ollama','splash','python','llama-server'
 }
 // A cloud declaration would execute immediately if the exporter enumerated it.
 fs.writeFileSync(path.join(root,'providers','cloud-sentinel.sh'),'printf cloud >> "$TEST_FORBIDDEN"\nexit 92\n');
-for(const provider of ['splash','llama-cpp','mlx-vlm','bonsai','ollama']) {
+for(const provider of ['splash','llama-cpp','mlx-vlm','bonsai','ollama','omlx']) {
   fs.appendFileSync(path.join(root,'providers',provider+'.sh'),'\nAUTH_MODE=command\nAUTH_REFERENCE=\'printf credential >> "$TEST_FORBIDDEN"\'\nPRE_START=\'printf startup >> "$TEST_FORBIDDEN"\'\n');
 }
 fs.appendFileSync(path.join(root,'providers','splash.sh'),'\nMODEL_EFFORT_OVERRIDES=\'inkling=max inkling-2-mini=max\'\n');
@@ -40,10 +40,11 @@ function run(extra={},args=['models','--local-json']) {
     child.on('error',reject);child.on('close',code=>{clearTimeout(timeout);resolve({code,stdout,stderr,elapsed:Date.now()-started});});
   });
 }
-let server,songeServer;const sockets=new Set();
+let server,songeServer,omlxServer;const sockets=new Set();
 (async()=>{
   const calls=[];
   const songeCalls=[];
+  const omlxCalls=[];
   songeServer=http.createServer((req,res)=>{
     songeCalls.push({url:req.url,method:req.method,authorization:req.headers.authorization});
     res.setHeader('Content-Type','application/json');
@@ -52,6 +53,13 @@ let server,songeServer;const sockets=new Set();
   await new Promise(resolve=>songeServer.listen(0,'127.0.0.1',resolve));
   env.SONGE_URL=`http://127.0.0.1:${songeServer.address().port}`;
   env.SONGE_UPSTREAM_MODEL='songe/qwen3.6-35b-a3b';
+  omlxServer=http.createServer((req,res)=>{
+    omlxCalls.push({url:req.url,method:req.method,authorization:req.headers.authorization});
+    res.setHeader('Content-Type','application/json');
+    res.end(JSON.stringify({object:'list',data:[{id:'DeepSeek-V4.1-Flash-1214',object:'model',model_type:'vlm',max_model_len:1048576},{id:'Qwen3.5-35B-MLX',object:'model',max_model_len:262144}]}));
+  });
+  await new Promise(resolve=>omlxServer.listen(0,'127.0.0.1',resolve));
+  env.OMLX_URL=`http://127.0.0.1:${omlxServer.address().port}`;
   server=http.createServer((req,res)=>{
     calls.push({url:req.url,method:req.method,authorization:req.headers.authorization});
     let body='';req.on('data',x=>body+=x);req.on('end',()=>{
@@ -73,7 +81,10 @@ let server,songeServer;const sockets=new Set();
   const doc=JSON.parse(result.stdout), rows=new Map(doc.models.map(row=>[row.id,row]));
   assert.equal(doc.incompleteProviders,undefined);
   assert.equal(doc.schema,1);assert.equal(doc.version,fs.readFileSync(path.join(root,'VERSION'),'utf8').trim());assert.ok(Date.parse(doc.generatedAt));
-  assert.deepEqual(new Set(doc.models.map(x=>x.provider)),new Set(['splash','llama-cpp','mlx-vlm','bonsai','ollama','songe']));
+  assert.deepEqual(new Set(doc.models.map(x=>x.provider)),new Set(['splash','llama-cpp','mlx-vlm','bonsai','ollama','songe','omlx']));
+  assert.equal(rows.get('omlx/DeepSeek-V4.1-Flash-1214').context_length,1048576);
+  assert.equal(rows.get('omlx/Qwen3.5-35B-MLX').context_length,262144);
+  for(const call of omlxCalls)assert.deepEqual(call,{url:'/v1/models',method:'GET',authorization:undefined});
   assert.equal(rows.get('songe/hauhau/qwen3.6-35b-a3b').context_length,262144);
   assert.ok(rows.has('songe/another/model'));
   assert.equal(rows.get('songe/publisher/other-dense-model').context_length,262144);
@@ -142,10 +153,11 @@ let server,songeServer;const sockets=new Set();
   assert.ok(ambiguousPayload.models.some(row=>row.id==='songe/publisher/valid'));
   responseRows=sameModelRows;
   const beforeSonge=songeCalls.length;
-  const disabledMany=await run({OLLAMA_MODELS_URL:url,CROUTER_DISABLED_PROVIDERS:'ollama songe splash'});
+  const beforeOmlx=omlxCalls.length;
+  const disabledMany=await run({OLLAMA_MODELS_URL:url,CROUTER_DISABLED_PROVIDERS:'ollama songe splash omlx'});
   assert.equal(disabledMany.code,0,disabledMany.stderr);
-  assert.ok(!JSON.parse(disabledMany.stdout).models.some(x=>['ollama','songe','splash'].includes(x.provider)));
-  assert.equal(songeCalls.length,beforeSonge);assert.equal(calls.length,beforeDisabled);
+  assert.ok(!JSON.parse(disabledMany.stdout).models.some(x=>['ollama','songe','splash','omlx'].includes(x.provider)));
+  assert.equal(songeCalls.length,beforeSonge);assert.equal(omlxCalls.length,beforeOmlx);assert.equal(calls.length,beforeDisabled);
   const count=calls.length;
   const rejected=await run({OLLAMA_MODELS_URL:'https://example.invalid/v1/models'});
   assert.equal(rejected.code,0,rejected.stderr);assert.deepEqual(JSON.parse(rejected.stdout).incompleteProviders,['ollama']);assert.equal(calls.length,count);
@@ -170,8 +182,11 @@ let server,songeServer;const sockets=new Set();
   const songeOffline=await run({OLLAMA_MODELS_URL:url,SONGE_URL:'http://127.0.0.1:1'});
   assert.deepEqual(JSON.parse(songeOffline.stdout).incompleteProviders,['songe']);
   assert.ok(JSON.parse(songeOffline.stdout).models.some(x=>x.id==='songe/hauhau/qwen3.6-35b-a3b'));
+  const omlxOffline=await run({OLLAMA_MODELS_URL:url,OMLX_URL:'http://127.0.0.1:1'});
+  assert.deepEqual(JSON.parse(omlxOffline.stdout).incompleteProviders,['omlx']);
+  assert.ok(JSON.parse(omlxOffline.stdout).models.some(x=>x.id==='omlx/DeepSeek-V4.1-Flash-1214'));
   assert.ok(!fs.existsSync(marker),'credentials, cloud, inference or start command was invoked');
-  console.log('local catalog: dispatcher, all six providers, offline profiles, aliases, metadata safety and bounded timeout passed');
+  console.log('local catalog: dispatcher, all seven providers, offline profiles, aliases, metadata safety and bounded timeout passed');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>{
-  for(const socket of sockets) socket.destroy();if(server)server.close();if(songeServer)songeServer.close();fs.rmSync(temp,{recursive:true,force:true});
+  for(const socket of sockets) socket.destroy();if(server)server.close();if(songeServer)songeServer.close();if(omlxServer)omlxServer.close();fs.rmSync(temp,{recursive:true,force:true});
 });

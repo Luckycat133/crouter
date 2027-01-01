@@ -106,3 +106,18 @@
 #SPLASH_QWEN36_PORT=11571
 #SPLASH_QWEN38_PORT=11572
 #SPLASH_QWEN38_HUIHUI_PORT=11573
+
+# oMLX native Anthropic Messages API server (default: http://127.0.0.1:8000).
+# Reuses an already-running oMLX server; when stopped, auto-launches a
+# session-owned child from OMLX_START_CMD or OMLX_PLIST (default:
+# ~/Library/LaunchAgents/local.omlx.serve.plist) unless OMLX_AUTO_START=0.
+#OMLX_URL='http://127.0.0.1:8000'
+#OMLX_MODEL='DeepSeek-V4.1-Flash-1214'
+#OMLX_START_TIMEOUT_S=180
+#OMLX_AUTO_START=1
+#OMLX_PLIST="$HOME/Library/LaunchAgents/local.omlx.serve.plist"
+#OMLX_START_CMD=''
+# Record per-request oMLX speed + passwordless Apple Silicon power metrics
+# into ${XDG_STATE_HOME:-$HOME/.local/state}/crouter/omlx-metrics/ (default: 1).
+#OMLX_METRICS=1
+#OMLX_METRICS_DIR="$HOME/.local/state/crouter/omlx-metrics"
