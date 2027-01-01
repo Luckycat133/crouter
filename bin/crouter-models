@@ -162,6 +162,8 @@ async function main() {
   if(result.cache_write_failed)console.error(`${args.provider}: catalog cache could not be saved`);
   const blocked = new Set((process.env.CR_MODEL_BLOCKED || '').split(/\s+/));
   result.models = result.models.filter((m) => !blocked.has(m.id));
+  const localProfiles=process.env.CR_LOCAL_PROFILE_REVISION?require('../lib/local-model-profiles.js'):null;
+  if(localProfiles)result.models=localProfiles.overlayCatalogRows(result.models,localProfiles.selectedProfiles(args.provider));
   if (accountLiveEnabled(process.env) && result.status !== 'available') {
     console.error(`${args.provider}: account model availability ${result.status} (${result.reason}); no static models substituted`);
   }
@@ -185,12 +187,14 @@ async function main() {
     process.exitCode = 2;
     return;
   }
+  if(localProfiles)localProfiles.profileRevision(process.env,process.env.CR_LOCAL_PROFILE_REVISION);
   if (args.action === 'pick') { process.stdout.write(model.id); return; }
   if (process.env.CR_APPLY_SELECTION) {
     const env = {...process.env};
     delete env.CR_APPLY_SELECTION;
     delete env.CR_API_KEY;
     delete env.CR_CATALOG_TOKEN;
+    if(localProfiles)env.CROUTER_EXPECTED_LOCAL_PROFILE_REVISION=process.env.CR_LOCAL_PROFILE_REVISION;
     const child = spawnSync(process.env.CR_APPLY_SELECTION, [args.provider, '--model', model.id, '--apply-only'], {stdio: 'inherit', env});
     if (child.error) throw child.error;
     process.exitCode = child.status ?? 1;

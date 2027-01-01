@@ -26,9 +26,20 @@ crouter llama-cpp --model my-text-gguf
 ```
 
 Registration performs local filesystem/configuration validation, writes the
-registry and leaves the default selection unchanged. It does not start a
-backend or prove successful model loading. New IDs appear in model lists,
-pickers and unified endpoint metadata. `crouter all` still requires an
+registry and leaves the default selection unchanged. The bounded registry
+(1 MiB / 4096 entries) is read from a checked regular file descriptor.
+Registration publishes a complete private writer lock, stages and reads back
+the proposed mode-600 document in the destination directory, and verifies the
+previous file identity and candidate's local source before replacing it.
+A reported write failure compensates only the verified installed inode; an
+unverifiable result leaves its recovery lock for inspection, not blind
+overwrite. Readers also refuse an interrupted/in-progress writer. Check
+`local-models.json.lock` next to the registry before manually retiring an
+interrupted lock; the lock's PID/token is diagnostic, not permission to
+remove another process's lock.
+Registration does not start a backend or prove successful model loading.
+New IDs and their explicit known limits appear in model lists, home/pickers,
+local JSON and unified endpoint metadata. `crouter all` still requires an
 already running endpoint; it gains no per-model cold start.
 
 The full registration shape is:
@@ -73,9 +84,13 @@ include `provider`, `id`, `source`, optional `backend`, `python`, `binary`,
 `draft`, `mmproj`, `nativePort`, `adapterPort`, `contextTokens`,
 `maxOutputTokens`, `effort` and `extraArgs` (an argv string array).
 
-Paths in raw JSON may use braced environment references such as
-`${MODEL_LIBRARY_ROOT}/MyVisionMLX`; they must resolve to absolute local
-paths. This is environment expansion, not shell evaluation. IDs are stable
+Paths in raw JSON, and the configured registry path, may use braced
+environment references such as `${MODEL_LIBRARY_ROOT}/MyVisionMLX`; they
+must resolve to absolute local paths. This is environment expansion, not
+shell evaluation. A configured directory alias is canonicalized, and model
+asset symlinks retain their normal realpath behavior. The final registry
+file itself must be a regular file, not a symlink or hard link, so registration
+cannot silently split or replace the intended stored configuration. IDs are stable
 public model names, for example `my-vision-mlx`; retain meaningful names for
 usage records. IDs cannot start with `-` or contain empty, `.` or `..` path
 segments. Exact registered IDs take precedence over legacy aliases: explicitly
@@ -91,6 +106,13 @@ preset for future launches. Initial registration of a built-in ID is already
 such an override; `--replace` is required when replacing an existing registry
 entry. Remove that entry from the registry to restore built-in resolution.
 Current sessions, selected defaults and existing runtime files are unchanged.
+Directory consumers carry one checked registry revision across providers and
+through model selection into the direct launch/save planner. A concurrent
+replacement or deletion while a picker is open requires a retry rather than
+silently switching to a different source or old built-in preset. Registered
+metadata uses the exact profile, including unknown limits, instead of cached
+or legacy values; every registered direct endpoint serves its own model ID
+in all four Claude tiers.
 
 ## Defaults and retained presets
 

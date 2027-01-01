@@ -25,10 +25,17 @@ _build_bonsai_all_routes() {
   _emit_all_route_candidates "$_models" "$BASE_URL" 1 "$_br_local_guard" || return 1
 }
 build_all_routes() {
-  _routes_dest=$1 _rt=$2 _route_catalog_network=${3:-0}
+  _routes_dest=$1 _rt=$2 _route_catalog_network=${3:-0} _route_profile_revision=
   for _n in $(provider_names); do
     case " ${CROUTER_ALL_EXCLUDE_PROVIDERS:-} " in *" $_n "*) continue ;; esac
+    case $_n in
+      mlx-vlm|llama-cpp|splash|bonsai)
+        command -v local_models_revision >/dev/null 2>&1 || . "$LIB_DIR/local-models.sh"
+        [ -n "$_route_profile_revision" ] || _route_profile_revision=$(local_models_revision) || die 'Invalid local model profile snapshot'
+        ;;
+    esac
     if ! (
+      _LOCAL_EXPECTED_REVISION=$_route_profile_revision
       load_provider "$_n"
       [ -z "${NATIVE_BACKEND:-}" ] || exit 0
       _surface_candidates=
@@ -56,7 +63,7 @@ build_all_routes() {
         done
         IFS=$_ifs
       fi
-      _models="$MODEL $MODEL_OPUS $MODEL_SONNET $MODEL_HAIKU $MODEL_SUBAGENT $MODEL_ALIASES"
+      _models="${_LOCAL_LEGACY_MODELS:-$MODEL $MODEL_OPUS $MODEL_SONNET $MODEL_HAIKU $MODEL_SUBAGENT $MODEL_ALIASES}"
       if [ "$PROVIDER_NAME" = ollama ] && command -v ollama >/dev/null 2>&1; then _models="$_models $(ollama list 2>/dev/null | awk 'NR>1{print $1}')"; fi
       if [ "$PROVIDER_NAME" = bonsai ] && { [ "$MODEL_SETUP" = bonsai_model_plan ] || [ "${_LOCAL_LEGACY_MODEL_SETUP:-}" = bonsai_model_plan ]; }; then
         _build_bonsai_all_routes

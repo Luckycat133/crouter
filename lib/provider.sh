@@ -103,7 +103,10 @@ load_provider() {
   PROVIDER_MCP_CONFIG= PROVIDER_PLUGIN_DIRS= PROVIDER_ASSET_ENV= NATIVE_BACKEND= PASSTHROUGH_ENV=
   DEFAULT_URL= DEFAULT_AUTH_TYPE= DEFAULT_TOKEN_ENV= DEFAULT_TOKEN_ENV_FALLBACK=
   API_URL= API_AUTH_TYPE= API_KEY_ENV= API_KEY_REF=
-  _LOCAL_MODEL_PLAN= _LOCAL_LEGACY_MODEL_SETUP= _LOCAL_REGISTERED_IDS=
+  # Clear inherited export attributes too. A large private profile ID list
+  # or plan must never become an accidental child environment variable.
+  unset _LOCAL_MODEL_PLAN _LOCAL_LEGACY_MODEL_SETUP _LOCAL_REGISTERED_IDS _LOCAL_PROFILE_REVISION _LOCAL_LEGACY_MODELS
+  _LOCAL_MODEL_PLAN= _LOCAL_LEGACY_MODEL_SETUP= _LOCAL_REGISTERED_IDS= _LOCAL_PROFILE_REVISION= _LOCAL_LEGACY_MODELS=
   . "$_file"
   case $_name in
     mlx-vlm|llama-cpp|splash|bonsai)
@@ -258,7 +261,7 @@ build_launch_plan() {
   if [ -n "$MODEL_SETUP" ]; then "$MODEL_SETUP" "$LAUNCH_MODEL" || return $?; fi
   # Provider policy supplies the static ceiling. Model-bound user settings
   # and fresh catalog limits may reduce it, but must never be raised by it.
-  apply_model_context_override "$LAUNCH_MODEL"
+  [ -n "${_LOCAL_MODEL_PLAN:-}" ] || apply_model_context_override "$LAUNCH_MODEL"
   if ! _lp_limits=$(model_state_limits "$PROVIDER_NAME" "$LAUNCH_MODEL" "${_remembered_revision:-}"); then
     if [ "${_bypass_auth:-0}" -eq 1 ] && [ "${_show_plan:-0}" -eq 0 ]; then _lp_limits=; else
       die "cannot read saved model limits for '$PROVIDER_NAME'; check the local model state and retry"
@@ -274,9 +277,17 @@ EOF
   if [ "${_lp_output:-0}" -gt 0 ] && { [ -z "$MAX_OUTPUT_TOKENS" ] || [ "$_lp_output" -lt "$MAX_OUTPUT_TOKENS" ]; }; then
     MAX_OUTPUT_TOKENS=$_lp_output
   fi
-  apply_model_effort_override "$LAUNCH_MODEL"
-  apply_model_tier_settings "$LAUNCH_MODEL"
-  apply_model_self_route "$LAUNCH_MODEL"
+  if [ -n "${_LOCAL_MODEL_PLAN:-}" ]; then
+    # A registered endpoint serves exactly its public ID, not the old
+    # provider preset's other tiers, effort or directory cached limits.
+    MODEL=$LAUNCH_MODEL MODEL_OPUS=$LAUNCH_MODEL MODEL_SONNET=$LAUNCH_MODEL
+    MODEL_HAIKU=$LAUNCH_MODEL MODEL_SUBAGENT=$LAUNCH_MODEL
+    _lp_catalog_context=0 _lp_catalog_output=0
+  else
+    apply_model_effort_override "$LAUNCH_MODEL"
+    apply_model_tier_settings "$LAUNCH_MODEL"
+    apply_model_self_route "$LAUNCH_MODEL"
+  fi
   # A client request-budget fallback is separate from a model's output limit.
   # It must never send a native backend's -1/unlimited sentinel to Claude Code.
   case ${CLIENT_OUTPUT_TOKENS:-} in

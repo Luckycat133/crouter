@@ -124,6 +124,11 @@ crouter_safe_source() {
 }
 crouter_safe_source "$ROOT_DIR/.state/migration-env.sh"
 crouter_safe_source "$ROOT_DIR/config.sh"
+# These config paths must agree in the POSIX dispatcher and its Node
+# registry/canonical catalog consumers, even when config.sh assigned them
+# without an explicit export.
+[ "${CROUTER_LOCAL_MODELS_FILE+x}" != x ] || export CROUTER_LOCAL_MODELS_FILE
+[ "${XDG_CONFIG_HOME+x}" != x ] || export XDG_CONFIG_HOME
 if [ -z "$CLAUDE_BIN" ]; then CLAUDE_BIN=$(command -v claude 2>/dev/null || true); fi
 NODE_BIN=${NODE_BIN:-$(command -v node 2>/dev/null || true)}
 die() { printf 'crouter: %s\n' "$*" >&2; exit 1; }

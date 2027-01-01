@@ -1,35 +1,59 @@
 #!/bin/sh
 # Shared model-profile planning; native legacy launchers remain model presets.
 local_models_config_path() {
-  printf '%s' "${CROUTER_LOCAL_MODELS_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/crouter/local-models.json}"
+  _lmcp_node=${NODE_BIN:-$(command -v node 2>/dev/null || true)}
+  if [ -n "$_lmcp_node" ]; then
+    "$_lmcp_node" "$ROOT_DIR/lib/local-model-profiles.js" path
+  else
+    printf '%s' "${CROUTER_LOCAL_MODELS_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/crouter/local-models.json}"
+  fi
+}
+local_models_revision() {
+  _lmr_node=${NODE_BIN:-$(command -v node 2>/dev/null || true)}
+  [ -n "$_lmr_node" ] || die 'Local model profiles require Node.js'
+  "$_lmr_node" "$ROOT_DIR/lib/local-model-profiles.js" revision
 }
 local_models_catalog() {
-  _lmc_file=$(local_models_config_path)
-  [ -f "$_lmc_file" ] || return 0
+  _LOCAL_LEGACY_MODELS="$MODEL $MODEL_OPUS $MODEL_SONNET $MODEL_HAIKU $MODEL_SUBAGENT $MODEL_ALIASES"
   _lmc_node=${NODE_BIN:-$(command -v node 2>/dev/null || true)}
-  [ -n "$_lmc_node" ] || die 'Local model profiles require Node.js'
-  _lmc_data=$("$_lmc_node" "$ROOT_DIR/lib/local-model-profiles.js" catalog "$PROVIDER_NAME") || die 'Invalid local model profiles'
-  _lmc_ids=$(printf '%s' "$_lmc_data" | "$_lmc_node" -e 'let s="";process.stdin.on("data",x=>s+=x);process.stdin.on("end",()=>process.stdout.write(JSON.parse(s).map(x=>x.id).join(" ")))') || return 1
-  _LOCAL_REGISTERED_IDS=$_lmc_ids
-  MODEL_ALIASES="${MODEL_ALIASES:+$MODEL_ALIASES }$_lmc_ids"
+  _lmc_exec=$(command -v "$_lmc_node" 2>/dev/null || true)
+  if [ -z "$_lmc_exec" ] || [ ! -x "$_lmc_exec" ]; then
+    # Passive native metadata/doctor remains usable without Node only when
+    # no explicit registry exists and the ordinary default is absent.
+    _lmc_base=${XDG_CONFIG_HOME:-${HOME:+$HOME/.config}}
+    _lmc_file=${_lmc_base:+$_lmc_base/crouter/local-models.json}
+    [ -z "${CROUTER_LOCAL_MODELS_FILE:-}" ] && { [ -z "$_lmc_file" ] || { [ ! -e "$_lmc_file" ] && [ ! -L "$_lmc_file" ]; }; } && return 0
+    die 'Local model profiles require Node.js'
+  fi
+  # Two bounded fields: a revision, then space-separated validated public IDs.
+  # Do not use a shell -f test; the JS reader resolves the same path templates
+  # as registration/selection and rejects broken or interrupted storage.
+  _lmc_record=$("$_lmc_node" "$ROOT_DIR/lib/local-model-profiles.js" snapshot "$PROVIDER_NAME") || die 'Invalid local model profiles'
+  IFS='	' read -r _LOCAL_PROFILE_REVISION _LOCAL_REGISTERED_IDS <<EOF
+$_lmc_record
+EOF
+  case $_LOCAL_PROFILE_REVISION in ''|*[!a-f0-9]*) die 'Invalid local model profile revision' ;; esac
+  [ "${#_LOCAL_PROFILE_REVISION}" -eq 64 ] || die 'Invalid local model profile revision'
+  for _lmc_expected in "${_LOCAL_EXPECTED_REVISION:-}" "${CROUTER_EXPECTED_LOCAL_PROFILE_REVISION:-}"; do
+    [ -z "$_lmc_expected" ] || [ "$_lmc_expected" = "$_LOCAL_PROFILE_REVISION" ] || die 'Local model configuration changed since catalog selection; retry'
+  done
+  [ -n "$_LOCAL_REGISTERED_IDS" ] || return 0
+  # Keep legacy shell tables for legacy presets only. Registered metadata is
+  # consumed by Node with the tiny revision, not a potentially megabyte-sized
+  # environment value. Exact registered IDs also override retired presets.
+  _lmc_endpoints= _lmc_contexts= _lmc_blocked=
   case $- in *f*) _lmc_glob_restore=0 ;; *) _lmc_glob_restore=1; set -f ;; esac
-  for _lmc_id in $_lmc_ids; do
-    _lmc_endpoints=
-    for _lmc_pair in ${MODEL_ENDPOINT_OVERRIDES:-}; do
-      [ "${_lmc_pair%%=*}" = "$_lmc_id" ] || _lmc_endpoints="${_lmc_endpoints:+$_lmc_endpoints }$_lmc_pair"
-    done
-    MODEL_ENDPOINT_OVERRIDES=$_lmc_endpoints
-    _lmc_contexts=
-    for _lmc_pair in ${MODEL_CONTEXT_OVERRIDES:-}; do
-      [ "${_lmc_pair%%=*}" = "$_lmc_id" ] || _lmc_contexts="${_lmc_contexts:+$_lmc_contexts }$_lmc_pair"
-    done
-    MODEL_CONTEXT_OVERRIDES=$_lmc_contexts
+  for _lmc_pair in ${MODEL_ENDPOINT_OVERRIDES:-}; do
+    case " $_LOCAL_REGISTERED_IDS " in *" ${_lmc_pair%%=*} "*) ;; *) _lmc_endpoints="${_lmc_endpoints:+$_lmc_endpoints }$_lmc_pair" ;; esac
+  done
+  for _lmc_pair in ${MODEL_CONTEXT_OVERRIDES:-}; do
+    case " $_LOCAL_REGISTERED_IDS " in *" ${_lmc_pair%%=*} "*) ;; *) _lmc_contexts="${_lmc_contexts:+$_lmc_contexts }$_lmc_pair" ;; esac
+  done
+  for _lmc_id in ${MODEL_BLOCKED_IDS:-}; do
+    case " $_LOCAL_REGISTERED_IDS " in *" $_lmc_id "*) ;; *) _lmc_blocked="${_lmc_blocked:+$_lmc_blocked }$_lmc_id" ;; esac
   done
   [ "$_lmc_glob_restore" -eq 0 ] || set +f
-  _lmc_endpoints=$(printf '%s' "$_lmc_data" | "$_lmc_node" -e 'let s="";process.stdin.on("data",x=>s+=x);process.stdin.on("end",()=>process.stdout.write(JSON.parse(s).map(x=>x.id+"="+x.url).join(" ")))') || return 1
-  MODEL_ENDPOINT_OVERRIDES="${MODEL_ENDPOINT_OVERRIDES:+$MODEL_ENDPOINT_OVERRIDES }$_lmc_endpoints"
-  _lmc_contexts=$(printf '%s' "$_lmc_data" | "$_lmc_node" -e 'let s="";process.stdin.on("data",x=>s+=x);process.stdin.on("end",()=>process.stdout.write(JSON.parse(s).filter(x=>x.contextTokens!==null).map(x=>x.id+"="+x.contextTokens).join(" ")))') || return 1
-  MODEL_CONTEXT_OVERRIDES="${MODEL_CONTEXT_OVERRIDES:+$MODEL_CONTEXT_OVERRIDES }$_lmc_contexts"
+  MODEL_ENDPOINT_OVERRIDES=$_lmc_endpoints MODEL_CONTEXT_OVERRIDES=$_lmc_contexts MODEL_BLOCKED_IDS=$_lmc_blocked
 }
 local_model_plan_field() {
   printf '%s' "$_LOCAL_MODEL_PLAN" | "$_LOCAL_MODELS_NODE" -e '
@@ -43,7 +67,8 @@ local_model_plan() {
   _LOCAL_MODELS_NODE=${NODE_BIN:-$(command -v node 2>/dev/null || true)}
   [ -n "$_LOCAL_MODELS_NODE" ] || die 'Local model profiles require Node.js'
   _local_profile_rc=0
-  _LOCAL_MODEL_PLAN=$("$_LOCAL_MODELS_NODE" "$ROOT_DIR/lib/local-model-profiles.js" resolve "$PROVIDER_NAME" "$1") || _local_profile_rc=$?
+  [ -n "${_LOCAL_PROFILE_REVISION:-}" ] || die 'Local model profile snapshot is missing; retry'
+  _LOCAL_MODEL_PLAN=$("$_LOCAL_MODELS_NODE" "$ROOT_DIR/lib/local-model-profiles.js" resolve "$PROVIDER_NAME" "$1" "$_LOCAL_PROFILE_REVISION") || _local_profile_rc=$?
   if [ "$_local_profile_rc" -eq 3 ]; then
     _LOCAL_MODEL_PLAN=
     case $PROVIDER_NAME:$1 in
@@ -63,14 +88,6 @@ local_model_plan() {
   MAX_OUTPUT_TOKENS=$(local_model_plan_field maxOutputTokens) || return 1
   EFFORT=$(local_model_plan_field effort) || return 1
   CLIENT_OUTPUT_TOKENS= AUTO_COMPACT_TOKENS=
-  # Explicit registry profiles replace only this model's legacy ceiling.
-  _local_contexts=
-  case $- in *f*) _local_glob_restore=0 ;; *) _local_glob_restore=1; set -f ;; esac
-  for _local_pair in ${MODEL_CONTEXT_OVERRIDES:-}; do
-    [ "${_local_pair%%=*}" = "$1" ] || _local_contexts="${_local_contexts:+$_local_contexts }$_local_pair"
-  done
-  MODEL_CONTEXT_OVERRIDES=$_local_contexts
-  [ "$_local_glob_restore" -eq 0 ] || set +f
   MODEL_SERVICE=local-$_local_backend
   PRE_START=local_model_start
   POST_STOP=local_model_stop

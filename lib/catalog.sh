@@ -27,7 +27,7 @@ catalog_exec() (
     esac
   fi
   CR_ACCOUNT_LIVE_NETWORK="${CR_ACCOUNT_LIVE_NETWORK:-1}" \
-  CR_PROVIDER="$PROVIDER_NAME" CR_CATALOG_SOURCE_URL="$_cat_source" CR_CATALOG_KEY_ENV="$_cat_env" CR_MODEL_BLOCKED="$MODEL_BLOCKED_IDS" \
+  CR_PROVIDER="$PROVIDER_NAME" CR_LOCAL_PROFILE_REVISION="${_LOCAL_PROFILE_REVISION:-}" CR_CATALOG_SOURCE_URL="$_cat_source" CR_CATALOG_KEY_ENV="$_cat_env" CR_MODEL_BLOCKED="$MODEL_BLOCKED_IDS" \
   CR_MODELS_ACCOUNT_LIVE="$_cat_live" CR_MODELS_AUTH_ORIGIN="${MODELS_AUTH_ORIGIN:-}" \
   CR_CATALOG_PASSIVE_MATCH="${_cat_cache_match:-1}" CR_CATALOG_PASSIVE_EXCLUDED="${_cat_cache_excluded:-}" \
   CR_MODELS_DISCOVERY="$_cat_mode" CR_MODELS_API_URL="$_cat_api_url" \
@@ -154,7 +154,7 @@ catalog_run() (
   fi
   CR_CATALOG_TOKEN="$_cat_token" \
   CR_APPLY_SELECTION="$BIN_DIR/crouter" \
-  CR_STATIC_MODELS="${MODEL:-} ${MODEL_OPUS:-} ${MODEL_SONNET:-} ${MODEL_HAIKU:-} ${MODEL_SUBAGENT:-} ${MODEL_ALIASES:-}" \
+  CR_STATIC_MODELS="${_LOCAL_LEGACY_MODELS:-${MODEL:-} ${MODEL_OPUS:-} ${MODEL_SONNET:-} ${MODEL_HAIKU:-} ${MODEL_SUBAGENT:-} ${MODEL_ALIASES:-}}" \
     catalog_exec "$NODE_BIN" "$BIN_DIR/crouter-models" --provider "$PROVIDER_NAME" "$@"
 )
 model_state_limits() {
@@ -170,8 +170,16 @@ model_state_limits() {
 # JSON metadata for the interactive home. Presence tests never read key values.
 cmd_inventory() {
   [ -n "$NODE_BIN" ] || die 'interactive home requires Node.js'
+  _inv_profile_revision= _inv_last_rc=0
   for _inv_name in $(provider_names); do
-    (
+    case $_inv_name in
+      mlx-vlm|llama-cpp|splash|bonsai)
+        command -v local_models_revision >/dev/null 2>&1 || . "$LIB_DIR/local-models.sh"
+        [ -n "$_inv_profile_revision" ] || _inv_profile_revision=$(local_models_revision) || die 'Invalid local model profile snapshot'
+        ;;
+    esac
+    if (
+      _LOCAL_EXPECTED_REVISION=$_inv_profile_revision
       load_provider "$_inv_name"
       _inv_auth_refs=
       case "$AUTH_MODE" in
@@ -180,11 +188,18 @@ cmd_inventory() {
         keypool) _inv_auth_refs=${AUTH_KEYS:-} ;;
       esac
       CR_NAME="$PROVIDER_NAME" CR_DESC="$PROVIDER_DESC" CR_STATUS="$(provider_status)" \
-      CR_MODEL="$MODEL" CR_MODELS="$MODEL $MODEL_OPUS $MODEL_SONNET $MODEL_HAIKU $MODEL_SUBAGENT $MODEL_ALIASES" \
+      CR_MODEL="$MODEL" CR_MODELS="${_LOCAL_LEGACY_MODELS:-$MODEL $MODEL_OPUS $MODEL_SONNET $MODEL_HAIKU $MODEL_SUBAGENT $MODEL_ALIASES}" \
       CR_HAS_PLAN="${PLAN_URL:+1}" CR_HAS_API="${API_URL:+1}" CR_AUTH_MODE="$AUTH_MODE" \
       CR_KEYS_PLAN="$PLAN_KEYS" CR_KEYS_API="$API_KEYS" \
       CR_KEYS_AUTH="$_inv_auth_refs" \
         catalog_passive_exec "$NODE_BIN" "$LIB_DIR/catalog-inventory.js"
-    )
+    ); then _inv_last_rc=0
+    else
+      _inv_last_rc=$?
+      # A local snapshot must never disappear silently from a mixed
+      # inventory. Keep the prior behavior of unrelated remote sources.
+      case $_inv_name in mlx-vlm|llama-cpp|splash|bonsai) return "$_inv_last_rc" ;; esac
+    fi
   done
+  return "$_inv_last_rc"
 }

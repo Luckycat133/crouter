@@ -875,7 +875,10 @@ custom binary forks still matter. `splash` and `bonsai` accept the same
 registration flow, with `--backend mlx-vlm` or `--backend llama-cpp` required
 for Bonsai. Unknown limits and effort stay unspecified. Existing tuned
 Inkling, Unbound and Bonsai presets remain in force unless explicitly
-overridden by a same-ID registry profile. See [generic local models](docs/generic-local-models.md)
+overridden by a same-ID registry profile. Registration uses checked private
+file publication; the catalog and selected launch/save share one registry
+revision, so a concurrent replacement requires reselecting rather than
+silently borrowing a former preset. See [generic local models](docs/generic-local-models.md)
 for optional arguments, configuration and override rules.
 
 Integrations can read the current local catalog without starting a backend:

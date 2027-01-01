@@ -162,7 +162,23 @@ with built-in catalogs and binds each exact provider/ID to its own sealed
 source, backend, executable, ports and optional limits. A matching registry
 entry explicitly takes precedence over the built-in preset for future
 launches; absence of that entry preserves the original launcher and tuning.
-`--replace` is required to replace an existing registry entry. Exact
+`--replace` is required to replace an existing registry entry.
+`local-profile-store.js` owns bounded descriptor reads, complete private
+writer lock/stage publication, preimage identity/mode, physical path and
+source rechecks across commit, verified publication,
+and ownership-aware compensation. A damaged or interrupted registry lock
+is a recovery barrier for readers as well as writers. The configured parent
+directory can be an intentional alias, but the final registry cannot be a
+linked file. Local model asset paths remain independently realpathed.
+Public metadata reads neither real weights nor credentials and carries a
+small checked registry revision, not the full profile array in process
+environment. Registry IDs stay out of exported legacy alias variables even
+if the caller inherited those export attributes. The same revision binds multi-provider local JSON, home
+inventory, model picker/apply-only, unified route construction and direct
+resolution; a changed revision stops the affected operation before startup
+instead of mixing the old directory with a replacement profile. Explicit
+registered IDs override legacy context/effort, endpoint and retired-ID
+rules; the registered endpoint owns every direct client tier. Exact
 registered IDs resolve before legacy aliases; registering Splash `inkling`
 explicitly therefore overrides alias interpretation for that selection. IDs
 cannot begin with `-` or contain empty/dot path segments. For generic Splash

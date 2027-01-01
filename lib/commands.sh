@@ -202,7 +202,9 @@ cmd_provider_show() {
   printf 'endpoint:    %s\ndefault:     %s\ncontext:     %s tokens\n' "$BASE_URL" "$MODEL" "${CONTEXT_TOKENS:-<unset>}"
   printf 'auto compact: %s\neffort:      %s\n\n' "${AUTO_COMPACT_TOKENS:-<unset>}" "${EFFORT:-<unset>}"
   printf 'aliases:\n  opus:      %s\n  sonnet:    %s\n  haiku:     %s\n  subagent:  %s\n' "$MODEL_OPUS" "$MODEL_SONNET" "$MODEL_HAIKU" "$MODEL_SUBAGENT"
-  [ -z "$MODEL_ALIASES" ] || printf '  extras:    %s\n' "$MODEL_ALIASES"
+  _show_extras=$MODEL_ALIASES
+  [ -z "${_LOCAL_REGISTERED_IDS:-}" ] || _show_extras="${_show_extras:+$_show_extras }$_LOCAL_REGISTERED_IDS"
+  [ -z "$_show_extras" ] || printf '  extras:    %s\n' "$_show_extras"
   printf '\n'
   if is_surface_provider; then
     printf 'auth:        Token Plan / API key surfaces\n'

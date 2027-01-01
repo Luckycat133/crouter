@@ -1,91 +1,67 @@
 'use strict';
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const test = require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const os=require('node:os');
+const cp=require('node:child_process');
+const {test,after}=require('node:test');
 
-const implementation = path.join(__dirname, '../lib/local-model-profiles.js');
-const source = fs.readFileSync(implementation, 'utf8');
-const file = '/fixture/local-models.json';
-const model = '/fixture/model';
-const one = 1024 * 1024;
-const row = (i, location = model) => ({ provider: 'mlx-vlm', id: 'model-' + i, source: location });
-const encode = (models, pretty = false) => JSON.stringify({ schema: 1, models }, null, pretty ? 2 : undefined) + '\n';
-
-function fixture(original) {
-  const files = new Map([[file, original]]);
-  const handles = new Map();
-  let nextFD = 3;
-  const err = code => Object.assign(new Error(code), { code });
-  const io = {
-    statSync(key) {
-      if (key === model) return { isDirectory: () => true, isFile: () => false, dev: 1, ino: 2, size: 1, mtimeMs: 1 };
-      if (!files.has(key)) throw err('ENOENT');
-      return { isFile: () => true, size: Buffer.byteLength(files.get(key)) };
-    },
-    realpathSync: key => key,
-    mkdirSync() {},
-    readFileSync(key) { if (!files.has(key)) throw err('ENOENT'); return files.get(key); },
-    openSync(key) {
-      if (files.has(key)) throw err('EEXIST');
-      handles.set(nextFD, key);
-      files.set(key, '');
-      return nextFD++;
-    },
-    writeFileSync(fd, text) { files.set(handles.get(fd), text); },
-    closeSync(fd) { handles.delete(fd); },
-    fsyncSync() {},
-    unlinkSync(key) { files.delete(key); },
-    renameSync(old, target) { files.set(target, files.get(old)); files.delete(old); }
-  };
-  function cli(...args) {
-    const module = { exports: {} };
-    const localRequire = key => key === 'node:fs' ? io : require(key);
-    localRequire.main = module;
-    let output = '', stderr = '';
-    const process = { argv: ['node', implementation, ...args], env: { CROUTER_LOCAL_MODELS_FILE: file },
-      stdout: { write: value => { output += value; } }, exitCode: 0 };
-    vm.runInNewContext(source, { module, require: localRequire, process, Buffer,
-      console: { error: message => { stderr += message; } } }, { filename: implementation });
-    return { code: process.exitCode, output, stderr };
+const implementation=path.join(__dirname,'../lib/local-model-profiles.js');
+const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'crouter-profile-write-limits-')));
+const model='/fixture/model',one=1024*1024;
+const row=(i,location=model)=>({provider:'mlx-vlm',id:'model-'+i,source:location});
+const encode=(models,pretty=false)=>JSON.stringify({schema:1,models},null,pretty?2:undefined)+'\n';
+let count=0;
+function fixture(original){
+  // Real bounded filesystem publication, rather than a VM stand-in with
+  // unmodeled descriptor identity/mode. Existing limit and exact-byte
+  // assertions apply to the actual CLI and its private staging/lock paths.
+  const base=path.join(root,String(++count)),config=path.join(base,'config'),source=path.join(base,'model'),home=path.join(base,'home');
+  for(const dir of [config,source,home])fs.mkdirSync(dir,{recursive:true,mode:0o700});
+  const file=path.join(config,'local-models.json');
+  fs.writeFileSync(file,original,{mode:0o600});
+  const env={PATH:process.env.PATH,HOME:home,CROUTER_LOCAL_MODELS_FILE:file,LANG:'C.UTF-8',TMPDIR:base};
+  function cli(...args){
+    const result=cp.spawnSync(process.execPath,[implementation,...args],{env,encoding:'utf8',maxBuffer:2*one,timeout:30000});
+    if(result.error)throw result.error;
+    return {code:result.status,output:result.stdout,stderr:result.stderr};
   }
-  const add = (id, ...extra) => cli('register', 'mlx-vlm', id, '--source', model, ...extra);
-  const list = () => cli('list', 'mlx-vlm');
-  return { add, list, files, handles };
+  const add=(id,...extra)=>cli('register','mlx-vlm',id,'--source',source,...extra);
+  const list=()=>cli('list','mlx-vlm');
+  const contents=()=>fs.readFileSync(file,'utf8');
+  return {add,list,contents,config,file};
 }
-
-function untouched(f, original) {
-  assert.equal(f.files.get(file), original);
-  assert.deepEqual([...f.files.keys()], [file]);
-  assert.equal(f.handles.size, 0);
+function untouched(f,original){
+  assert.equal(f.contents(),original);
+  assert.deepEqual(fs.readdirSync(f.config),[path.basename(f.file)]);
 }
+after(()=>fs.rmSync(root,{recursive:true,force:true}));
 
-test('registration at the maximum profile count leaves a readable inventory', () => {
-  const before = encode(Array.from({ length: 4095 }, (_, i) => row(i)));
-  const f = fixture(before);
-  assert.equal(f.add('new-last-slot').code, 0);
-  assert.equal(f.list().output.split('\n').length, 4096);
-  const saved = f.files.get(file);
-  const rejected = f.add('over-the-limit');
-  assert.equal(rejected.code, 1);
-  assert.match(rejected.stderr, /too many model profiles/);
-  untouched(f, saved);
-  assert.equal(f.add('new-last-slot', '--replace', '--context', '4096').code, 0);
-  assert.equal(f.list().output.split('\n').length, 4096);
+test('registration at the maximum profile count leaves a readable inventory',()=>{
+  const before=encode(Array.from({length:4095},(_,i)=>row(i)));
+  const f=fixture(before);
+  assert.equal(f.add('new-last-slot').code,0);
+  assert.equal(f.list().output.split('\n').length,4096);
+  const saved=f.contents();
+  const rejected=f.add('over-the-limit');
+  assert.equal(rejected.code,1);
+  assert.match(rejected.stderr,/too many model profiles/);
+  untouched(f,saved);
+  assert.equal(f.add('new-last-slot','--replace','--context','4096').code,0);
+  assert.equal(f.list().output.split('\n').length,4096);
 });
 
-test('registration refuses to replace a readable compact UTF-8 file with oversized output', () => {
-  const rows = Array.from({ length: 1500 }, (_, i) => row(i, '/fixture/' + '界'.repeat(210)));
-  const original = encode(rows);
-  assert.ok(Buffer.byteLength(original) < one);
-  const pretty = encode([...rows, row('incoming')], true);
-  assert.ok(pretty.length < one && Buffer.byteLength(pretty) > one);
-  const f = fixture(original);
-  assert.equal(f.list().code, 0);
-  const refused = f.add('incoming');
-  assert.equal(refused.code, 1);
-  assert.match(refused.stderr, /output exceeds 1 MiB/);
-  untouched(f, original);
-  assert.equal(f.list().output.split('\n').length, rows.length);
+test('registration refuses to replace a readable compact UTF-8 file with oversized output',()=>{
+  const rows=Array.from({length:1500},(_,i)=>row(i,'/fixture/'+'界'.repeat(210)));
+  const original=encode(rows);
+  assert.ok(Buffer.byteLength(original)<one);
+  const pretty=encode([...rows,row('incoming')],true);
+  assert.ok(pretty.length<one&&Buffer.byteLength(pretty)>one);
+  const f=fixture(original);
+  assert.equal(f.list().code,0);
+  const refused=f.add('incoming');
+  assert.equal(refused.code,1);
+  assert.match(refused.stderr,/output exceeds 1 MiB/);
+  untouched(f,original);
+  assert.equal(f.list().output.split('\n').length,rows.length);
 });

@@ -10,6 +10,7 @@ All notable changes to this local setup are documented in this file.
 
 ### Changed
 
+- Unify local model registration, bounded registry publication, catalog/home/unified metadata and direct selection on a checked profile revision. Explicit registered IDs retain their own endpoints, caps and tier identity without borrowing legacy preset settings.
 - Make encrypted device migration a checked file/credential transaction: bounded and verified rollback backup, preimage and final readback checks, ownership-aware compensation, coherent export/verify snapshots, and lossless environment overlay. Preserve the existing archive format and encryption.
 - Re-export `http-proxy-utils` primitives through `lib/proxy-common.js` and guard `model_map` key lookups in `bin/gateway` and `lib/gateway-helpers.js`.
 - Expand `scripts/check-node-syntax.sh` to cover `test/*.js` and `test/*.test.js` with safe existence guards.
