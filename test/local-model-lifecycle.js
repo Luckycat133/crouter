@@ -2,7 +2,7 @@
 // Process/HTTP fixtures only. Each case owns its native/adapter children,
 // uses temporary private state, and gates startup/drain through file markers.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const net = require('node:net'), assert = require('node:assert/strict'), crypto = require('node:crypto');
+const net = require('node:net'), http=require('node:http'), assert = require('node:assert/strict'), crypto = require('node:crypto');
 const {spawn,execFileSync} = require('node:child_process');
 const root = path.resolve(__dirname,'..');
 const pause = ms => new Promise(resolve => setTimeout(resolve,ms));
@@ -38,6 +38,7 @@ async function fixture(body) {
   const helper=path.join(lib,'local-model-runtime.js'), native=path.join(tmp,'native.cjs'), binary=path.join(tmp,'fake-native');
   const log=path.join(tmp,'processes.jsonl'), hold=path.join(tmp,'hold-start'), ready=path.join(tmp,'allow-start'), drain=path.join(tmp,'hold-drain');
   const holdAdapter=path.join(tmp,'hold-adapter'),readyAdapter=path.join(tmp,'allow-adapter'),trickle=path.join(tmp,'trickle-status');
+  const legacyAdapter=path.join(tmp,'legacy-adapter'),detachAdapter=path.join(tmp,'detach-adapter'),restoreAdapter=path.join(tmp,'restore-adapter');
   const children=new Set();
   const nativeText=`const fs=require('node:fs'),http=require('node:http'),{execFileSync}=require('node:child_process');const stamp=execFileSync('ps',['-p',String(process.pid),'-o','lstart='],{encoding:'utf8',env:{...process.env,LC_ALL:'C',LANG:'C'}}).trim();const a=process.argv.slice(2),arg=k=>a[a.lastIndexOf(k)+1],source=arg('--model'),port=Number(arg('--port'));
   const log=${JSON.stringify(log)},hold=${JSON.stringify(hold)},ready=${JSON.stringify(ready)},drain=${JSON.stringify(drain)};
@@ -47,7 +48,7 @@ async function fixture(body) {
   row('start');const timer=setInterval(()=>{if(fs.existsSync(hold)&&!fs.existsSync(ready))return;clearInterval(timer);server.listen(port,'127.0.0.1',()=>row('ready'));},20);`;
   fs.writeFileSync(native,nativeText);
   fs.writeFileSync(binary,'#!/bin/sh\nexec '+quote(process.execPath)+' '+quote(native)+' "$@"\n',{mode:0o755});
-  fs.writeFileSync(path.join(lib,'anthropic-openai-proxy.mjs'),`import fs from 'node:fs';import http from 'node:http';import {execFileSync} from 'node:child_process';const stamp=execFileSync('ps',['-p',String(process.pid),'-o','lstart='],{encoding:'utf8',env:{...process.env,LC_ALL:'C',LANG:'C'}}).trim();const e=process.env,port=Number(e.MLX_PROXY_PORT);const row=event=>fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({pid:process.pid,stamp,kind:'adapter',port,event})+'\\n');row('start');const server=http.createServer((req,res)=>res.end(JSON.stringify({service:'crouter-mlx-anthropic-adapter',model:e.MLX_MODEL,upstream:e.MLX_UPSTREAM_HOST+':'+e.MLX_UPSTREAM_PORT,upstream_model:e.MLX_UPSTREAM_MODEL,inherit_defaults:true})));const timer=setInterval(()=>{if(fs.existsSync(${JSON.stringify(holdAdapter)})&&!fs.existsSync(${JSON.stringify(readyAdapter)}))return;clearInterval(timer);server.listen(port,'127.0.0.1',()=>row('ready'));},20);process.on('SIGTERM',()=>{row('term');process.exit(0);});`);
+  fs.writeFileSync(path.join(lib,'anthropic-openai-proxy.mjs'),`import fs from 'node:fs';import http from 'node:http';import {execFileSync} from 'node:child_process';const stamp=execFileSync('ps',['-p',String(process.pid),'-o','lstart='],{encoding:'utf8',env:{...process.env,LC_ALL:'C',LANG:'C'}}).trim();const e=process.env,port=Number(e.MLX_PROXY_PORT);const row=event=>fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({pid:process.pid,stamp,kind:'adapter',port,event})+'\\n');row('start');const server=http.createServer((req,res)=>res.end(JSON.stringify({service:'crouter-mlx-anthropic-adapter',model:e.MLX_MODEL,upstream:e.MLX_UPSTREAM_HOST+':'+e.MLX_UPSTREAM_PORT,upstream_model:e.MLX_UPSTREAM_MODEL,inherit_defaults:true,...(process.argv.includes('--registered-runtime')&&e.CROUTER_REGISTERED_LOCAL_RUNTIME&&(!fs.existsSync(${JSON.stringify(legacyAdapter)})||fs.readFileSync(${JSON.stringify(legacyAdapter)},'utf8')!==String(process.pid))?{registered_native_binding:1}:{})})));const timer=setInterval(()=>{if(fs.existsSync(${JSON.stringify(holdAdapter)})&&!fs.existsSync(${JSON.stringify(readyAdapter)}))return;clearInterval(timer);server.listen(port,'127.0.0.1',()=>row('ready'));},20);let down=false,closing=false;setInterval(()=>{if(!closing&&fs.existsSync(${JSON.stringify(detachAdapter)})){closing=true;server.closeAllConnections();server.close(()=>{down=true;row('detached');});}if(down&&fs.existsSync(${JSON.stringify(restoreAdapter)})){down=false;fs.rmSync(${JSON.stringify(detachAdapter)},{force:true});server.listen(port,'127.0.0.1',()=>{closing=false;row('restored');});}},20);process.on('SIGTERM',()=>{row('term');process.exit(0);});`);
   // Native launch is intentionally delayed until allow-start when requested.
   const env={PATH:process.env.PATH,HOME:home,LANG:'C.UTF-8',TMPDIR:tmp};
   const rows=()=>fs.existsSync(log)?fs.readFileSync(log,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[];
@@ -68,7 +69,7 @@ async function fixture(body) {
   const acquire=async p=>getLease(await launch(['acquire',state],p).done);
   const release=lease=>launch(['release',state,lease.key,lease.lease]).done;
   const stop=async pid=>{const row=rows().find(x=>x.pid===pid&&x.event==='start');assert.ok(row?.stamp);if(alive(pid,row.stamp))process.kill(pid,'SIGTERM');await until(()=>!alive(pid,row.stamp),'fixture process did not exit');};
-  try {await body({tmp,home,lib,state,source,helper,env,children,hold,ready,drain,holdAdapter,readyAdapter,trickle,rows,starts,hasTerm,make,recordFile,record,launch,acquire,getLease,release,stop});}
+  try {await body({tmp,home,lib,state,source,helper,env,children,hold,ready,drain,holdAdapter,readyAdapter,trickle,legacyAdapter,detachAdapter,restoreAdapter,rows,starts,hasTerm,make,recordFile,record,launch,acquire,getLease,release,stop});}
   finally{
     fs.rmSync(drain,{force:true});fs.writeFileSync(ready,'1');fs.writeFileSync(readyAdapter,'1');
     // Stop only actual fixture children and PIDs logged by this private native.
@@ -80,6 +81,35 @@ async function fixture(body) {
   }
 }
 const cases={
+  'foreign-adapter-health':async f=>{
+    const p=await f.make('foreign-adapter'),a=await f.acquire(p),r=f.record(a),before=fs.readFileSync(f.recordFile(a));
+    fs.writeFileSync(f.detachAdapter,'1');await until(()=>f.rows().some(x=>x.pid===r.adapter.pid&&x.event==='detached'),'adapter did not relinquish listener');
+    let hits=0;const foreign=http.createServer((req,res)=>{hits++;res.end(JSON.stringify({service:'crouter-mlx-anthropic-adapter',model:p.id,upstream:'127.0.0.1:'+p.nativePort,upstream_model:p.source,inherit_defaults:true,registered_native_binding:1}));});
+    await new Promise(resolve=>foreign.listen(p.adapterPort,'127.0.0.1',resolve));
+    try{
+      const no=await f.launch(['acquire',f.state],p).done;assert.notEqual(no.code,0);assert.match(no.err,/adapter identity changed/);assert.equal(hits,0);assert.deepEqual(fs.readFileSync(f.recordFile(a)),before);
+      const release=await f.release(a);assert.notEqual(release.code,0);assert.equal(hits,0);assert.equal(alive(r.adapter.pid),true);assert.equal(alive(r.native.pid),true);
+    }finally{foreign.closeAllConnections();await new Promise(resolve=>foreign.close(resolve));}
+    fs.writeFileSync(f.restoreAdapter,'1');await until(()=>f.rows().some(x=>x.pid===r.adapter.pid&&x.event==='restored'),'adapter did not restore listener');
+    assert.equal((await f.release(a)).code,0);
+  },
+  'legacy-adapter-lease-compatibility':async f=>{
+    const p=await f.make('legacy-adapter'),a=await f.acquire(p),r=f.record(a),before=fs.readFileSync(f.recordFile(a));fs.writeFileSync(f.legacyAdapter,String(r.adapter.pid));
+    const no=await f.launch(['acquire',f.state],p).done;assert.notEqual(no.code,0);assert.match(no.err,/predates native ownership checks/);assert.deepEqual(fs.readFileSync(f.recordFile(a)),before);assert.equal(alive(r.adapter.pid),true);
+    // Existing prior-version sessions can release normally. No new lease is
+    // minted on an adapter that cannot enforce exact native peer ownership.
+    assert.equal((await f.release(a)).code,0);assert.equal(alive(r.native.pid),false);assert.equal(alive(r.adapter.pid),false);
+    const b=await f.acquire(p);assert.notEqual(f.record(b).adapter.pid,r.adapter.pid);assert.equal((await f.release(b)).code,0);
+    // An earlier session may have crashed before release. A verified old
+    // adapter with no live owners can be drained and replaced, not stranded.
+    const owner=child(process.execPath,['-e',`
+      const {spawnSync}=require('node:child_process');const result=spawnSync(process.execPath,[process.argv[1],'acquire',process.argv[2],String(process.pid)],{input:process.argv[3],encoding:'utf8'});
+      process.stdout.write(result.stdout);process.stderr.write(result.stderr);process.exitCode=result.status;
+    `,f.helper,f.state,JSON.stringify(p)],{env:f.env});owner.p.stdin.end();f.children.add(owner.p);
+    const stale=f.getLease(await owner.done),old=f.record(stale);fs.writeFileSync(f.legacyAdapter,String(old.adapter.pid));
+    const upgraded=await f.acquire(p),next=f.record(upgraded);assert.notEqual(next.adapter.pid,old.adapter.pid);assert.equal(alive(old.adapter.pid),false);assert.equal(alive(old.native.pid),false);
+    assert.deepEqual(next.leases.map(l=>l.token),[upgraded.lease]);assert.equal((await f.release(upgraded)).code,0);
+  },
   'adapter-exit':async f=>{
     const p=await f.make('adapter-exit'), a=await f.acquire(p), r=f.record(a);
     await f.stop(r.adapter.pid);

@@ -63,7 +63,7 @@ local_model_plan_field() {
   ' "$1"
 }
 local_model_plan() {
-  _LOCAL_MODEL_PLAN=
+  _LOCAL_MODEL_PLAN= _LOCAL_REGISTERED_GATE_TOKEN=
   _LOCAL_MODELS_NODE=${NODE_BIN:-$(command -v node 2>/dev/null || true)}
   [ -n "$_LOCAL_MODELS_NODE" ] || die 'Local model profiles require Node.js'
   _local_profile_rc=0
@@ -93,12 +93,6 @@ local_model_plan() {
   POST_STOP=local_model_stop
   _LOCAL_MODEL_STATE=${CROUTER_LOCAL_RUNTIME_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/crouter/local-models}
 }
-local_model_result_field() {
-  "$_LOCAL_MODELS_NODE" -e '
-    const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))[process.argv[2]];
-    if(v!==null&&v!==undefined)process.stdout.write(String(v));
-  ' "$_LOCAL_MODEL_SESSION/result.json" "$1"
-}
 local_model_start() {
   _LOCAL_MODEL_LEASE= _LOCAL_MODEL_KEY= _LOCAL_MODEL_ACQUIRE_PID= _LOCAL_MODEL_READY=0
   _LOCAL_MODEL_SESSION=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/crouter-local-model.XXXXXX") || die 'Could not create local model lease session'
@@ -110,10 +104,11 @@ local_model_start() {
   _local_claim=$("$_LOCAL_MODELS_NODE" -e '
     const fs=require("fs"),path=require("path"),crypto=require("crypto");
     const dir=process.argv[1],p=JSON.parse(fs.readFileSync(path.join(dir,"plan.json"),"utf8"));
-    const key=require(process.argv[2]).modelKey(p),lease=crypto.randomUUID();
+    const key=require(process.argv[2]).modelKey(p),lease=process.argv[3]||crypto.randomUUID();
+    if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(lease))process.exit(1);
     fs.writeFileSync(path.join(dir,"claim.json"),JSON.stringify({key,lease}),{mode:0o600,flag:"wx"});
     process.stdout.write(key+" "+lease);
-  ' "$_LOCAL_MODEL_SESSION" "$ROOT_DIR/lib/local-runtime-registry.js") || return 1
+  ' "$_LOCAL_MODEL_SESSION" "$ROOT_DIR/lib/local-runtime-registry.js" "${_LOCAL_REGISTERED_GATE_TOKEN:-}") || return 1
   _LOCAL_MODEL_KEY=${_local_claim%% *}
   _LOCAL_MODEL_LEASE=${_local_claim#* }
   # The early-entry worker has a parent-registered PID; synchronous starts
@@ -124,10 +119,14 @@ local_model_start() {
   _LOCAL_MODEL_ACQUIRE_PID=$!
   wait "$_LOCAL_MODEL_ACQUIRE_PID" || die "Local model startup failed; inspect $_LOCAL_MODEL_SESSION/error.log"
   _LOCAL_MODEL_ACQUIRE_PID=
-  [ "$(local_model_result_field key)" = "$_LOCAL_MODEL_KEY" ] &&
-    [ "$(local_model_result_field lease)" = "$_LOCAL_MODEL_LEASE" ] || die "Invalid local model lease result; inspect $_LOCAL_MODEL_SESSION/error.log"
-  RUNTIME_CONTEXT_TOKENS=$(local_model_result_field context) || return 1
-  _local_adapter_url=$(local_model_result_field url) || return 1
+  # Consume one checked handoff, not independent fields from unchecked JSON.
+  # In a gated launch the parent also knows the same preallocated token.
+  _local_verified=$("$_LOCAL_MODELS_NODE" "$ROOT_DIR/lib/local-runtime-lease.js" verify-result \
+    "$_LOCAL_MODEL_SESSION/result.json" "$_LOCAL_MODEL_SESSION/plan.json" "$_LOCAL_MODEL_STATE" "$_LOCAL_MODEL_LEASE" "$_local_lease_owner" 2>>"$_LOCAL_MODEL_SESSION/error.log") || die "Invalid local model lease result; inspect $_LOCAL_MODEL_SESSION/error.log"
+  IFS='	' read -r RUNTIME_CONTEXT_TOKENS _local_adapter_url <<EOF
+$_local_verified
+EOF
+  [ "$RUNTIME_CONTEXT_TOKENS" != '-' ] || RUNTIME_CONTEXT_TOKENS=
   _LOCAL_MODEL_READY=1
 }
 local_model_stop() {

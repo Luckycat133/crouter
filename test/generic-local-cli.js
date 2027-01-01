@@ -5,6 +5,20 @@ const {spawn}=require('node:child_process');const root=path.resolve(__dirname,'.
 const shell=process.env.TEST_SHELL||'sh',children=new Set();const q=s=>"'"+s.replaceAll("'","'\\''")+"'";
 const run=(cmd,args,env)=>new Promise(resolve=>{const p=spawn(cmd,args,{env,stdio:['ignore','pipe','pipe']});children.add(p);let out='',err='';p.stdout.on('data',x=>out+=x);p.stderr.on('data',x=>err+=x);p.on('close',code=>{children.delete(p);resolve({code,out,err});});});
 const port=()=>new Promise(r=>{const s=http.createServer();s.listen(0,'127.0.0.1',()=>{const n=s.address().port;s.close(()=>r(n));});});
+// Keep the original time limits and assertions, but report the exact private
+// startup/receipt failure before finally removes these synthetic fixtures.
+function startupDiagnostics(){
+ const rows=[];
+ function collect(base,dir,files){
+  for(const file of files)try{
+   const bytes=fs.readFileSync(path.join(dir,file),'utf8');if(bytes)rows.push(`${base}/${file}: ${bytes.slice(-4096)}`);
+  }catch(error){if(error.code!=='ENOENT')rows.push(`${base}/${file}: ${error.message}`);}
+ }
+ for(const name of fs.readdirSync(tmp))if(/^crouter-local-(?:session|model)\./.test(name))collect(name,path.join(tmp,name),['startup.log','gate.log','error.log']);
+ const runtime=path.join(tmp,'runtime-state');if(fs.existsSync(runtime))for(const name of fs.readdirSync(runtime))if(/^(?:mlx-vlm|llama-cpp|splash|bonsai)-[a-f0-9]{24}$/.test(name))collect(name,path.join(runtime,name),['server.log','adapter.log']);
+ return rows.length?'\n'+rows.join('\n'):'';
+}
+
 (async()=>{
  const repo=path.join(tmp,'repo'),home=path.join(tmp,'home');for(const d of ['bin','lib','providers'])fs.mkdirSync(path.join(repo,d),{recursive:true});fs.mkdirSync(home);
  for(const f of ['crouter','crouter-models','gateway'])fs.copyFileSync(path.join(root,'bin',f),path.join(repo,'bin',f));
@@ -27,7 +41,7 @@ const port=()=>new Promise(r=>{const s=http.createServer();s.listen(0,'127.0.0.1
    let r=await invoke(add);assert.equal(r.code,0,r.err);assert.equal(JSON.parse(r.out).started,false);const callsBefore=fs.existsSync(calls)?fs.readFileSync(calls,'utf8'):'';
    r=await invoke(['models',provider,'--list']);assert.equal(r.code,0,r.err);assert.ok(r.out.includes(id));r=await invoke([provider,'--model',id,'--plan']);assert.equal(r.code,0,r.err);const plan=JSON.parse(r.out);assert.equal(plan.model,id);assert.equal(plan.contextTokens,context);assert.equal(plan.effort,null);assert.ok(Object.values(plan.tiers).every(x=>x===id));assert.equal(fs.existsSync(calls)?fs.readFileSync(calls,'utf8'):'',callsBefore);
    fs.rmSync(clientEntered,{force:true});
-   r=await invoke([provider,'--model',id,'--once',...(index?['-p','OK']:[])]);assert.equal(r.code,0,r.err+'\n'+r.out+'\n'+(fs.existsSync(capture)?fs.readFileSync(capture,'utf8'):''));const result=JSON.parse(fs.readFileSync(capture));assert.equal(result.model,id);assert.equal(result.body.model,id);assert.equal(result.status,200);assert.equal(result.context,index?'4096':null);assert.equal(result.output,index?'4096':null);assert.equal(result.body.content[0].text,'OK');const ready=fs.readFileSync(calls,'utf8').trim().split('\n').map(JSON.parse).filter(x=>x.source===fs.realpathSync(source)&&x.readyAt).at(-1);assert.ok(ready);assert.ok(index?result.entered>=ready.readyAt:result.entered<ready.readyAt,'interactive entry must precede ready; print entry must follow it');
+   r=await invoke([provider,'--model',id,'--once',...(index?['-p','OK']:[])]);assert.equal(r.code,0,r.err+'\n'+r.out+'\n'+(fs.existsSync(capture)?fs.readFileSync(capture,'utf8'):'')+(r.code===0?'':startupDiagnostics()));const result=JSON.parse(fs.readFileSync(capture));assert.equal(result.model,id);assert.equal(result.body.model,id);assert.equal(result.status,200);assert.equal(result.context,index?'4096':null);assert.equal(result.output,index?'4096':null);assert.equal(result.body.content[0].text,'OK');const ready=fs.readFileSync(calls,'utf8').trim().split('\n').map(JSON.parse).filter(x=>x.source===fs.realpathSync(source)&&x.readyAt).at(-1);assert.ok(ready);assert.ok(index?result.entered>=ready.readyAt:result.entered<ready.readyAt,'interactive entry must precede ready; print entry must follow it');
    const records=fs.readdirSync(env.CROUTER_LOCAL_RUNTIME_STATE_DIR).flatMap(d=>{const f=path.join(env.CROUTER_LOCAL_RUNTIME_STATE_DIR,d,'server.json');return fs.existsSync(f)?[f]:[];});assert.deepEqual(records,[],'last lease must clean managed engine and adapter');
   }
   console.log('ok generic '+provider+': two arbitrary models, pure registration/catalog/plan, native defaults, readable response ID, unknown and actual context, owned cleanup');

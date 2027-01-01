@@ -165,6 +165,39 @@ cancelled or truncated result does not lose the release credential. Healthy
 sessions with the same sealed plan share the native process and (where
 applicable) adapter; releasing one live lease does not stop the shared pair.
 
+The ready receipt binds the selected canonical profile, exact owner/token,
+native process birth and optional adapter birth to that durable record. Every
+metadata HTTP request is attached only to an actual connected socket linked
+to its registered process (Linux procfs or macOS system `lsof`); reporting a
+PID/model over an unrelated listener is not ownership. A custom native binary
+wrapper must preserve the actual registered process (for example, `exec`
+the native server) rather than daemonize to an unrelated PID. A missing inspection
+backend fails startup without starting new native work. Metadata retains the
+1.5-second, 4-MiB per-response bounds and the existing startup deadline.
+
+An interactive gate verifies its exact ready receipt before dispatch and
+again after preparing the endpoint, and closes its own waiting or active
+requests if that receipt is revoked. Sibling sessions stay independent. A
+registry-owned MLX/OpenAI adapter also checks the sealed runtime generation,
+a live lease and the exact connected native peer per inference. It does not
+reuse unchecked/pool sockets or replay failures. Per-request proof establishes
+process/socket ownership and the current durable lease; native model metadata
+is checked on acquisition, reuse, release and synchronous handoff, not
+re-polled for every inference. The private runtime record
+uses a bounded 8-MiB checked regular-file snapshot; atomic sibling updates
+remain valid while corrupt or substituted records fail closed.
+
+`-p` and explicit synchronous entry retain the same native or adapter URL and
+verify the committed receipt and both applicable endpoints before handoff.
+A synchronous direct client has no private gate token: the shared adapter
+checks a live runtime lease, not which sibling that client represents; a
+direct native Splash client does not pass through crouter's interactive gate
+after handoff. An already-running adapter from an earlier version still
+supports safe exact-lease release, but cannot be reused for a new protected
+lease until its prior sessions exit. A verified lease-free pair may be
+restarted under the same registered profile; existing live sessions are not
+stopped to upgrade it. Standalone legacy adapters are unchanged.
+
 Model and sorted listener-port locks serialize lifecycle changes and prevent
 two profiles from starting against the same not-yet-bound port. A registered
 runtime with live leases retains its listener reservation even if one endpoint

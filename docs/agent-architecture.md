@@ -282,10 +282,14 @@ print/override behavior apply to registry launches.
 Registered endpoints appear in unified route metadata, but `all` still does
 not acquire leases or cold-start models. Distinct concurrent profiles need
 distinct listener ports. `local-model-runtime.js` owns process startup and
-native/adapter health verification; `local-runtime-registry.js` owns sealed
+native/adapter health verification through `local-runtime-endpoint.js` and the
+shared exact TCP peer proof in `local-endpoint.js`; `local-runtime-registry.js` owns sealed
 lease records, process-birth checks, sorted per-port lifecycle locks and the
 durable drain transition. A registered startup claim precedes result
-publication. A degraded endpoint does not transfer the other sessions' live
+publication. `local-runtime-lease.js` verifies immutable process-pair receipts
+and exact live owners independently of sibling updates. The registered adapter
+checks its generation and a live lease before each native HTTP attachment;
+interactive gates also verify and monitor their own exact receipt. A degraded endpoint does not transfer the other sessions' live
 leases or their reserved ports to a replacement process. Known drain progress
 survives helper exit; lock recovery is deliberately disabled while a newly
 spawned child's exact birth has not yet been recorded. The prior startup and
@@ -318,7 +322,11 @@ early native response. The gate cannot infer a disconnect that the transport
 has yet to report (for example behind upload backpressure).
 An early startup failure aborts frontend publication, a later failure returns
 503, and loss of the verified worker after readiness invalidates dispatch even
-if the old backend port remains open.
+if the old backend port remains open. Registered-model gates additionally
+reject replacement listeners before sending input and cancel only their own
+pending/active requests on lease or generation loss. Synchronous direct URLs
+retain verified handoff rather than pretending to offer the gate’s exact
+per-session monitoring.
 A loading/error state is not proof of successful model inference. The actual
 session parent atomically registers its worker and gate children with birth
 stamps; the gate waits for its own exact child registration and validates

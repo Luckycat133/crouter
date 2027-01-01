@@ -75,17 +75,23 @@ local_session_worker() {
       exit 1
     fi
   fi
+  _local_registered_result=
+  if [ -n "${_LOCAL_REGISTERED_GATE_TOKEN:-}" ]; then
+    [ -n "${_LOCAL_MODEL_SESSION:-}" ] || exit 1
+    _local_registered_result=$_LOCAL_MODEL_SESSION/result.json
+  fi
   "$NODE_BIN" -e '
     const fs=require("fs"),path=require("path");
-    const [dir,url,context,model,service,adapterFile]=process.argv.slice(1);
+    const [dir,url,context,model,service,adapterFile,registeredFile,snapshot]=process.argv.slice(1);
     const file=path.join(dir,"backend.json"),result={url,context:context?Number(context):null,model,service};
     if(service==="songe"){
       if(!adapterFile)process.exit(1);
       result.adapter=JSON.parse(fs.readFileSync(adapterFile,"utf8"));
     }
+    if(registeredFile)result.registered=require(snapshot).readJsonSync(registeredFile);
     fs.writeFileSync(file+".tmp",JSON.stringify(result),{mode:0o600});
     fs.renameSync(file+".tmp",file);
-  ' "$_LOCAL_SESSION_DIR" "${_local_adapter_url:-$BASE_URL}" "${RUNTIME_CONTEXT_TOKENS:-$CONTEXT_TOKENS}" "$LAUNCH_MODEL" "$MODEL_SERVICE" "${_SONGE_ADAPTER_RECORD:-}" || exit 1
+  ' "$_LOCAL_SESSION_DIR" "${_local_adapter_url:-$BASE_URL}" "${RUNTIME_CONTEXT_TOKENS:-$CONTEXT_TOKENS}" "$LAUNCH_MODEL" "$MODEL_SERVICE" "${_SONGE_ADAPTER_RECORD:-}" "$_local_registered_result" "$LIB_DIR/registry-snapshot.js" || exit 1
   if [ "$MODEL_SERVICE" = songe ] && [ -n "${_SONGE_PROXY_PID:-}" ]; then
     # The private Songe listener is this worker's actual child. An unexpected
     # exit invalidates the worker too; the gate independently checks its birth.
@@ -98,6 +104,13 @@ local_session_worker() {
 local_session_start() {
   _LOCAL_SESSION_DIR=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/crouter-local-session.XXXXXX") || die 'Could not create local provider session'
   chmod 700 "$_LOCAL_SESSION_DIR"
+  _LOCAL_REGISTERED_GATE_TOKEN=
+  if [ -n "${_LOCAL_MODEL_PLAN:-}" ]; then
+    # Bind the gate to the parent's selected plan and exact token before the
+    # startup worker can publish a result. Neither accepts an arbitrary lease.
+    (umask 077; printf '%s' "$_LOCAL_MODEL_PLAN" >"$_LOCAL_SESSION_DIR/plan.json") || die 'Could not save registered local session plan'
+    _LOCAL_REGISTERED_GATE_TOKEN=$("$NODE_BIN" -e 'process.stdout.write(require("node:crypto").randomUUID())') || die 'Could not allocate local session lease claim'
+  fi
   _LOCAL_SYNC_PRE_START=$PRE_START
   _LOCAL_SYNC_POST_STOP=$POST_STOP
   export _LOCAL_SYNC_PRE_START _LOCAL_SYNC_POST_STOP
@@ -112,7 +125,11 @@ local_session_start() {
   _LOCAL_WORKER_PID=$!
   "$NODE_BIN" "$LIB_DIR/splash-session.js" register "$_LOCAL_SESSION_DIR" worker "$_LOCAL_WORKER_PID" "$$" || die "Local provider worker exited before registration; inspect $_LOCAL_SESSION_DIR/startup.log"
   set -- wait "$_LOCAL_SESSION_DIR" "$_LOCAL_WORKER_PID" "$$" "$BASE_URL" "$CONTEXT_TOKENS" "$LAUNCH_MODEL"
-  if [ "$PROVIDER_NAME" = songe ]; then set -- "$@" songe-dynamic; fi
+  if [ "$PROVIDER_NAME" = songe ]; then
+    set -- "$@" songe-dynamic
+  elif [ -n "$_LOCAL_REGISTERED_GATE_TOKEN" ]; then
+    set -- "$@" registered "$_LOCAL_MODEL_STATE" "$_LOCAL_REGISTERED_GATE_TOKEN"
+  fi
   "$NODE_BIN" "$LIB_DIR/splash-session.js" "$@" \
     </dev/null >"$_LOCAL_SESSION_DIR/gate.log" 2>&1 &
   _LOCAL_GATE_PID=$!
