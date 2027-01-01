@@ -687,6 +687,20 @@ recent use after Claude Code exits successfully. Each new home launch reads the
 current local paid-fallback authorization; a stale open home cannot revive a
 preference disabled elsewhere. Corrupt or linked preference data fails closed.
 
+All model/source pickers share one terminal input implementation. Pasted text
+(including line breaks or control keys) does not confirm a selection; press
+Enter or Ctrl-S separately. Esc, EOF and cancellation restore terminal mode.
+If another terminal changes the displayed default while the home is open,
+Continue asks you to review the refreshed selection rather than starting a
+different model. Explicit picker saves also refuse a newer concurrent save
+and can be retried from the updated menu.
+
+The old checkout-only `bin/openrouter-models` command forwards to
+`crouter models openrouter` (including search, normalized public directory,
+and scoped cache). A fresh legacy raw cache can only be shown as an unverified
+offline hint for the unchanged official public endpoint; it is never promoted
+to a scoped capability cache. The installer still creates only `crouter`.
+
 Home menu 3 configures a built-in source. The source picker shows credential
 status and the supported billing surfaces for each configured provider.
 

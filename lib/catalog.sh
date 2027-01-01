@@ -16,7 +16,7 @@ catalog_binding() {
       esac ;;
   esac
 }
-catalog_exec() (
+_catalog_command() {
   catalog_binding
   _cat_live=${MODELS_ACCOUNT_LIVE:-}
   _cat_api_url=${MODELS_API_URL:-}
@@ -33,7 +33,8 @@ catalog_exec() (
   CR_MODELS_DISCOVERY="$_cat_mode" CR_MODELS_API_URL="$_cat_api_url" \
   CR_MODELS_API_AUTH="$_cat_auth" CR_MODELS_API_SURFACE="$_cat_surface" \
     "$@"
-)
+}
+catalog_exec() ( _catalog_command "$@" )
 # Passive consumers do not decrypt credentials. A known environment key may
 # prove an account-bound cache; other possible credentials/endpoints cannot
 # be treated as the same account. Ask only presence for a pooled reference.
@@ -127,7 +128,7 @@ catalog_passive_exec() (
   catalog_exec "$@"
 )
 # Only an explicit directory operation resolves a dedicated Keychain token.
-catalog_run() (
+catalog_run() {
   [ -n "$NODE_BIN" ] || die 'model catalog requires Node.js'
   catalog_binding
   set -f
@@ -155,8 +156,93 @@ catalog_run() (
   CR_CATALOG_TOKEN="$_cat_token" \
   CR_APPLY_SELECTION="$BIN_DIR/crouter" \
   CR_STATIC_MODELS="${_LOCAL_LEGACY_MODELS:-${MODEL:-} ${MODEL_OPUS:-} ${MODEL_SONNET:-} ${MODEL_HAIKU:-} ${MODEL_SUBAGENT:-} ${MODEL_ALIASES:-}}" \
-    catalog_exec "$NODE_BIN" "$BIN_DIR/crouter-models" --provider "$PROVIDER_NAME" "$@"
-)
+    _catalog_command exec "$NODE_BIN" "$BIN_DIR/crouter-models" --provider "$PROVIDER_NAME" "$@"
+}
+# A directly signalled dispatcher must reap its picker before returning to
+# the terminal. Command substitution alone left the Node reader (and raw
+# mode) alive after the parent exited. This file is only an owned bounded
+# model-ID result, never a credential or an input/configuration file.
+_catalog_pick_identity() {
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  if [ "$(uname -s)" = Darwin ]; then stat -f '%d:%i:%l' "$1" 2>/dev/null
+  else stat -c '%d:%i:%h' -- "$1" 2>/dev/null; fi
+}
+_catalog_pick_dir_identity() {
+  [ -d "$1" ] && [ ! -L "$1" ] || return 1
+  if [ "$(uname -s)" = Darwin ]; then stat -f '%d:%i' "$1" 2>/dev/null
+  else stat -c '%d:%i' -- "$1" 2>/dev/null; fi
+}
+_catalog_pick_stop() {
+  [ -n "$_catalog_pick_pid" ] || return 0
+  # A signal just after wait must not signal a reused, unrelated PID. This
+  # helper only acts on the still-attached direct child of this dispatcher.
+  _catalog_pick_parent=$(LC_ALL=C command -p ps -p "$_catalog_pick_pid" -o ppid= 2>/dev/null | tr -d '[:space:]')
+  [ "$_catalog_pick_parent" = "$$" ] || return 0
+  kill -TERM "$_catalog_pick_pid" 2>/dev/null || true
+}
+_catalog_pick_signal() {
+  [ "$_catalog_pick_pending" -ne 0 ] || _catalog_pick_pending=$1
+  _catalog_pick_stop
+}
+_catalog_pick_traps() {
+  trap '_catalog_pick_signal 130' INT
+  trap '_catalog_pick_signal 143' TERM
+  trap '_catalog_pick_signal 129' HUP
+}
+catalog_pick() {
+  _catalog_pick_dir= _catalog_pick_dir_id= _catalog_pick_file= _catalog_pick_id=
+  _catalog_pick_pid= _catalog_pick_pending=0 _catalog_pick_rc=0
+  _catalog_pick_traps
+  _catalog_pick_dir=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/crouter-pick.XXXXXX") || _catalog_pick_rc=1
+  if [ "$_catalog_pick_rc" -eq 0 ]; then
+    _catalog_pick_dir_id=$(_catalog_pick_dir_identity "$_catalog_pick_dir") || _catalog_pick_rc=1
+    _catalog_pick_file=$_catalog_pick_dir/model
+    if [ "$_catalog_pick_rc" -eq 0 ]; then
+      if (umask 077; set -C; : >"$_catalog_pick_file"); then
+        _catalog_pick_id=$(_catalog_pick_identity "$_catalog_pick_file") || _catalog_pick_rc=1
+        case $_catalog_pick_id in *:1) ;; *) _catalog_pick_rc=1 ;; esac
+      else _catalog_pick_rc=1; fi
+    fi
+  fi
+  if [ "$_catalog_pick_rc" -eq 0 ] && [ "$_catalog_pick_pending" -eq 0 ]; then
+    # Save the caller's actual stdin before making an asynchronous list;
+    # POSIX otherwise supplies /dev/null. The child execs the Node picker.
+    exec 3<&0
+    catalog_run "$@" <&3 3<&- >"$_catalog_pick_file" &
+    _catalog_pick_pid=$!
+    exec 3<&-
+    [ "$_catalog_pick_pending" -eq 0 ] || _catalog_pick_stop
+    wait "$_catalog_pick_pid" || _catalog_pick_rc=$?
+    if [ "$_catalog_pick_pending" -ne 0 ]; then
+      # wait itself can be interrupted before its child actually exits.
+      # Reap the registered direct child after cooperative TTY restoration.
+      trap '' INT TERM HUP
+      wait "$_catalog_pick_pid" 2>/dev/null || true
+      _catalog_pick_pid=
+      _catalog_pick_traps
+    else _catalog_pick_pid=; fi
+  fi
+  # Retain cancellation through result retirement; never claim or remove a
+  # replacement at the same pathname. No recursive removal is necessary.
+  if [ -n "$_catalog_pick_dir_id" ] &&
+     [ "$(_catalog_pick_dir_identity "$_catalog_pick_dir")" = "$_catalog_pick_dir_id" ]; then
+    if [ -n "$_catalog_pick_id" ] &&
+       [ "$(_catalog_pick_identity "$_catalog_pick_file")" = "$_catalog_pick_id" ]; then
+      if [ "$_catalog_pick_rc" -eq 0 ] && [ "$_catalog_pick_pending" -eq 0 ]; then
+        _catalog_pick_size=$(wc -c <"$_catalog_pick_file") || _catalog_pick_rc=1
+        if [ "$_catalog_pick_rc" -eq 0 ] && [ "$_catalog_pick_size" -le 512 ]; then
+          _main_model=$(cat -- "$_catalog_pick_file") || _catalog_pick_rc=1
+        else _catalog_pick_rc=1; fi
+      fi
+      rm -f -- "$_catalog_pick_file" || _catalog_pick_rc=1
+    elif [ "$_catalog_pick_rc" -eq 0 ]; then _catalog_pick_rc=1; fi
+    rmdir "$_catalog_pick_dir" 2>/dev/null || _catalog_pick_rc=1
+  elif [ "$_catalog_pick_rc" -eq 0 ]; then _catalog_pick_rc=1; fi
+  if [ "$_catalog_pick_pending" -ne 0 ]; then _catalog_pick_rc=$_catalog_pick_pending; fi
+  trap - INT TERM HUP
+  return "$_catalog_pick_rc"
+}
+
 model_state_limits() {
   if [ -z "$NODE_BIN" ] || [ ! -f "$LIB_DIR/model-state.js" ]; then
     . "${LIB_DIR:-$ROOT_DIR/lib}/state-lock.sh"
@@ -181,6 +267,9 @@ cmd_inventory() {
     if (
       _LOCAL_EXPECTED_REVISION=$_inv_profile_revision
       load_provider "$_inv_name"
+      # A read-only home must not execute a credential-producing command,
+      # even when the user enabled that command for an explicit launch.
+      CROUTER_METADATA_PASSIVE=1
       _inv_auth_refs=
       case "$AUTH_MODE" in
         env) _inv_auth_refs=${AUTH_KEYCHAIN_FALLBACK:-} ;;

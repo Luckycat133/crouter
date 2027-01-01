@@ -1,201 +1,21 @@
 #!/usr/bin/env node
 'use strict';
-
-// openrouter-models — interactive OpenRouter model picker for crouter
-// No npm dependencies; uses only Node.js built-ins.
-
-const fs = require('fs');
-const path = require('path');
-const https = require('https');
-const { isFree, fmtPrice } = require('../lib/catalog-models.js');
-const {statePaths,current}=require('../lib/model-state.js');
-const {spawnSync}=require('node:child_process');
-const { fmtContext, runOpenRouterTui } = require('../lib/openrouter-tui.js');
-
-const STATE_DIR=statePaths('openrouter').dir;
-const CACHE_FILE    = path.join(STATE_DIR, 'openrouter-models-cache.json');
-const CACHE_TTL_MS  = 60 * 60 * 1000;
-
-function writeFileAtomic(filePath, content) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
-  try {
-    fs.writeFileSync(tmpPath, content, 'utf8');
-    fs.renameSync(tmpPath, filePath);
-  } catch (err) {
-    try { fs.unlinkSync(tmpPath); } catch (_) {}
-    throw err;
-  }
-}
-
-function fetchModels() {
-  return new Promise((resolve, reject) => {
-    const opts = {
-      hostname: 'openrouter.ai',
-      path: '/api/v1/models',
-      method: 'GET',
-      headers: {
-        'Accept': 'application/json',
-        'User-Agent': 'crouter/openrouter-models',
-      },
-    };
-    const key = process.env.OPENROUTER_API_KEY;
-    if (key) opts.headers['Authorization'] = `Bearer ${key}`;
-
-    const req = https.request(opts, (res) => {
-      const chunks = [];
-      res.on('data', (c) => chunks.push(c));
-      res.on('end', () => {
-        const body = Buffer.concat(chunks).toString('utf8');
-        if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
-          return reject(new Error(`OpenRouter API returned HTTP ${res.statusCode || 'unknown'}`));
-        }
-        try {
-          const parsed = JSON.parse(body);
-          if (!Array.isArray(parsed.data)) return reject(new Error('Unexpected API response shape'));
-          resolve(parsed.data);
-        } catch (e) {
-          reject(e);
-        }
-      });
-    });
-    req.on('error', reject);
-    req.end();
-  });
-}
-
-async function getModels(forceRefresh = false) {
-  if (!forceRefresh && fs.existsSync(CACHE_FILE)) {
-    try {
-      const stat = fs.statSync(CACHE_FILE);
-      if (Date.now() - stat.mtimeMs < CACHE_TTL_MS) {
-        const cached = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
-        if (Array.isArray(cached) && cached.length > 0) return cached;
-      }
-    } catch (_) {}
-  }
-
-  process.stderr.write('Fetching models from OpenRouter...\n');
-  const models = await fetchModels();
-
-  try {
-    writeFileAtomic(CACHE_FILE, JSON.stringify(models, null, 2));
-  } catch (_) {}
-
-  return models;
-}
-
-function getCurrentModel(){return current(statePaths('openrouter'))||null;}
-function setModel(modelId){
-  // The retired compatibility picker must not bypass the canonical planner,
-  // write only legacy mirrors, or persist an account directory cap globally.
-  const result=spawnSync(path.join(__dirname,'crouter'),['openrouter','--model',modelId,'--apply-only'],{env:process.env,stdio:['ignore','ignore','inherit']});
-  if(result.error||result.status!==0)throw new Error('OpenRouter model selection was not saved');
-}
-
-// ─── CLI flags (non-interactive) ──────────────────────────────────────────────
-
-async function cliMode(args) {
-  const flag = args[0];
-
-  if (flag === '--list' || flag === '--list-free') {
-    const models = await getModels();
-    const out = flag === '--list-free' ? models.filter(isFree) : models;
-    process.stdout.write(JSON.stringify(out, null, 2) + '\n');
+// Retired checkout-only compatibility entry. Use the authoritative provider
+// declaration, directory cache, picker and save operation rather than keeping
+// a separately authenticated HTTP client or an independent raw-mode UI.
+const path=require('node:path');
+const {runOperation}=require('../lib/interactive-child.js');
+const {safeId}=require('../lib/catalog-models.js');
+async function main(args){
+  if(args.length===1&&['--help','-h'].includes(args[0])){
+    console.log('usage: openrouter-models [--list|--list-free|--current|--refresh|--set <id>]\n'+
+      'Compatibility entry for crouter models openrouter. Esc/Ctrl-C/EOF cancel; q searches.');
     return;
   }
-
-  if (flag === '--current') {
-    const cur = getCurrentModel();
-    process.stdout.write((cur || '(none)') + '\n');
-    return;
-  }
-
-  if (flag === '--set') {
-    const modelId = args[1];
-    if (!modelId) { process.stderr.write('Usage: openrouter-models --set <model-id>\n'); process.exit(1); }
-    const models = await getModels();
-    const match = models.find((m) => m.id === modelId);
-    if (!match) {
-      process.stderr.write(`Model not found: ${modelId}\n`);
-      process.stderr.write('Use --list to see available models.\n');
-      process.exit(1);
-    }
-    setModel(modelId, match.context_length);
-    process.stdout.write(`✓ OpenRouter model set to: ${modelId}\n`);
-    return;
-  }
-
-  if (flag === '--refresh') {
-    await getModels(true);
-    process.stdout.write('Cache refreshed.\n');
-    return;
-  }
-
-  if (flag === '--help' || flag === '-h') {
-    process.stdout.write(`openrouter-models — interactive OpenRouter model picker for crouter
-
-Usage:
-  openrouter-models              Interactive TUI model picker
-  openrouter-models --list       Print all models as JSON
-  openrouter-models --list-free  Print free models only as JSON
-  openrouter-models --set <id>   Set model non-interactively
-  openrouter-models --current    Print current model id
-  openrouter-models --refresh    Force-refresh model cache
-
-Keys in TUI:
-  Type       Filter by name/id
-  ↑/↓        Navigate
-  Tab        Toggle free-only filter
-  Enter      Select and apply
-  Esc/q      Quit without changing
-`);
-    return;
-  }
-
-  // Unknown flag
-  if (flag) {
-    process.stderr.write(`Unknown flag: ${flag}\nRun with --help for usage.\n`);
-    process.exit(1);
-  }
+  if(args.length!==0&&!(args.length===1&&['--list','--list-free','--current','--refresh'].includes(args[0]))&&
+     !(args.length===2&&args[0]==='--set'&&safeId(args[1])))throw Error('invalid arguments; use --help');
+  const child=await runOperation(path.join(__dirname,'crouter'),['models','openrouter',...args],
+    {env:{...process.env,CR_LEGACY_OPENROUTER_PICKER:'1'}});
+  process.exitCode=child.code;
 }
-
-// ─── ANSI helpers ─────────────────────────────────────────────────────────────
-
-const ESC      = '\x1b[';
-const RESET    = '\x1b[0m';
-const BOLD     = '\x1b[1m';
-const DIM      = '\x1b[2m';
-const REVERSE  = '\x1b[7m';
-const GREEN    = '\x1b[32m';
-const CYAN     = '\x1b[36m';
-const YELLOW   = '\x1b[33m';
-
-function clearScreen() { process.stdout.write('\x1b[2J\x1b[H'); }
-function moveTo(row, col) { process.stdout.write(`${ESC}${row};${col}H`); }
-function clearLine() { process.stdout.write(`${ESC}2K`); }
-function hideCursor() { process.stdout.write('\x1b[?25l'); }
-function showCursor() { process.stdout.write('\x1b[?25h'); }
-
-async function main() {
-  const args = process.argv.slice(2);
-  const hasFlag = args.length > 0 && args[0].startsWith('-');
-
-  if (hasFlag) {
-    await cliMode(args);
-    return;
-  }
-
-  if (!process.stdout.isTTY) {
-    process.stderr.write('stdout is not a TTY; use --list, --list-free, --current, or --set\n');
-    process.exit(1);
-  }
-
-  const models = await getModels();
-  await runOpenRouterTui(models, { getCurrentModel, setModel });
-}
-
-main().catch((err) => {
-  process.stderr.write(`Error: ${err.message}\n`);
-  process.exit(1);
-});
+main(process.argv.slice(2)).catch(error=>{console.error('openrouter-models: '+error.message);process.exitCode=1;});

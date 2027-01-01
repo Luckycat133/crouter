@@ -277,9 +277,9 @@ cmd_run() {
       _browse_revision=$("$NODE_BIN" "$LIB_DIR/model-state.js" revision "$PROVIDER_NAME") || return $?
     fi
     if [ "$_refresh" -eq 1 ]; then
-      _main_model=$(catalog_run --pick --refresh); _pick_rc=$?
+      catalog_pick --pick --refresh; _pick_rc=$?
     else
-      _main_model=$(catalog_run --pick); _pick_rc=$?
+      catalog_pick --pick; _pick_rc=$?
     fi
     if [ "$_pick_rc" -eq 2 ]; then info "$PROVIDER_NAME: model selection cancelled; nothing was started"; return 0; fi
     [ "$_pick_rc" -eq 0 ] || return "$_pick_rc"
@@ -300,13 +300,32 @@ EOF
     fi
     [ -z "$_remembered" ] || _main_model=$_remembered
   fi
+  # Delayed interactive/default-save actions carry the selection revision
+  # shown by their menu. A plain explicit one-time launch is still independent
+  # of another terminal saving its default.
+  _expected_choice=${CROUTER_EXPECTED_SELECTION_REVISION:-}
+  if [ "$_apply_only" -eq 1 ] && [ -n "$_browse_revision" ]; then
+    _expected_choice=$_browse_revision
+  fi
+  if [ -n "$_expected_choice" ]; then
+    case $_expected_choice in *[!0-9a-f]*) die 'invalid expected model selection revision' ;; esac
+    [ "${#_expected_choice}" -eq 64 ] || die 'invalid expected model selection revision'
+    [ -z "$_remembered_revision" ] || [ "$_remembered_revision" = "$_expected_choice" ] || die 'saved model changed during selection; retry'
+    _remembered_revision=$_expected_choice
+  fi
   build_launch_plan "$_main_model" || return $?
   if [ "$_show_plan" -eq 1 ]; then show_launch_plan "$@"; return $?; fi
   if [ "$_apply_only" -eq 1 ] && [ "$_bypass_auth" -eq 0 ]; then
     [ -n "$NODE_BIN" ] || die 'saving a model selection requires Node.js'
     _save_action='write'
     [ "$_make_default" -eq 0 ] || _save_action='write-default'
-    "$NODE_BIN" "$LIB_DIR/model-state.js" "$_save_action" "$PROVIDER_NAME" "$LAUNCH_MODEL" "$LAUNCH_SAVED_CONTEXT" "$LAUNCH_SAVED_OUTPUT" || return $?
+    # The checked write also catches a change after planning, before the
+    # shared state transaction takes its lock.
+    if [ -n "$LAUNCH_SELECTION_REVISION" ]; then
+      "$NODE_BIN" "$LIB_DIR/model-state.js" "${_save_action}-checked" "$PROVIDER_NAME" "$LAUNCH_MODEL" "$LAUNCH_SAVED_CONTEXT" "$LAUNCH_SAVED_OUTPUT" "$LAUNCH_SELECTION_REVISION" || return $?
+    else
+      "$NODE_BIN" "$LIB_DIR/model-state.js" "$_save_action" "$PROVIDER_NAME" "$LAUNCH_MODEL" "$LAUNCH_SAVED_CONTEXT" "$LAUNCH_SAVED_OUTPUT" || return $?
+    fi
     info "$PROVIDER_NAME: applied $LAUNCH_MODEL (context=${CONTEXT_TOKENS:-unknown}, effort=${EFFORT:-unset}); no services started"
     return 0
   fi

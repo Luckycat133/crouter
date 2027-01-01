@@ -98,6 +98,33 @@ terminal signals cannot interrupt a cleanup already in progress, and a refused
 unsafe POST_STOP cannot abort the remaining owned cleanup. Explicit
 native `crouter claude` login remains a transparent independent command.
 
+## Interactive selection and terminal ownership
+
+`lib/model-picker.js` owns model/source and line-menu input. Bracketed paste
+is text, not Enter, Ctrl-S, favorite, source-switch or billing confirmation.
+Search text and redraws are bounded, UTF-8/grapheme input and narrow terminal
+cells are preserved, and EOF, close, exceptional rendering and signals release
+input listeners, raw mode, bracketed paste, cursor and alternate screen.
+A directly signalled `--browse` dispatcher cancels and reaps its own catalog
+reader from a private bounded model-ID result directory before continuing or
+exiting; it never invokes startup on a cancelled result.
+
+The home parses one bounded schema-1 inventory, rejects ambiguous provider/model
+identities, and offers retry on unreadable results. `interactive-child.js`
+uses a dedicated process group only for captured read-only inventory work,
+with an aggregate byte/time limit and cooperative cancellation; inherited
+interactive launches retain their terminal and normal provider cleanup.
+The home re-reads paid fallback before each new operation, and Continue uses
+the exact displayed target/model snapshot or refreshes when it has changed.
+A signalled child is a nonzero operation, not a successful launch.
+
+The retired checkout-only `bin/openrouter-models` forwards to the canonical
+catalog command and planner, with the current provider's binding and blocked
+models. An existing raw legacy cache is accepted only as a bounded, labeled
+stale directory hint for the unchanged official public binding, before any
+canonical cache exists; it is never published as scoped data or used for
+saved context/output limits. Force refresh always uses canonical transport.
+
 ## Persistent model and target state
 
 `state-schema.js` defines the bounded, model-bound data formats and
@@ -108,6 +135,11 @@ only for a record that has never been saved in the versioned format. A
 remembered model is resolved with a revision, and planning checks that same
 revision before applying its limits. A browse's automatic write-back guard is
 captured before the picker starts; an explicit later save therefore wins.
+Interactive explicit saves also carry the shown provider selection revision
+through the canonical planner and the locked state commit. A conflict is
+reported as a rejected save, not a successful application. Normal browse
+launches remain bound to their explicitly selected model even when a newer
+default prevents their optional automatic write-back.
 
 The global lock covers default selection, model/context/record publication,
 favorites, recent records and paid-fallback preferences. Node writers stage the

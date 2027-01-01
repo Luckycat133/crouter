@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 // Provider-independent picker. Catalog I/O and normalization live in catalog.js.
-const readline = require('node:readline');
-const {spawnSync} = require('node:child_process');
-const {catalogOptions, loadCatalog, safeId, isFree, fmtPrice} = require('../lib/catalog.js');
+const {runOperation}=require('../lib/interactive-child.js');
+const {catalogOptions, loadCatalog, safeId, isFree} = require('../lib/catalog.js');
 const {accountLiveEnabled, loadAccountLiveCatalog} = require('../lib/account-live-catalog.js');
 
 function parseArgs(args) {
@@ -31,104 +30,8 @@ function parseArgs(args) {
 }
 const {statePaths, current, saveSelection} = require('../lib/model-state.js');
 const {selectionSnapshot,limitsOf}=require('../lib/state-store.js');
-function clean(text) { return String(text).replace(/[\x00-\x1f\x7f-\x9f]/g, ''); }
+const {picker}=require('../lib/model-picker.js');
 
-async function picker(models, provider, selectedId, status,
-  {output = process.stdout, allowSave = false, chooseSource = false, plain = false, favorite, order, initialQuery = '', initialFreeOnly = false} = {}) {
-  return new Promise((resolve) => {
-    const input = process.stdin;
-    let query = initialQuery, freeOnly = initialFreeOnly, notice = '';
-    let finished = false;
-    const priorRaw = input.isRaw || false;
-    const filtered = () => {
-      const search = query.toLowerCase();
-      const rows = models.filter((m) => (!freeOnly || isFree(m)) && `${m.id} ${m.name}`.toLowerCase().includes(search));
-      return order ? rows.sort(order) : rows;
-    };
-    let cursor = Math.max(0, filtered().findIndex((m) => m.id === selectedId));
-    function render() {
-      const list = filtered();
-      cursor = Math.max(0, Math.min(cursor, list.length - 1));
-      const height = Math.max(1, (output.rows || 24) - 7);
-      const width = Math.max(20, output.columns || 80);
-      const top = Math.max(0, cursor - height + 1);
-      output.write('\x1b[2J\x1b[H');
-      output.write(`${clean(provider)}${plain ? '' : ' Model Picker'} · ${list.length} · ${clean(status)}\nFilter: ${clean(query)}\n`);
-      const actions = ['↑↓ 选择', !plain && 'Tab 免费筛选', allowSave ? 'Enter 启动  Ctrl-S 保存为默认' : 'Enter 确认',
-        favorite && 'Ctrl-F 收藏', chooseSource && 'Ctrl-R 选择来源', 'Esc 返回  Ctrl-C 取消'];
-      output.write(actions.filter(Boolean).join('  ') + '\n');
-      if (!plain) output.write('Model ID | Context | Price per 1M tokens\n');
-      if (notice) output.write(clean(notice) + '\n');
-      for (let i = top; i < Math.min(list.length, top + height); i++) {
-        const m = list[i];
-        const context = m.context_length ? String(m.context_length) : '?';
-        const suffix = plain ? '' : ` | ${context} | ${fmtPrice(m)}${m.verification === 'stale-catalog' ? ' · 过期缓存' : ''}${m.detail ? ' · ' + clean(m.detail) : ''}`;
-        const nameWidth = Math.max(8, width - suffix.length - 4);
-        const id = clean(plain ? m.label : (favorite?.has(m) ? '★ ' : '') + m.id);
-        output.write(`${i === cursor ? '> ' : '  '}${id.length > nameWidth ? id.slice(0, nameWidth - 1) + '…' : id}${suffix}\n`);
-      }
-      if (!list.length) output.write(plain ? '没有匹配项。\n' : '没有匹配模型。\n');
-    }
-    function finish(result) {
-      if (finished) return;
-      finished = true;
-      input.removeListener('keypress', onKey);
-      input.removeListener('end', cancel);
-      input.removeListener('error', cancel);
-      for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.removeListener(sig, cancel);
-      process.removeListener('SIGWINCH', render);
-      if (input.isTTY) input.setRawMode(priorRaw);
-      input.pause();
-      output.write('\x1b[?25h\x1b[?1049l');
-      resolve(result);
-    }
-    function cancel() { finish(null); }
-    function onKey(text, key = {}) {
-      if (key.name === 'escape' || (key.ctrl && ['c', 'd'].includes(key.name))) return cancel();
-      const list = filtered();
-      if (key.name === 'return' || key.name === 'enter') { if (list[cursor]) finish(list[cursor]); return; }
-      if (allowSave && key.ctrl && key.name === 's') {
-        if (list[cursor]) finish({...list[cursor], saveDefault: true});
-        return;
-      }
-      if (chooseSource && key.ctrl && key.name === 'r') {
-        finish({chooseSource: true, query, freeOnly, selectedId: list[cursor]?.id});
-        return;
-      }
-      notice = '';
-      if (favorite && key.ctrl && key.name === 'f') {
-        const model = list[cursor];
-        if (model) {
-          try {
-            notice = favorite.toggle(model) ? '已收藏' : '已取消收藏';
-            cursor = filtered().findIndex((m) => m.id === model.id);
-          } catch (error) { notice = error.message; }
-        }
-        render();
-        return;
-      }
-      if (key.name === 'up') cursor = Math.max(0, cursor - 1);
-      else if (key.name === 'down') cursor = Math.min(list.length - 1, cursor + 1);
-      else if (key.name === 'pageup') cursor = Math.max(0, cursor - 10);
-      else if (key.name === 'pagedown') cursor = Math.min(list.length - 1, cursor + 10);
-      else if (!plain && key.name === 'tab') { freeOnly = !freeOnly; cursor = 0; }
-      else if (key.name === 'backspace') { query = [...query].slice(0, -1).join(''); cursor = 0; }
-      else if (!key.ctrl && !key.meta && text && !/[\x00-\x1f\x7f]/.test(text)) { query += text; cursor = 0; }
-      render();
-    }
-    readline.emitKeypressEvents(input);
-    input.on('keypress', onKey);
-    input.once('end', cancel);
-    input.once('error', cancel);
-    for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(sig, cancel);
-    process.on('SIGWINCH', render);
-    output.write('\x1b[?1049h\x1b[?25l');
-    if (input.isTTY) input.setRawMode(true);
-    input.resume();
-    render();
-    if (input.readableEnded || input.destroyed) cancel();
-  });
-}
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (['help', 'h'].includes(args.action)) {
@@ -141,23 +44,26 @@ async function main() {
   if (!args.action && !args.force && !process.stdout.isTTY) throw new Error('stdout is not a TTY; use --list or --set');
   // Standalone saves cannot turn a remote directory's account-scoped limits
   // into permanent local limits or overwrite a newer explicit selection.
-  const standaloneSave=!process.env.CR_APPLY_SELECTION&&(!args.action&&!args.force||args.action==='set');
-  const saved=standaloneSave?selectionSnapshot(paths):null;
+  const willSave=(!args.action&&!args.force)||args.action==='set';
+  const saved=willSave?selectionSnapshot(paths):null;
   const options = catalogOptions(process.env, process.env.CR_CATALOG_TOKEN ?? process.env.CR_API_KEY);
   if(options.invalidBinding&&!accountLiveEnabled(process.env))console.error(`${args.provider}: invalid catalog binding; using declared models`);
   const controller = new AbortController();
   const abort = () => controller.abort();
-  process.once('SIGINT', abort); process.once('SIGTERM', abort);
+  const signals=['SIGINT','SIGTERM','SIGHUP'];
+  for(const sig of signals)process.once(sig,abort);
   let result;
   try {
-    result = accountLiveEnabled(process.env)
+    const hint=(args.provider==='openrouter'&&!args.force&&process.env.CR_LEGACY_OPENROUTER_PICKER==='1')
+      ?require('../lib/openrouter-tui.js').legacyCatalogHint(options,paths):null;
+    result = hint || (accountLiveEnabled(process.env)
       ? await loadAccountLiveCatalog(process.env, {signal: controller.signal})
       : await loadCatalog({...options, provider: args.provider, staticModels: (process.env.CR_STATIC_MODELS || '').split(/\s+/).filter(Boolean), cacheFile: paths.cache,
-        force: args.force, signal: controller.signal});
+        force: args.force, signal: controller.signal}));
   } catch (e) {
     if (controller.signal.aborted) { console.log('Cancelled.'); process.exitCode = 2; return; }
     throw e;
-  } finally { process.removeListener('SIGINT', abort); process.removeListener('SIGTERM', abort); }
+  } finally { for(const sig of signals)process.removeListener(sig,abort); }
   if (controller.signal.aborted) { console.log('Cancelled.'); process.exitCode = 2; return; }
   if(result.cache_write_failed)console.error(`${args.provider}: catalog cache could not be saved`);
   const blocked = new Set((process.env.CR_MODEL_BLOCKED || '').split(/\s+/));
@@ -180,7 +86,7 @@ async function main() {
     if (!model) throw new Error('model is not in this catalog; refresh or configure an explicit model');
   } else {
     const output = args.action === 'pick' ? process.stderr : process.stdout;
-    model = await picker(result.models, args.provider, current(paths), `${result.source}${result.stale ? ' · 过期缓存' : ''}`, {output});
+    model = await picker(result.models, args.provider, saved?saved.model:current(paths), `${result.source}${result.stale ? ' · 过期缓存' : ''}`, {output});
   }
   if (!model) {
     if (args.action !== 'pick') console.log('Cancelled.');
@@ -194,10 +100,11 @@ async function main() {
     delete env.CR_APPLY_SELECTION;
     delete env.CR_API_KEY;
     delete env.CR_CATALOG_TOKEN;
+    delete env.CR_LEGACY_OPENROUTER_PICKER;
+    env.CROUTER_EXPECTED_SELECTION_REVISION=saved.revision;
     if(localProfiles)env.CROUTER_EXPECTED_LOCAL_PROFILE_REVISION=process.env.CR_LOCAL_PROFILE_REVISION;
-    const child = spawnSync(process.env.CR_APPLY_SELECTION, [args.provider, '--model', model.id, '--apply-only'], {stdio: 'inherit', env});
-    if (child.error) throw child.error;
-    process.exitCode = child.status ?? 1;
+    const child = await runOperation(process.env.CR_APPLY_SELECTION, [args.provider, '--model', model.id, '--apply-only'], {env});
+    process.exitCode = child.code;
     return;
   }
   // With no canonical provider planner we can preserve an existing exact

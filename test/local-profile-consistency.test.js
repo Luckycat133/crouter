@@ -51,11 +51,16 @@ if(repo&&repo.includes('crouter-profile-consistency-')&&file&&file.includes('cro
    if(fault==='restrictive-umask')process.umask(0o277);
  }
  if(process.argv[1]===path.join(repo,'bin','crouter-models')&&fault==='replace-before-apply'){
-   const children=require('node:child_process'),spawn=children.spawnSync;
-   children.spawnSync=function(cmd,args){
-     if(!used&&cmd===path.join(repo,'bin','crouter')&&args.includes('--apply-only')){used=true;mutateProfile('replace-profile');}
-     return spawn.apply(this,arguments);
-   };
+   const children=require('node:child_process');
+   // The catalog's cancellable child now uses spawn. Preserve the same
+   // deterministic interleaving at actual dispatch (also test old sync path).
+   for(const name of ['spawn','spawnSync']){
+     const spawn=children[name];
+     children[name]=function(cmd,args){
+       if(!used&&cmd===path.join(repo,'bin','crouter')&&Array.isArray(args)&&args.includes('--apply-only')){used=true;mutateProfile('replace-profile');}
+       return spawn.apply(this,arguments);
+     };
+   }
  }
  if(process.argv[1]===route){
    if(process.argv[2]==='combine'){

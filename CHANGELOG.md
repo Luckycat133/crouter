@@ -10,6 +10,7 @@ All notable changes to this local setup are documented in this file.
 
 ### Changed
 
+- Unify the interactive home, model/source picker and checkout-only OpenRouter compatibility path. Treat bracketed paste as text, bound and restore terminal input/child operations, validate inventory snapshots, and reject stale explicit saves or invisible changes to the displayed Continue target. Reuse the scoped public catalog; legacy cache hints never provide launch authority.
 - Harden the native oMLX provider, directory and telemetry lifecycle: exact loopback metadata binding and elapsed startup deadlines, checked owned-child/port reservations, final producer-log drain, request/UID-aware log attribution, rotation-safe JSONL dedup and time-weighted observed power windows. Preserve the native hardware interfaces; ambiguous or missing measurements stay unknown.
 - Unify local adapter protocol validation across MLX/OpenAI request history, JSON and SSE completions, tool identity/selection policy and loop detection. Reject unsupported token counting without dispatch, preserve exact native Ollama operation boundaries, validated usage and model identity, media budgets, and the existing stream/runtime limits.
 - Unify local model registration, bounded registry publication, catalog/home/unified metadata and direct selection on a checked profile revision. Explicit registered IDs retain their own endpoints, caps and tier identity without borrowing legacy preset settings.
