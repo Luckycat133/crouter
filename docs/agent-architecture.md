@@ -337,7 +337,63 @@ Request bodies buffered for routing or translation (gateway, keypool, MLX and Ol
 
 The two heartbeat adapters share a bounded SSE/non-SSE body reader. Classification uses the bytes, not the Content-Type label, and recognizes actual event fields or comments; valid mislabeled streams still work. A non-SSE diagnostic (JSON errors, malformed or wrong-protocol responses) produces one terminal SSE error without inventing a model message or splicing raw body text into an event. Actual HTTP errors handled by the adapters preserve the known status, type, complete diagnostic and Retry-After when headers have not already been committed. Both actual and embedded diagnostics are limited to 1 MiB and, once an error or non-event diagnostic has started, five seconds; overflowing or stalled diagnostics release their upstream. Silence during normal generation and a plausible split SSE prefix are not subject to that diagnostic deadline. With heartbeat HTTP 200 already committed, a logical status is represented in the error event; HTTP status and Retry-After cannot be retroactively changed. Valid native SSE bytes and ordinary non-streaming Ollama responses still pass through unchanged. Native terminal events remain the upstream's responsibility.
 
-MLX/OpenAI response translation shares tool-argument validation across JSON and SSE. Incremental SSE parsing retains at most a 16 MiB event frame, accepts split UTF-8/CRLF and legacy batched JSON data lines, and cannot replay a packet after a consumer failure. `[DONE]` ends generation promptly even if the upstream transport remains open; a missing generation or malformed packet fails closed rather than fabricating successful completion. Without the sentinel, only an actual finish reason permits success. The pending tool batch is bounded to 1,024 calls and 16 MiB of cumulative retained ID/name/argument bytes, with coalesced fragments. Completed tools must contain valid JSON objects (omitted or empty arguments remain compatible for parameterless tools). A malformed or over-limit batch returns a JSON 502 or terminal SSE error without exposing any tool-use block from that failed batch; explicit token-limit termination remains `max_tokens` with incomplete arguments represented by empty input. Valid argument fragments and tool order are preserved.
+Both local adapters use exact Messages operation matching in
+`local-message-protocol.js` (including query strings). The OpenAI Chat
+Completions adapter supports `POST /v1/messages`, not token counting:
+`/v1/messages/count_tokens` and other unsupported operations return 404
+without dispatching inference. Ollama retains native token counting and other
+operations; it normalizes only Messages and count requests, starts an SSE
+heartbeat only for streaming generation, and preserves malformed native
+payloads for native validation rather than inventing a valid request.
+The MLX model policy is a listener configuration snapshot. A variable-model
+deployment reports the selected public model; a pinned upstream path remains
+a deployment alias for the configured public identity.
+
+`anthropic-openai-request.js` converts Anthropic history as a sequence.
+Explicit system text and folded system turns survive the conversion.
+A tool result must bind to one pending call from its assistant batch, and
+all calls must be resolved before a new instruction; resolved IDs may recur
+in distinct earlier batches. Failed results keep their error status in
+the model-visible text. Tool-result media remains a following user message
+after the entire tool batch for local vision compatibility. Unsupported
+roles, content, tool declarations, or unbound tool choices fail before any
+upstream request; opaque redacted thinking is not exposed as plaintext.
+The image RGB budget continues to favor recent images, including tool-result
+media, with bounded binary headers for both base64 and percent-encoded data
+URLs. Unknown image dimensions retain the existing fallback estimate and
+are not a guarantee of actual decoded memory.
+
+MLX/OpenAI JSON and SSE translation share completion and tool-batch
+validation in `anthropic-openai-response.js` and
+`anthropic-openai-tools.js`. One compatible completion choice is expected;
+unsupported finish reasons, contradictory tool identities, post-finish
+generation and invalid token measurements are errors, not `end_turn`.
+Partial usage reports merge by field rather than erasing prior measurements.
+Both transports bound a tool batch to 1,024 calls and 16 MiB of ID/name/
+argument bytes; streaming fragments coalesce at explicit or unambiguous
+indices. Missing engine IDs get unique response-local identifiers, never
+reused block-index names. Completed tools require JSON-object arguments
+with representable numbers; empty/omitted arguments remain compatible for
+parameterless tools. Non-finite or unsafe integer tool data is rejected
+rather than silently rounded. Explicit tool sets, named/required/none
+choices, and single-call requests are checked again at output commit;
+legacy requests omitting tool declarations keep their previous compatibility.
+An invalid or over-limit batch returns JSON 502 or one terminal SSE error
+without exposing a tool-use block from that failed batch. Explicit token-limit
+termination remains `max_tokens` with incomplete arguments represented by
+empty input and incomplete identities omitted. Valid argument fragments
+and tool ordering are retained.
+
+Incremental SSE parsing still retains at most a 16 MiB event frame, accepts
+split UTF-8/CRLF and legacy batched JSON data lines, and cannot replay a packet
+after a consumer failure. `[DONE]` ends generation promptly even if the
+upstream transport remains open; without the sentinel, only a validated
+finish reason permits success. The loop guard compares only adjacent,
+single-call/single-result turns with the exact tool arguments, result and
+error state. Parallel batches, stale cross-turn references, new instructions
+and media do not establish a loop. Its three-turn nudge copies only the
+changed result (preserving text-block metadata), and its five-turn local
+stop and opt-out remain unchanged.
 
 ## Model context metadata
 

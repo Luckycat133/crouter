@@ -1089,6 +1089,17 @@ Use `qwen3.6-hauhau:35b-a3b-q4_k_p` for the direct Ollama GGUF route.
 Removing this crouter integration does not uninstall the Songe application
 or remove its models or data.
 
+The local Anthropic-to-OpenAI adapter (including MLX, llama.cpp and Songe
+routes) translates generation requests, not token counting. An unsupported
+`/v1/messages/count_tokens` request returns 404 without running the model.
+Tool results must refer to the matching assistant calls; invalid or
+unsupported conversation blocks and invalid completion tool batches fail
+explicitly rather than silently dropping instructions or inventing tool use.
+The adapter preserves native defaults where configured and checks explicit
+tool-selection constraints before returning an executable tool batch.
+Ollama's native token-counting and non-generation request paths remain
+native; only streaming Messages requests use the heartbeat event stream.
+
 An explicitly selected `qwen3.8-27b` retains the MLX adapter at port 11436,
 `max` effort and its 262,144-token cap. That preset expects an OpenAI-compatible MLX
 server at `10.211.55.2:18080` by default (the existing local VM setup). Set

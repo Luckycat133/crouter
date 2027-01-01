@@ -109,6 +109,7 @@ test('toOpenAI drops oldest images first including tool_result images and collap
   const req = {
     model: 'qwen3.8-27b',
     messages: [
+      {role: 'assistant', content: [{type: 'tool_use', id: 'call_1', name: 'Read', input: {}}]},
       {
         role: 'user',
         content: [
