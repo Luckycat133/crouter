@@ -299,26 +299,3 @@ cmd_logs_tail() {
   [ -n "$_found" ] || die "no log file for provider '$_p' under $_ld"
   info "tailing $_found (Ctrl-C to exit)"; tail -n 50 -F "$_found"
 }
-cmd_uninstall() {
-  _yes=0
-  while [ $# -gt 0 ]; do
-    case $1 in -y|--yes) _yes=1; shift ;; -h|--help) info 'usage: crouter uninstall [-y]'; return 0 ;; *) die "uninstall: unknown argument '$1'" ;; esac
-  done
-  _dir=${INSTALL_DIR:-$HOME/.local/bin}
-  if [ "$_yes" -eq 0 ]; then
-    if command -v _confirm_tty >/dev/null 2>&1; then
-      _confirm_tty "remove crouter from $_dir? [y/N] " || return 0
-    else
-      printf 'remove crouter from %s? [y/N] ' "$_dir" >/dev/tty
-      _ans=; IFS= read -r _ans </dev/tty || _ans=
-      case $_ans in y|Y|yes|YES) ;; *) info aborted; return 0 ;; esac
-    fi
-  fi
-  _shortcut=$_dir/crouter
-  if [ -L "$_shortcut" ]; then
-    case $(readlink "$_shortcut" 2>/dev/null) in
-      "$ROOT_DIR/bin/crouter") rm -f "$_shortcut" && info "removed $_shortcut" ;;
-      *) info "skipped non-crouter symlink: $_shortcut" ;;
-    esac
-  elif [ -e "$_shortcut" ]; then info "skipped non-crouter file: $_shortcut"; fi
-}

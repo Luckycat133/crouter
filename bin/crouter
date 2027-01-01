@@ -32,16 +32,51 @@
 #   crouter <command> --help              Command usage
 #
 set -u
-SELF=$0
-while [ -h "$SELF" ]; do
-  self_dir=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)
-  link=$(readlink "$SELF")
+die() { printf 'crouter: %s\n' "$*" >&2; exit 1; }
+# Bootstrap before loading the repository helpers. A bounded chain and
+# physical parent directory support moved checkouts and relative links.
+case $0 in /*) SELF=$0 ;; *) SELF=$(pwd -P)/$0 ;; esac
+_self_hops=0
+_self_seen='
+'
+while [ -L "$SELF" ]; do
+  _self_hops=$((_self_hops+1)); [ "$_self_hops" -le 40 ] || die 'crouter executable symlink loop'
+  self_dir=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd -P) || die 'cannot locate crouter executable'
+  SELF=$self_dir/${SELF##*/}
+  case $_self_seen in *"
+$SELF
+"*) die 'crouter executable symlink loop' ;; esac
+  _self_seen="$_self_seen$SELF
+"
+  link=$(readlink "$SELF"; _self_rc=$?; printf x; exit "$_self_rc") || die 'cannot read crouter executable link'
+  link=${link%x}
+  link=${link%'
+'}
+  case $link in ''|*'
+'*) die 'invalid crouter executable link' ;; esac
   case $link in /*) SELF=$link ;; *) SELF=$self_dir/$link ;; esac
 done
-BIN_DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd -P)
-ROOT_DIR=$(CDPATH= cd -- "$BIN_DIR/.." && pwd -P)
+BIN_DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd -P) || die 'cannot locate crouter executable directory'
+SELF=$BIN_DIR/${SELF##*/}
+[ -f "$SELF" ] || die 'crouter executable is not a regular file'
+ROOT_DIR=$(CDPATH= cd -- "$BIN_DIR/.." && pwd -P) || die 'cannot locate crouter checkout'
 PROVIDERS_DIR=$ROOT_DIR/providers
 LIB_DIR=$ROOT_DIR/lib
+case $0 in /*) CROUTER_INVOKED_PATH=$0 ;; *) CROUTER_INVOKED_PATH=$(pwd -P)/$0 ;; esac
+CROUTER_INVOKED_INSTALL_DIR=${INSTALL_DIR:-}
+check_claude_binary() {
+  if crouter_native_file "$CLAUDE_BIN"; then
+    case $CLAUDE_BIN in /*) ;; *) CLAUDE_BIN=$(pwd -P)/$CLAUDE_BIN ;; esac
+    return 0
+  else _ccb_rc=$?; fi
+  if [ "$_ccb_rc" -eq 126 ]; then
+    die 'CLAUDE_BIN resolves to crouter itself; set it to the real Claude executable'
+  fi
+  die 'claude binary not found or not an executable regular file; set CLAUDE_BIN in config.sh'
+}
+crouter_load_configuration() {
+  crouter_source_pair "$ROOT_DIR/.state/migration-env.sh" "$ROOT_DIR/config.sh" || die 'cannot load configuration'
+}
 
 # A deliberately installed optional claude wrapper routes only a real provider
 # name. Every other argument belongs to the actual Claude CLI, not crouter.
@@ -66,6 +101,33 @@ if [ "${1:-}" = migrate ]; then
   _migration_node=${NODE_BIN:-$(command -v node 2>/dev/null || true)}
   [ -n "$_migration_node" ] || { printf 'crouter: migration requires Node.js\n' >&2; exit 1; }
   exec "$_migration_node" "$LIB_DIR/device-migration.js" "$ROOT_DIR" "$@"
+fi
+# State recovery and migration intentionally keep their data-only closure.
+# Shared executable/config identities are needed for subsequent native,
+# installation and provider commands, never to inspect a migration archive.
+. "$LIB_DIR/path-identity.sh" || die 'missing path identity helper'
+. "$LIB_DIR/config-load.sh" || die 'missing config loader'
+if [ "${1:-}" = uninstall ]; then
+  . "$LIB_DIR/install-state.sh" || die 'missing install ownership helper'
+  shift
+  crouter_uninstall "$@"
+  exit $?
+fi
+if [ "${1:-}" = claude ]; then
+  shift
+  CLAUDE_BIN=$(
+    VERSION=
+    [ -r "$ROOT_DIR/VERSION" ] && IFS= read -r VERSION < "$ROOT_DIR/VERSION" 2>/dev/null || true
+    VERSION=${VERSION:-unknown}
+    CLAUDE_BIN=${CLAUDE_BIN:-} LOG_DIR=${LOG_DIR:-$ROOT_DIR/logs} STATE_DIR=${STATE_DIR:-$ROOT_DIR/.state}
+    # The user-selected binary still comes from checked config, but the
+    # native child receives the original caller environment, not router exports.
+    crouter_load_configuration >/dev/null
+    [ -n "$CLAUDE_BIN" ] || CLAUDE_BIN=$(command -v claude 2>/dev/null || true)
+    printf '%s' "$CLAUDE_BIN"
+  ) || exit 1
+  check_claude_binary
+  exec "$CLAUDE_BIN" "$@"
 fi
 if [ "${1:-}" = app ]; then
   . "$LIB_DIR/native-apps.sh"
@@ -92,38 +154,7 @@ VERSION=${VERSION:-unknown}
 CLAUDE_BIN=${CLAUDE_BIN:-}
 LOG_DIR=${LOG_DIR:-$ROOT_DIR/logs}
 STATE_DIR=${STATE_DIR:-$ROOT_DIR/.state}
-crouter_safe_source() {
-  _src_file=$1
-  [ -r "$_src_file" ] || return 0
-  [ ! -L "$_src_file" ] || die "refusing symlinked config file: $_src_file"
-  if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then
-    _src_mode=$(stat -f '%Lp' "$_src_file" 2>/dev/null || true)
-    _src_uid=$(stat -f '%u' "$_src_file" 2>/dev/null || true)
-  else
-    _src_mode=$(stat -c '%a' "$_src_file" 2>/dev/null || true)
-    _src_uid=$(stat -c '%u' "$_src_file" 2>/dev/null || true)
-  fi
-  if [ -n "$_src_uid" ] && command -v id >/dev/null 2>&1; then
-    _cur_uid=$(id -u 2>/dev/null || true)
-    if [ -n "$_cur_uid" ] && [ "$_src_uid" != "$_cur_uid" ] && [ "$_src_uid" != 0 ]; then
-      die "refusing untrusted config owner: $_src_file"
-    fi
-  fi
-  case $_src_mode in
-    *2|*3|*6|*7) die "refusing world-writable config file: $_src_file" ;;
-  esac
-  if { true >&9; } 2>/dev/null; then
-    . "$_src_file"
-    return $?
-  fi
-  exec 9< "$_src_file" || return 0
-  . /dev/fd/9
-  _src_rc=$?
-  exec 9<&-
-  return "$_src_rc"
-}
-crouter_safe_source "$ROOT_DIR/.state/migration-env.sh"
-crouter_safe_source "$ROOT_DIR/config.sh"
+crouter_load_configuration
 # These config paths must agree in the POSIX dispatcher and its Node
 # registry/canonical catalog consumers, even when config.sh assigned them
 # without an explicit export.
@@ -131,7 +162,6 @@ crouter_safe_source "$ROOT_DIR/config.sh"
 [ "${XDG_CONFIG_HOME+x}" != x ] || export XDG_CONFIG_HOME
 if [ -z "$CLAUDE_BIN" ]; then CLAUDE_BIN=$(command -v claude 2>/dev/null || true); fi
 NODE_BIN=${NODE_BIN:-$(command -v node 2>/dev/null || true)}
-die() { printf 'crouter: %s\n' "$*" >&2; exit 1; }
 info() { printf '%s\n' "$*"; }
 usage() { sed -n '/^# Usage:/,/^#$/{s/^# \{0,1\}//;p;}' "$SELF"; }
 usage_list() { info 'usage: crouter list [--all]'; info '       crouter list keys <provider>'; info '       crouter list <provider>'; }
@@ -154,27 +184,6 @@ _PLAN_TOKENS= _PLAN_FIRST_TOKEN= _API_TOKENS= _API_FIRST_TOKEN= _SURFACE_COUNT=0
 _POOL_TOKENS= _POOL_FIRST_TOKEN= _POOL_COUNT=0
 PROVIDER_MCP_CONFIG= PROVIDER_PLUGIN_DIRS= PROVIDER_ASSET_ENV=
 
-# Resolving our optional wrapper as CLAUDE_BIN must fail before any hook runs.
-# Physical-file equality catches a symlink as well as the direct checkout path.
-check_claude_binary() {
-  [ -n "$CLAUDE_BIN" ] && [ -x "$CLAUDE_BIN" ] || die 'claude binary not found; set CLAUDE_BIN in config.sh'
-  _ccb_path=$CLAUDE_BIN _ccb_count=0
-  while [ -L "$_ccb_path" ]; do
-    _ccb_count=$((_ccb_count + 1)); [ "$_ccb_count" -lt 40 ] || die 'Claude executable symlink loop'
-    _ccb_link=$(readlink "$_ccb_path")
-    case $_ccb_link in
-      /*) _ccb_path=$_ccb_link ;;
-      *)
-        case $_ccb_path in
-          */*) _ccb_dir=${_ccb_path%/*}; [ -n "$_ccb_dir" ] || _ccb_dir=/ ;;
-          *) _ccb_dir=. ;;
-        esac
-        _ccb_path=$_ccb_dir/$_ccb_link ;;
-    esac
-  done
-  _ccb_real=$(CDPATH= cd -- "$(dirname -- "$_ccb_path")" && pwd -P)/${_ccb_path##*/}
-  [ "$_ccb_real" != "$BIN_DIR/crouter" ] || die 'CLAUDE_BIN resolves to crouter itself; set it to the real Claude executable'
-}
 crouter_safe_eval() {
   _eval_cmd=$1
   _eval_label=${2:-hook}
@@ -218,7 +227,6 @@ run_pre_start() {
     crouter_safe_eval "$PRE_START" "PRE_START" || die "PRE_START hook failed for '$PROVIDER_NAME'"
   fi
 }
-cmd_claude() { check_claude_binary; exec "$CLAUDE_BIN" "$@"; }
 
 cmd_run() {
   _p=$1; shift
@@ -474,8 +482,6 @@ case $cmd in
       -h|--help) usage_logs ;;
       *) die "logs: unknown argument '$1' (try: crouter logs list|tail)" ;;
     esac ;;
-  uninstall) cmd_uninstall "$@" ;;
-  claude) cmd_claude "$@" ;;
   all) cmd_all "$@" ;;
   *) cmd_run "$cmd" "$@" ;;
 esac

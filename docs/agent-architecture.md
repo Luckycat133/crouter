@@ -98,6 +98,46 @@ terminal signals cannot interrupt a cleanup already in progress, and a refused
 unsafe POST_STOP cannot abort the remaining owned cleanup. Explicit
 native `crouter claude` login remains a transparent independent command.
 
+## Installation, executable identity and configuration
+
+`install.sh` and uninstall use the shell-only `install-state.sh` transaction
+in the physically resolved installation directory. The private
+`.crouter-install.lock` serializes cooperating installers/uninstallers and
+holds the previous shortcut and installer record until the new exact
+publication has been read back. The regular, mode-600
+`.crouter-install-owner` records the installed symlink inode and raw target.
+A valid live crouter checkout may be reinstalled; a dangling link is only
+repairable when that previous record still binds the unchanged symlink.
+Foreign paths or unknown records are not claimed as installer data.
+
+New config bytes are staged under a private checkout directory, then
+published without replacing a present config. Existing trusted config is
+preserved byte-for-byte and is never sourced by the installer. Publication,
+permission adjustment and retirement are tracked by inode; a reported move
+failure after the target was installed still compensates verified owned
+changes. TERM/INT/HUP are deferred through the current mutation/readback
+before rollback. On uncertain compensation, preserve the exact old files and
+lock rather than remove another writer's replacement. Abrupt termination
+and non-cooperative concurrent edits may require manual reconciliation;
+there is no promise of transactional filesystem isolation from other tools.
+
+Uninstall retires only a shortcut resolving to the current checkout and
+its exact matching ownership record. Explicit installation location and an
+actually invoked shortcut are usable without evaluating a user config.
+The direct-checkout default/configured-location compatibility path checks
+the config before reading it as shell code. Neither the installer nor
+uninstall accesses Keychain, starts a native model, or changes saved models.
+
+`path-identity.sh` bounds executable symlink resolution, rejects directories
+and crouter copies/hardlinks as native binaries, and keeps native argv.
+`config-load.sh` validates the migration environment and user config as a
+pair before any source evaluation, checks owner, permissions, file type and
+the identity of the opened file descriptor, and propagates source failure.
+A checked file is still trusted local shell code, not sandboxed input.
+The direct native Claude command selects the real binary from config in a
+subshell; the executed native CLI keeps the original caller's auth and
+environment instead of inheriting router configuration exports.
+
 ## Interactive selection and terminal ownership
 
 `lib/model-picker.js` owns model/source and line-menu input. Bracketed paste

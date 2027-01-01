@@ -21,12 +21,14 @@ native_app_resolve() {
     _crouter_native_path=$CLAUDE_BIN
   else
     _crouter_native_path=$(command -v "$_crouter_native_command" 2>/dev/null) || _crouter_native_path=
-    if { [ -z "$_crouter_native_path" ] || [ ! -f "$_crouter_native_path" ] || [ ! -x "$_crouter_native_path" ]; } &&
+    if { [ -z "$_crouter_native_path" ] || ! crouter_native_file "$_crouter_native_path"; } &&
        [ "$1" = cursor ]; then
       _crouter_native_path=$(command -v cursor-agent 2>/dev/null) || _crouter_native_path=
     fi
   fi
   [ -f "$_crouter_native_path" ] && [ -x "$_crouter_native_path" ] || return 127
+  crouter_native_file "$_crouter_native_path" || return $?
+  case $_crouter_native_path in /*) ;; *) _crouter_native_path=$(pwd -P)/$_crouter_native_path ;; esac
   printf '%s\n' "$_crouter_native_path"
 }
 

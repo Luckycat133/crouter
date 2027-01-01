@@ -13,9 +13,10 @@ trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 
 FAKE_ROOT="$TMP_DIR/repo"
 INSTALL_DIR="$TMP_DIR/bin"
-mkdir -p "$FAKE_ROOT/bin" "$FAKE_ROOT/providers" "$INSTALL_DIR"
+mkdir -p "$FAKE_ROOT/bin" "$FAKE_ROOT/providers" "$FAKE_ROOT/lib" "$INSTALL_DIR"
 cp "$ROOT_DIR/install.sh" "$ROOT_DIR/config.example.sh" "$ROOT_DIR/VERSION" "$FAKE_ROOT/"
 cp "$ROOT_DIR/bin/crouter" "$FAKE_ROOT/bin/"
+cp "$ROOT_DIR/lib/path-identity.sh" "$ROOT_DIR/lib/config-load.sh" "$ROOT_DIR/lib/install-state.sh" "$FAKE_ROOT/lib/"
 printf 'PROVIDER_NAME="demo"\nBASE_URL="https://example.invalid"\nMODEL="demo"\n' \
   > "$FAKE_ROOT/providers/demo.sh"
 printf 'user command\n' > "$INSTALL_DIR/crouter"

@@ -45,3 +45,8 @@ providers/*.local.sh
 .ruff_cache/
 __pycache__/
 *.py[cod]
+
+# Private installation staging and ownership metadata
+.crouter-config-stage.*/
+.crouter-install.lock/
+.crouter-install-owner

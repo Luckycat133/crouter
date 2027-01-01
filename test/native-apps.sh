@@ -81,7 +81,7 @@ printf '%s\n' "$_list" | grep -Eq '^cursor +cursor-agent +available$'
 FAKE_ROOT="$TMP_DIR/fake-root"
 mkdir -p "$FAKE_ROOT/bin" "$FAKE_ROOT/lib"
 cp "$ROOT_DIR/bin/crouter" "$FAKE_ROOT/bin/crouter"
-cp "$ROOT_DIR/lib/native-apps.sh" "$FAKE_ROOT/lib/native-apps.sh"
+cp "$ROOT_DIR/lib/native-apps.sh" "$ROOT_DIR/lib/path-identity.sh" "$ROOT_DIR/lib/config-load.sh" "$FAKE_ROOT/lib/"
 cat > "$FAKE_ROOT/config.sh" <<'EOF'
 printf 'sourced\n' > "$APP_CAPTURE_DIR/config-sourced"
 export ANTHROPIC_BASE_URL=https://wrong-provider.invalid

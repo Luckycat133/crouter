@@ -58,9 +58,24 @@ crouter list
 
 The installer creates only the `crouter` command. Providers are launched with
 `crouter <provider>` (or `claude <provider>` when this script is invoked under
-the name `claude`). Re-run it after moving the repository. `crouter uninstall -y`
-removes the `crouter` shortcut owned by this checkout and preserves other files
-and links.
+the name `claude`). Set `INSTALL_DIR` to install into a custom directory;
+the default is `~/.local/bin`.
+
+Install and uninstall use a private per-directory transaction lock and an
+ownership record beside the shortcut. Re-running the installer can repair an
+unchanged, recorded shortcut after moving the checkout. An older dangling
+shortcut whose ownership cannot be verified is left for you to inspect, not
+overwritten. Existing unrelated files and links are preserved. A failed
+publication rolls back its verified changes; if an outside modification
+prevents safe rollback, the private backup and lock are retained for inspection.
+Do not remove an interrupted lock until its saved files and previous shortcut
+have been reconciled.
+
+`crouter uninstall -y` removes only the shortcut resolving to this checkout
+and its matching installer record, not user configuration or model files.
+An explicit `INSTALL_DIR` wins; otherwise the invoked installed shortcut's
+directory is used. A direct checkout invocation can use the existing default
+or a checked, configured install directory.
 
 Requirements:
 
@@ -70,8 +85,13 @@ Requirements:
 - macOS Keychain's `security` command when using Keychain credentials
 - `uvx` only for the MiniMax Token Plan MCP
 
-`config.sh` is optional and gitignored. Copy `config.example.sh` when local
-overrides are needed.
+`config.sh` is optional and gitignored. The installer creates a checked
+mode-600 copy of `config.example.sh` only when no config exists; it never
+sources or overwrites an existing config. The launcher checks both its
+migration environment and user config before executing either, rejecting
+linked, nonregular, untrusted-owner, world-writable, or changed files.
+`crouter claude` honors the configured real Claude binary but keeps the
+caller's native login environment, not router configuration exports.
 
 To disable a provider locally, add its exact name to the space-separated list in
 `config.sh`:
