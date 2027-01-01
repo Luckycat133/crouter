@@ -209,9 +209,19 @@ cp "$FAKE_PROVIDERS_DIR/demo.sh" "$FAKE_ROOT/providers/demo.sh"
 printf '0.4.0\n' > "$FAKE_ROOT/VERSION"
 
 # Stub keypool-proxy so start_keypool doesn't try to spawn node.
+REAL_NODE=$(command -v node 2>/dev/null || true)
 mkdir -p "$FAKE_BIN"
-cat > "$FAKE_BIN/node" << 'EOF'
+cat > "$FAKE_BIN/node" << EOF
 #!/bin/sh
+case "\${1:-}" in
+  *keypool-proxy*)
+    echo "KEYPOOL_LISTENING_PORT=18765"
+    exit 0
+    ;;
+esac
+if [ -n "$REAL_NODE" ] && [ -x "$REAL_NODE" ]; then
+  exec "$REAL_NODE" "\$@"
+fi
 echo "KEYPOOL_LISTENING_PORT=18765"
 exit 0
 EOF
