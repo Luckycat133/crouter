@@ -406,7 +406,35 @@ catalog freshness, including the standalone legacy picker.
 
 `bin/gateway` serves `/v1/models` and routes authenticated `/v1/messages` by the first `<provider>/` model segment. Routes contain `prefix`, `auth_mode`, `candidates[]` and `models`. Default selection prefers configured Anthropic API, then credentialed remote routes, then unprobed local routes. `lib/proxy-common.js`, `route-build.js` and `provider-assets.js` hold shared primitives and JSON construction.
 
-Bonsai unified routes use the direct launcher’s side-effect-free model plan: the legacy model and alias use port 11438; the exact 2.5 model uses 11439. Explicit configured candidate URLs retain precedence. An unavailable 2.5 adapter cannot use the legacy candidate as fallback; the unified command does not start local model services. For implicit Bonsai 2.5 loopback candidates, the gateway requires the connected server socket to belong to the current OS user before sending HTTP; unverified sockets receive no request. Explicit URL/auth bindings are unchanged. The direct Bonsai 2.5 launcher checks the native listener’s OS owner and model at startup before attaching its adapter; an unverified native listener is not reused or stopped. A newly started adapter must also be attributable to the process created by the current session before Claude starts.
+The unified gateway resolves one actual transport target, model mapping and
+candidate cooldown per attempt. A configured exact model endpoint takes
+precedence over the implicit base; the HTTP request and any raw peer proof
+must use that same target. Literal advertised model IDs such as `constructor`
+are ordinary own keys in an endpoint Map, not permission to fall through to
+another model. IPv6 loopback URLs retain normal bracketed URL metadata but
+use an unbracketed socket hostname. Authentication and authorized fallback
+mappings remain bound to their candidates.
+
+Bonsai's implicit 2.5 preset uses port 11439. Registered or explicitly
+configured exact local endpoints retain precedence; a different endpoint
+never borrows the implicit base socket's ownership proof, while an alias of
+the same guarded socket retains that check. Explicit URL/auth bindings are
+unchanged. The unified command does not start local model services or
+invent private runtime leases for external endpoints.
+
+For the implicit guarded socket, `gateway-local-peer.js` proves the actual
+connected reverse loopback tuple and current OS user before attaching an
+HTTP writer. It inspects each new socket with fresh `lsof` evidence, never a
+cached port transcript. The original four simultaneous inspectors and two
+500-ms probes / 25-ms retry are retained; up to 64 live verification
+admissions include queue residence and raw dial in the existing 1025-ms
+proof budget. Waiting clients open no native socket. Cancellation or timeout
+stops only the owned inspection subprocess and retains its physical permit
+until actual close; a late socket is destroyed. Missing PATH discovery can
+use system `lsof`, but a failed or ambiguous inspection sends no HTTP. This
+is current-user ownership for an external endpoint, not a private process
+birth/lease claim. The direct Bonsai 2.5 launcher retains its existing native
+and adapter startup/cleanup contracts.
 
 `crouter all` switches model traffic only and defaults to a strict empty MCP profile. Native Claude login, Bedrock/Vertex/Foundry and provider session assets require direct launches. `all --check` checks configured structure and credential discovery; it neither proves live entitlement nor starts local providers.
 

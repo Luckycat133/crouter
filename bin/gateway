@@ -35,20 +35,19 @@
 
 'use strict';
 const http = require('http');
-const net = require('node:net');
 const https = require('https');
 const fs = require('fs');
 const { setTimeout: delay } = require('timers/promises');
 const {
-  candidateModel,
+  dispatchForModel,
   handleModels,
-  ownsLocalPeer,
   parseRoutes,
   buildHeaders,
   rejectUnauthorized,
   routeByModel,
   runCandidateChain,
 } = require('../lib/gateway-helpers.js');
+const {prepareLocalPeer}=require('../lib/gateway-local-peer.js');
 const {
   applyAuth,
   createCandidateCooldown,
@@ -171,8 +170,8 @@ function handleMessage(clientReq, clientRes) {
     // times before failing over, so transient glitches don't immediately break
     // the request. 401/402/403/429 mean the candidate is exhausted: fail over
     // immediately without retrying.
-    const endpoint = route._modelEndpoints.get(realModel);
-    const cooldown = (endpoint || route)._candidateCooldown;
+    const dispatch=dispatchForModel(route,realModel);
+    const cooldown=dispatch.cooldown;
     const {order: candidateOrder, retryAfterSeconds} = cooldown.select();
     if (!candidateOrder.length) {
       writeCooldownResponse(clientRes, retryAfterSeconds);
@@ -197,17 +196,16 @@ function handleMessage(clientReq, clientRes) {
           return;
         }
         signal.addEventListener('abort', onAbort, { once: true });
-        const cand = route.candidates[candidateIndex];
+        const selected=dispatch.candidates[candidateIndex],cand=selected.candidate,target=selected.target;
         const observedCooldown = cooldown.generation(candidateIndex);
         // A surface may expose a provider-specific model for the same logical
         // route (for example a plan router versus a pay-as-you-go model ID).
-        parsed.model = candidateModel(cand, realModel);
+        parsed.model = selected.model;
         const newBody = Buffer.from(JSON.stringify(parsed), 'utf8');
         const headers = buildHeaders(cand, clientReq, forwardHeaders, applyAuth);
         // The model prefix rewrite changes the UTF-8 body length. Native
         // Messages servers such as Splash reject chunked request bodies.
         headers['content-length'] = String(newBody.length);
-        const target = endpoint || cand;
         const path = target._pathBase + (clientReq.url || '/');
         const options = {
           protocol: target._proto,
@@ -230,74 +228,63 @@ function handleMessage(clientReq, clientRes) {
           cooldown.fail(candidateIndex);
           settle(attempt < MAX_CANDIDATE_RETRIES ? { kind: 'retry' } : { kind: 'failover' });
         }
-        function openUpstream(peer) {
-          if (peer) options.createConnection = () => peer;
-          const up = transport.request(options, (upRes) => {
-            if (!scope.trackResponse(upRes)) {
-              settle({ kind: 'cancelled' });
-              return;
-            }
-            const status = upRes.statusCode;
-            const authFailure = isRetryableStatus(status);
-            const serverError = status >= 500 && status < 600;
-            if (authFailure || serverError) cooldown.fail(candidateIndex, upRes.headers);
-            else cooldown.clear(candidateIndex, observedCooldown);
-            if (serverError && attempt < MAX_CANDIDATE_RETRIES) {
-              settle({ kind: 'retry', delayMs: RETRY_BACKOFF_MS * (attempt + 1) });
-              upRes.destroy(); // rejected body cannot outlive this attempt
-              return;
-            }
-            // These are explicit upstream failures, and nothing has been
-            // committed downstream. Keep the last candidate's status and body.
-            if (hasNextCandidate && (authFailure || serverError)) {
-              settle({ kind: 'failover' });
-              upRes.destroy();
-              return;
-            }
-            settle({ kind: 'response', res: upRes });
-          });
-          scope.trackRequest(up);
-          up.on('error', onUpstreamError);
-          if (newBody.length) up.write(newBody);
-          up.end();
+        function openUpstream(peer=null) {
+          if(stopped()||settled){peer?.destroy();settle({kind:'cancelled'});return;}
+          if(peer&&(peer.destroyed||peer.readableEnded||peer.writableEnded)){
+            peer.destroy();settle({kind:'failover'});return;
+          }
+          // Only the exact proved socket can carry the guarded HTTP writer.
+          // It is private and one-shot; the downstream HTTP connection keeps
+          // its own lifetime independent of the artificial upstream close.
+          const attemptOptions=peer?{...options,createConnection:()=>peer,headers:{...headers,connection:'close'}}:options;
+          let up;
+          try{
+            up = transport.request(attemptOptions, (upRes) => {
+              if (!scope.trackResponse(upRes)) {
+                settle({ kind: 'cancelled' });
+                return;
+              }
+              const status = upRes.statusCode;
+              const authFailure = isRetryableStatus(status);
+              const serverError = status >= 500 && status < 600;
+              if (authFailure || serverError) cooldown.fail(candidateIndex, upRes.headers);
+              else cooldown.clear(candidateIndex, observedCooldown);
+              if (serverError && attempt < MAX_CANDIDATE_RETRIES) {
+                settle({ kind: 'retry', delayMs: RETRY_BACKOFF_MS * (attempt + 1) });
+                upRes.destroy(); // rejected body cannot outlive this attempt
+                return;
+              }
+              // These are explicit upstream failures, and nothing has been
+              // committed downstream. Keep the last candidate's status and body.
+              if (hasNextCandidate && (authFailure || serverError)) {
+                settle({ kind: 'failover' });
+                upRes.destroy();
+                return;
+              }
+              if(peer){delete upRes.headers.connection;delete upRes.headers['keep-alive'];}
+              settle({ kind: 'response', res: upRes });
+            });
+            if(!scope.trackRequest(up)){peer?.destroy();settle({kind:'cancelled'});return;}
+            up.on('error', onUpstreamError);
+            up.end(newBody);
+          }catch(error){up?.destroy();peer?.destroy();onUpstreamError(error);}
         }
-        if (cand.local_owner !== true) {
+        if (!selected.localOwner) {
           openUpstream();
           return;
         }
-
-        // Open a raw socket first. No HTTP parser or writer is allowed to attach
-        // until ownership is proven; neither early headers nor a response sent
-        // by the peer can bypass the gate. Use exactly this socket afterwards.
-        const peer = net.createConnection({host: cand._host, port: cand._port, signal});
-        peer.once('error', onUpstreamError);
-        const prematureClose = () => {
-          if (!settled) settle({kind: stopped() ? 'cancelled' : 'failover'});
-        };
-        peer.once('close', prematureClose);
-        peer.once('connect', async () => {
-          let verified = false;
-          try { verified = await ownsLocalPeer(peer, cand._port, signal); } catch {}
-          if (stopped() || settled || peer.destroyed) {
-            peer.destroy();
-            return;
+        // The bounded external-owner admission owns raw connection setup,
+        // fresh per-socket inspection and late cancellation disposal. It uses
+        // the same actual target as the eventual HTTP request.
+        prepareLocalPeer(target._host,target._port,signal).then(result=>{
+          if(stopped()||settled){result.peer?.destroy();settle({kind:'cancelled'});return;}
+          if(result.kind==='connect-error'){onUpstreamError(result.error);return;}
+          if(result.kind==='cancelled'){settle({kind:'cancelled'});return;}
+          if(result.kind!=='peer'){
+            log('local upstream ownership unverified ('+prefix+')');settle({kind:'failover'});return;
           }
-          if (!verified) {
-            log('local upstream ownership unverified (' + prefix + ')');
-            settle({kind: 'failover'});
-            peer.destroy();
-            return;
-          }
-          peer.removeListener('close', prematureClose);
-          // Keep the raw error handler until HTTP is attached.
-          try {
-            openUpstream(peer);
-            peer.removeListener('error', onUpstreamError);
-          } catch (error) {
-            onUpstreamError(error);
-            peer.destroy();
-          }
-        });
+          openUpstream(result.peer);
+        }).catch(error=>onUpstreamError(error));
       });
     }
     runCandidateChain({

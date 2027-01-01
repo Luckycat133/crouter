@@ -40,7 +40,10 @@ remove another process's lock.
 Registration does not start a backend or prove successful model loading.
 New IDs and their explicit known limits appear in model lists, home/pickers,
 local JSON and unified endpoint metadata. `crouter all` still requires an
-already running endpoint; it gains no per-model cold start.
+already running endpoint; it gains no per-model cold start. Its registered
+exact endpoint is the actual transport destination, not a model label on
+the provider’s implicit base socket. A distinct explicit endpoint does not
+borrow that base socket’s ownership proof.
 
 The full registration shape is:
 
