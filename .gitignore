@@ -50,3 +50,20 @@ __pycache__/
 .crouter-config-stage.*/
 .crouter-install.lock/
 .crouter-install-owner
+
+# Reviewed project hook sources; other agent/claude state remains local.
+!.agents/
+.agents/*
+!.agents/rules/
+!.agents/skills/
+!.agents/SKILLS.md
+!.agents/hooks.json
+!.agents/hooks/
+.agents/hooks/*
+!.agents/hooks/project_context.py
+!.claude/
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
+.claude/hooks/*
+!.claude/hooks/project_context.py
