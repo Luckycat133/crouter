@@ -39,6 +39,9 @@ providers/*.local.sh
 
 # Encrypted device migration archives and rollback packages contain credentials.
 *.crm
+# Same-directory staged migration/credential data may remain after a crash.
+.credential-*
+.migration-*
 .ruff_cache/
 __pycache__/
 *.py[cod]

@@ -10,6 +10,7 @@ All notable changes to this local setup are documented in this file.
 
 ### Changed
 
+- Make encrypted device migration a checked file/credential transaction: bounded and verified rollback backup, preimage and final readback checks, ownership-aware compensation, coherent export/verify snapshots, and lossless environment overlay. Preserve the existing archive format and encryption.
 - Re-export `http-proxy-utils` primitives through `lib/proxy-common.js` and guard `model_map` key lookups in `bin/gateway` and `lib/gateway-helpers.js`.
 - Expand `scripts/check-node-syntax.sh` to cover `test/*.js` and `test/*.test.js` with safe existence guards.
 - Harden `.github/workflows/ci.yml` with least-privilege `permissions: contents: read`, `concurrency`, `timeout-minutes`, `actions/setup-node`, guarded `node --test` / `py_compile` loops, and `python3 -m py_compile lib/*.py test/*.py`.

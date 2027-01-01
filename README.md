@@ -104,8 +104,18 @@ crouter migrate verify ~/crouter.crm
 Migration commands request the same passphrase without terminal echo; use at least
 12 characters. The mode-600 package uses AES-256-GCM with scrypt and includes
 API keys. Keep the passphrase separately from the package. Existing conflicting
-files/keys require one replacement confirmation; an encrypted backup is written
-first and a failed import rolls back the files and Keychain items it touched.
+files/keys require one replacement confirmation. Import snapshots the complete
+destination preimages, writes and reads back an exclusive mode-600 encrypted
+rollback backup (bounded to 16 MiB), then stages private file changes before
+changing native keys. Files and keys are compared again before publication
+and read back before success. A failed import compensates only its own
+verified changes, without replacing a later unrelated edit. If compensation
+cannot be verified, the encrypted backup and private recovery locks remain
+for manual inspection; do not remove those locks blindly. Export and verify
+share the checkout's cooperative credential-writer lock when it exists and
+reject changed file inventories or selected-model state. Other checkouts,
+external Keychain managers, and non-cooperative filesystem editors are not
+a distributed transaction.
 No migration command sources `config.sh`, executes provider code/hooks, starts
 services, or contacts model providers.
 
@@ -130,13 +140,19 @@ a successful normal `crouter add` replaces a fallback with its new Keychain key.
 Older encrypted packages that contain only a remembered model are normalized to
 a model-bound record on import; unrelated destination limits are not reused.
 Local paid-fallback authorization is not transferred by model-state migration.
-Imported environment values are private, shell-quoted data under `.state/`;
-values already exported in the current shell keep precedence.
+Imported environment values are private, shell-quoted data under `.state/`.
+The metadata and generated loader are checked as one record; importing a
+package overlays its environment entries without dropping unrelated values
+already imported on the destination. Values already exported in the current
+shell keep precedence.
 
 `migrate verify` decrypts the package and compares the installed configuration,
 providers, key registries, selection/model state, credential values and imported
-environment metadata without executing imported code. Missing or different
-items produce a nonzero exit and names only, never secret values. Use
+environment metadata/loader without executing imported code. Missing or
+different items, a changed snapshot, or incorrect private file modes produce
+a nonzero exit and names only, never secret values. An archive is not itself
+a valid import destination; its encrypted bytes are never replaced by the
+imported configuration. Use
 `verify --portable` after a portable import to keep verification away from
 Keychain. This checks local recovery, not remote provider/account access; use
 `crouter list` and `crouter doctor <provider>` after reviewing the configuration.

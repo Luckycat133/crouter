@@ -31,10 +31,27 @@ foreign registry/known declared service bindings and unknown existing native
 items, stages bounded mode-600 metadata, verifies native secret and metadata
 readback and reverses only its own installed bytes on failure. A failed native
 command is an attempted mutation, not proof that no credential changed.
-Migration imports share that writer lock and track attempted native writes.
-An interrupted writer or unverifiable compensation leaves the lock intact for
-explicit recovery; unrelated checkouts and external credential managers are
-outside this cooperative lock. Foreign provider declarations are inventoried
+Migration export/verify consume a checked capture of bounded file identities,
+private environment/portable stores, provider inventory and selected state;
+when private credential state exists they share the checkout's writer lock.
+Import retains that lock, stages files in their destination filesystem and
+verifies an exclusive encrypted preimage backup before native mutations.
+`migration-transaction.js` checks destination preimages after confirmation,
+requires exact installed inode/content/mode (including a deletion's absent
+postcondition), and performs final readback across the whole transaction.
+The parent confirmation signal guard stays installed until both writer
+locks retire; a cancelled prompt cannot leave an interrupted writer merely
+because its child exits before the terminal signal is dispatched. Export
+and verify also retain the signal guard until the read lock retires and
+check cancellation before publishing an archive or an all-match result.
+Native writes retain their observed result even when the writer reports
+failure; compensation only replaces that result, not a subsequent unrelated
+value. Files likewise compensate only their published identity. The imported
+environment metadata and canonical loader form one compared pair; unrelated
+destination entries and foreign registry bindings are not silently replaced.
+An interrupted writer or unverifiable compensation leaves the locks and
+backup intact for explicit recovery; unrelated checkouts, external credential
+managers and non-cooperative editors are outside this cooperative lock. Foreign provider declarations are inventoried
 statically without executing other providers; the selected provider's actual
 resolved declarations remain authoritative.
 
@@ -109,8 +126,11 @@ non-cooperative writers are not promised distributed atomicity.
 Migration exports coherent provider selection records and their local limits;
 legacy archives synthesize an authoritative model record and clear stale
 unknown-cap mirrors. Migration acquires the shared user-state lock when
-replacing selections and verifies the imported record as well as mirrors. It
-never transfers the home's paid-fallback approval. Every newly started home
+replacing selections and verifies the imported record as well as mirrors.
+Migration captures the user-state revision across the entire export and
+verification, including external credential reads. An uncertain cross-file
+compensation leaves both recovery barriers; the ordinary Node state-journal
+recovery cannot decide a migration rollback. It never transfers the home's paid-fallback approval. Every newly started home
 child reads the current persisted preference, not an earlier menu snapshot.
 
 `MODEL_SETUP` resolves model-specific service, endpoint, effort, and asset choices without I/O. `bin/crouter` seals model identity, tiers, limits and asset requirements before obtaining credentials. `--plan` prints a redacted view of the same launch configuration.
