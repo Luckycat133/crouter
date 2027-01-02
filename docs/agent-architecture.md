@@ -820,8 +820,20 @@ save-only and catalog operations remain offline. Interactive launch moves
 these same checks into the owned worker; synchronous print/override launches
 retain the original order. Unified mode does not add per-model startup.
 
-The shared Anthropic/OpenAI adapter translates explicit
-`output_config.effort` only for the exact native Bonsai 2.5 and Inkling IDs.
+The shared Anthropic/OpenAI adapter uses one sampler policy for declared
+deployment settings and explicit client parameters. Active numeric legacy
+overrides must be complete finite decimal values; probabilities are in [0,1], top-k
+is a nonnegative safe integer, and output limits are positive integers.
+Legacy deployment/CLI precedence and the 0.7 temperature/65,536 output
+fallbacks remain unchanged. Native-default mode ignores inactive legacy
+overrides and forwards only valid explicit client sampling values; zero is
+distinct from omission. Model-specific signed penalties are left to native
+range policies after the finite-number check.
+
+The adapter translates explicit `output_config.effort` only for the exact
+native Bonsai 2.5 and Inkling IDs. Active deployment effort for these exact
+models uses the same named-level translation, without mapping custom
+vocabularies for an unrelated selected model.
 Bonsai 2.5 accepts `low`, `medium`, `xhigh` (Claude high/max map to `xhigh`);
 Inkling preserves named levels, including `max` which its template maps to
 0.99. Both top-level `reasoning_effort` and template kwargs carry the same
