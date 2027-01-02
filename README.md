@@ -946,19 +946,26 @@ and `models`. Each model has a canonical provider-prefixed `id` (for example,
 `context_length`, `max_output_tokens`, `effort` and `input_modalities` are
 included only when exact model settings or local metadata establish them;
 `effort` is a configured setting, not a list of supported reasoning levels.
-Client output fallback budgets are not reported as model capacities.
+Client output fallback budgets are not reported as model capacities. Declared,
+saved and discovered limits are combined for the exact model; known output
+capacity never exceeds the final context limit. Explicit input modalities
+from different representations of the same canonical model are intersected,
+not widened. Unknown or contradictory modality evidence is omitted.
 
 The export includes declared and registered models from `splash`, `llama-cpp`,
-`mlx-vlm`, `bonsai`, `ollama` and the configured `songe` proxy; registered model
-files need not be mounted.
+`mlx-vlm`, `bonsai`, `ollama`, the configured `songe` proxy and `omlx`;
+registered model files need not be mounted.
 Ollama discovery uses only loopback `/api/tags` and `/api/show` metadata with
 a four-second total network budget. It does not load models, start services,
 download weights or resolve credentials. If the tag inventory is unavailable,
 malformed or truncated, `incompleteProviders: ["ollama"]` tells consumers to
-retain previous Ollama IDs missing from this snapshot. A successful empty
-inventory is complete; individual capability lookup failures merely omit
-unknown metadata. Native inference defaults and tuned model presets remain
-unchanged.
+retain previous Ollama IDs missing from this snapshot. Songe and oMLX use the
+same incomplete-provider convention; a missing or unexpected partial-page
+result cannot claim a complete inventory. A successful empty inventory is
+complete; individual capability lookup failures merely omit unknown metadata.
+Ollama's context is taken from valid and mutually consistent `num_ctx` setting
+lines, not inferred from architectural maxima. Native inference defaults and
+tuned model presets remain unchanged.
 
 Interactive direct launches for `mlx-vlm`, `llama-cpp` and `bonsai` open
 Claude Code while their existing startup checks and model loading run in an
