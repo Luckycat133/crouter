@@ -490,6 +490,13 @@ validation in `anthropic-openai-response.js` and
 unsupported finish reasons, contradictory tool identities, post-finish
 generation and invalid token measurements are errors, not `end_turn`.
 Partial usage reports merge by field rather than erasing prior measurements.
+A reported total and one known side reconstruct the other side; a later
+cumulative update cannot reuse an already superseded total. Contradictory
+terminal totals and unsafe aggregate integers are not published as usage.
+Reported cached tokens remain a subset of prompt tokens, and reasoning
+tokens a subset of completion tokens (never added a second time). Truly
+unavailable metrics retain the existing zero-valued compatibility fields;
+the streaming start event is not delayed to await end-of-stream usage.
 Both transports bound a tool batch to 1,024 calls and 16 MiB of ID/name/
 argument bytes; streaming fragments coalesce at explicit or unambiguous
 indices. Missing engine IDs get unique response-local identifiers, never
