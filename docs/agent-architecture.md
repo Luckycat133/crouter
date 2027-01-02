@@ -375,7 +375,12 @@ terminal failures destroy their own transport and cancel timers/listeners.
 `catalog-models.js` bounds the row count, normalizes typed metadata, excludes
 explicitly unavailable/non-chat identities, intersects known duplicate
 limits and treats contradictory duplicate pricing as unknown. Cache and
-remote normalization share the same collector.
+remote normalization share the same collector. Its pricing projection
+compares decimal evidence without losing precision through binary rounding,
+requires all documented price bands to be known and zero before labeling
+a model free, and retains non-flat pricing as a labeled base-rate hint.
+The picker and CLI free filter consume this same projection; no price
+label is authority to change a billing route.
 
 `catalog-cache.js` reads bounded regular files by verified descriptor, refuses
 linked destinations, serializes short publication claims and leaves a newer

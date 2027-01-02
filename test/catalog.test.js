@@ -75,6 +75,10 @@ test('catalog CLI preserves verified limits and reserves FREE for explicit zero 
       {prompt_tokens_threshold: '0', input_price: 0, output_price: '0'},
       {prompt_tokens_threshold: 1000, input_price: 1, output_price: 1},
     ]},
+    {id: 'all-zero-tiers', pricing: [
+      {prompt_tokens_threshold: '0', input_price: 0, output_price: '0'},
+      {prompt_tokens_threshold: 1000, input_price: '0.0', output_price: 0},
+    ]},
   ];
   let hits = 0;
   const base = await server(t, (req, res) => {
@@ -102,8 +106,10 @@ test('catalog CLI preserves verified limits and reserves FREE for explicit zero 
   assert.deepEqual(limits('unknown-bool'), [0, 0]);
   assert.deepEqual(limits('typed-limit-fallback'), [16384, 4096]);
   assert.deepEqual(limits('unknown-object-limits'), [0, 0]);
-  assert.deepEqual(ids(await run('--list-free', '--refresh')), ['known-zero-numbers', 'known-zero-decimals', 'known-zero-base-tier']);
-  assert.deepEqual(ids(await run('--list-free')), ['known-zero-numbers', 'known-zero-decimals', 'known-zero-base-tier']);
+  // The original zero-base fixture also declares a charged upper tier and
+  // an invalid threshold. Keep it in --list, but never in --list-free.
+  assert.deepEqual(ids(await run('--list-free', '--refresh')), ['known-zero-numbers', 'known-zero-decimals', 'all-zero-tiers']);
+  assert.deepEqual(ids(await run('--list-free')), ['known-zero-numbers', 'known-zero-decimals', 'all-zero-tiers']);
   assert.equal(hits, 2, 'cached read should not make a new directory request');
 });
 test('query and explicit x-api-key are preserved; origin mismatches do not send', async (t) => {

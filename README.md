@@ -668,8 +668,17 @@ proxies such as Antigravity when they support cancelling their own upstream.
 Usage already processed by a provider is not undone.
 
 Model catalog and cache. `crouter <provider> --browse` opens an interactive
-picker (search, free-only filter, Enter to select) for **any provider**. The
-catalog uses the declared `MODELS_API_URL` or the provider's `/v1/models`
+picker (search, free-only filter, Enter to select) for **any provider**.
+The price column displays catalog USD/token rates scaled to one million
+tokens. A multi-band quote marked `tiered base` is the zero-threshold
+price, not a flat charge. `FREE` and `--list-free` require explicit zero
+input/output rates in every declared band, no contradictory or unknown
+band, and no additional nonzero or unrecognized pricing component.
+Missing, conflicting or unsupported rate/unit data remains unknown.
+These are directory hints, not account entitlement or total billing
+guarantees.
+
+The catalog uses the declared `MODELS_API_URL` or the provider's `/v1/models`
 endpoint. An authenticated directory is bound to the declared inference
 origin by default. An intentionally separate directory origin must be set
 explicitly in the trusted provider declaration with `MODELS_AUTH_ORIGIN`;
