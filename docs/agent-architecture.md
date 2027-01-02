@@ -480,9 +480,13 @@ after the entire tool batch for local vision compatibility. Unsupported
 roles, content, tool declarations, or unbound tool choices fail before any
 upstream request; opaque redacted thinking is not exposed as plaintext.
 The image RGB budget continues to favor recent images, including tool-result
-media, with bounded binary headers for both base64 and percent-encoded data
-URLs. Unknown image dimensions retain the existing fallback estimate and
-are not a guarantee of actual decoded memory.
+media. Equivalent base64, percent-encoded and URI-escaped base64
+presentations use the same bounded 64 KiB decoded image header. Dimensions
+come from PNG/JPEG/GIF/WebP headers rather than MIME labels; the original
+URL is not rewritten. Exact RGB estimates are charged for each fitting
+image occurrence, newest first. Unknown dimensions retain the existing
+decoded-byte/fixed fallback estimate and are not a guarantee of actual
+decoded memory. Only a configured zero disables the budget.
 
 MLX/OpenAI JSON and SSE translation share completion and tool-batch
 validation in `anthropic-openai-response.js` and
