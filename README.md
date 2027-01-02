@@ -1262,7 +1262,8 @@ your local `config.sh`. The endpoint must be a credential-free HTTP
 `127.0.0.1` origin with an explicit port; an invalid origin cannot trigger
 remote model discovery. Songe catalogs may publish an internal `id` together
 with its native learner `root` and positive `context_length`. crouter resolves
-that binding from one bounded service/catalog snapshot, checks that the
+that binding from one bounded service/catalog snapshot, pins the actual
+current-user loopback service process across those reads, checks that the
 installation has not changed, keeps the native model name in Claude usage,
 and uses that model's context limit without increasing a smaller planned
 limit. Planning and save-only operations do not contact or load Songe.
@@ -1274,10 +1275,20 @@ alias.
 Each Songe session's adapter binds its own kernel-assigned loopback port,
 not an ephemeral port probed and released by a different process.
 The original launcher verifies the adapter's registration, birth, public
-alias and upstream identity. A lost local worker or adapter invalidates the
-interactive wait gate even if another listener reuses its old port. Adapter
-cleanup stops only the registered child and does not inherit an unrelated
-MLX provider's allow-any-model policy.
+alias, upstream identity and actual connected health socket. The interactive
+wait gate pins each real adapter socket, and the private adapter pins each
+real Songe inference socket. A different process repeating the same metadata
+or reusing a port cannot receive pending input. A temporary unverifiable peer
+is rejected without replay; the same verified process can become reachable
+again. A lost local worker or adapter invalidates the interactive gate.
+Discovery uses `lsof` (the stock system binary on macOS); Linux uses its
+listener lookup and procfs for actual accepted-socket proof. A service with
+unverifiable or ambiguous current-user ownership fails startup rather than
+being adopted.
+Planning and passive catalogs remain separate. Cleanup stops only the
+registered child, never the external Songe service, and does not inherit an
+unrelated MLX provider's allow-any-model policy. This verifies crouter's
+connections to Songe, not the service's own internal model/native socket.
 
 For native Deep Dream, configure Songe's own supported training and adapter
 serving backend, leaving `SONGE_SPLASH_MODEL` empty. Each learner owns its base,

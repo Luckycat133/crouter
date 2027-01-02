@@ -322,7 +322,7 @@ early native response. The gate cannot infer a disconnect that the transport
 has yet to report (for example behind upload backpressure).
 An early startup failure aborts frontend publication, a later failure returns
 503, and loss of the verified worker after readiness invalidates dispatch even
-if the old backend port remains open. Registered-model and built-in native preset gates additionally
+if the old backend port remains open. Registered-model, built-in native preset and Songe gates additionally
 reject replacement listeners before sending input and cancel only their own
 pending/active requests on lease or generation loss (presets do not acquire
 registered runtime leases). Synchronous direct URLs
@@ -976,14 +976,23 @@ Songe `root` metadata identifies the native learner separately from its public
 routing `id`. Resolve this binding only during `PRE_START`, retaining no-I/O
 `MODEL_SETUP` and planning. `songe-metadata.js` reads bounded loopback service
 and catalog metadata, rejects ambiguous public IDs and conflicting roots,
-and verifies the installation identity across the snapshot. Catalog exports
+and verifies the installation identity across the snapshot. Shared
+`local-endpoint.js` listener discovery supplies a unique current-user
+candidate (stock macOS lsof, including PATH fallback); each actual metadata
+socket must independently prove its accepted connection and process birth
+before HTTP. Wildcard and dual-stack listeners retain valid IPv4 loopback
+compatibility. Missing/ambiguous ownership does not authorize an endpoint.
+The existing 2 MiB per JSON read, 5s read and 10s/15s aggregate startup
+budgets include inspection, metadata decoding and the binding helper; a
+monotonic deadline cannot be extended by a wall-clock change or delayed
+timer. Catalog exports
 use the native identity and mark ambiguous rows incomplete; the private
 protocol adapter uses exactly the resolved public alias. Invalid origins
 cannot become remote discovery endpoints.
 
 An explicit serve-only Splash binding verifies the resolved public learner's
 configuration and active version before acquiring its native lease, then
-rechecks the same installation/alias/version after the load. Missing or
+rechecks the same process generation, installation/alias/version after the load. Missing or
 redirected active-version evidence is not permission to serve a learned
 adapter. Shared Splash port planning preserves configured sources and distinct
 listener ports. Native and catalog context limits are intersected with any
@@ -992,9 +1001,25 @@ Unknown metadata does not establish a context limit or trainability.
 
 `songe-adapter.mjs` owns its listener from socket allocation through cleanup.
 It binds loopback port zero directly, publishes readiness only for its exact
-parent-registered child and model/alias/upstream binding, and does not inherit
-an earlier MLX provider's allow-any-model policy. Parent death closes the
-private adapter and its active transports. For interactive startup the shared
-wait gate receives the worker-owned adapter's birth record with its endpoint;
-both the worker and adapter must still be live at dispatch. A dead child
-cannot donate a recycled listener to the current Claude session.
+parent-registered child and model/alias/upstream binding, and verifies the
+actual health connection against that child within the original 1s status
+bound. The launcher invokes the ready helper as its real registered parent's
+direct child, not through command substitution, and consumes its no-newline
+URL from a private temporary file that is removed after the check. The private owner/frontend records carry the complete checked
+Songe receipt; the health marker reports only the captured process evidence.
+The adapter retains native defaults and never inherits an earlier MLX
+provider's allow-any-model policy. Before each inference (including a
+synthetic tool-loop reply's authorization), `songe-endpoint.js` uses the
+shared four-physical/64-live pre-dial admission and three-second proof budget
+to bind its actual connected Songe socket. A rejection attaches no writer;
+an admitted stream remains caller-owned, independent of later proof timers.
+Parent death closes the private adapter and its active transports. For
+interactive startup the shared wait gate receives the worker-owned adapter's
+birth record with its endpoint and uses its own actual accepted socket as
+well as the exact parent/worker/adapter identity recheck. Even a still-live
+child cannot donate its detached port to another listener; a transient
+failure can recover only on the originally witnessed process. Direct
+synchronous startup retains its checked private URL. crouter never starts,
+signals, reconfigures or owns the learning service, and cannot prove Songe's
+internal native hop or later in-process learner configuration from the
+separate serve-only startup checks.

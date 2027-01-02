@@ -189,3 +189,13 @@ test('transcript decoding that consumes the final inspection budget cannot retur
    assert.equal(decoded,true,'fixture did not reach actual transcript decoding');assert.equal(result.error.code,'ERR_INSPECTION_TIMEOUT');assert.equal(result.stdout,'');
  }finally{Buffer.prototype.toString=original;}
 });
+
+test('shared bounded inspector accepts complete input and retains normal failed-input diagnostics',{timeout:5000},async()=>{
+ const {runInspection}=require('../lib/process-inspection.js');
+ const input=Buffer.from('fixture');
+ const checked=await runInspection(process.execPath,['-e','process.stdin.pipe(process.stdout)'],{timeoutMs:1500,maxBytes:input.length,maxInputBytes:input.length,input});
+ assert.equal(checked.error,null);assert.equal(checked.stdout,'fixture');
+ assert.throws(()=>runInspection(process.execPath,['-e','process.exit(0)'],{timeoutMs:1500,input,maxInputBytes:input.length-1}),/inspection input/);
+ const failed=await runInspection(process.execPath,['-e','process.stdin.destroy();process.stderr.write("fixture error");process.exitCode=1'],{timeoutMs:1500,input,captureStderr:true});
+ assert.equal(failed.error.code,1);assert.equal(failed.stderr,'fixture error');
+});

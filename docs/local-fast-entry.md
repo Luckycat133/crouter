@@ -44,6 +44,16 @@ native connection inside an older standalone adapter. Existing synchronous
 direct URLs retain checked handoff rather than an ongoing interactive gate.
 The full ownership boundary is in [agent architecture](agent-architecture.md#retained-built-in-native-preset-lifecycle).
 
+Songe also pins its private adapter's actual connected socket at the wait
+gate. Its bounded startup snapshot independently proves the external
+current-user service process, and its private protocol adapter verifies
+each real Songe inference socket. A temporary replacement listener is
+rejected without sending input or stopping the service; an unavailable or
+ambiguous ownership inspector is not permission to use a bare port.
+Synchronous Songe retains its checked private URL and the same bound
+upstream connection checks. The external Songe learning service and its
+internal native backend remain independently managed.
+
 For scripts, `-p` / `--print` retains synchronous startup. To wait before
 opening an interactive client as well:
 

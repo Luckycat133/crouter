@@ -16,7 +16,7 @@ const children = new Set(), clients = new Set();
 let server, sequence = 0;
 const model = 'inkling-2-mini:latest';
 const selected=process.argv[2];
-if(selected&&!['dispatch-race','ownership-race','early-response'].includes(selected))throw Error('invalid gate fixture case');
+if(selected&&!['dispatch-race','ownership-race','early-response','songe-peer-replacement'].includes(selected))throw Error('invalid gate fixture case');
 const cap = 1048576;
 const psStamp = pid => execFileSync('ps', ['-p', String(pid), '-o', 'lstart='], {
   encoding:'utf8', env:{...process.env, LC_ALL:'C', LANG:'C'},
@@ -60,31 +60,43 @@ async function makeWorker(options={}) {
   const dir=path.join(root,'session-'+ ++sequence);fs.mkdirSync(dir,{mode:0o700});
   const url='http://127.0.0.1:'+server.address().port;
   const started=path.join(dir,'started'),release=path.join(dir,'release'),stopped=path.join(dir,'stopped');
+  const adapterFile=path.join(dir,'adapter-child.js'),adapterPort=path.join(dir,'adapter-port'),detach=path.join(dir,'adapter-detach'),detached=path.join(dir,'adapter-detached'),restore=path.join(dir,'adapter-restore'),restored=path.join(dir,'adapter-restored');
+  // The dynamic positive is a real adapter subprocess, not an unrelated
+  // same-port HTTP server carried in a live dummy PID receipt.
+  fs.writeFileSync(adapterFile,`const fs=require('node:fs'),http=require('node:http');const [origin,portFile,detach,detached,restore,restored]=process.argv.slice(2);
+    const server=http.createServer((req,res)=>{const outgoing=http.request(origin+req.url,{method:req.method,headers:{...req.headers,connection:'close'}},response=>{res.writeHead(response.statusCode,response.headers);response.pipe(res);});outgoing.on('error',()=>res.destroy());res.once('close',()=>outgoing.destroy());req.pipe(outgoing);});
+    let port,phase=0;server.listen(0,'127.0.0.1',()=>{port=server.address().port;fs.writeFileSync(portFile+'.tmp',String(port));fs.renameSync(portFile+'.tmp',portFile);});
+    const timer=setInterval(()=>{if(phase===0&&fs.existsSync(detach)){phase=1;server.close(()=>fs.writeFileSync(detached,'done'));server.closeAllConnections();}if(phase===1&&fs.existsSync(restore)){phase=2;server.listen(port,'127.0.0.1',()=>fs.writeFileSync(restored,'done'));}},10);
+    process.on('SIGTERM',()=>{clearInterval(timer);server.closeAllConnections();server.close(()=>process.exit(0));});
+  `);
+
   const filename=options.failed?'failed':'backend.json';
   const record=options.rawRecord ?? {url:options.backendURL??url,context:options.context===undefined?cap:options.context,
     model:options.model??model,service:options.service};
   fs.writeFileSync(path.join(dir,'worker.js'),`const fs=require('node:fs'),{spawn,execFileSync}=require('node:child_process');
-    const [started,release,stopped,output,raw,mode,patch]=process.argv.slice(2);
+    const [started,release,stopped,output,raw,mode,patch,adapterFile,adapterPort,detach,detached,restore,restored,origin,explicitURL]=process.argv.slice(2);
     let record=raw,adapter;
-    if(mode==='songe-dynamic'&&raw!=='failed'){
+    let adapterReady=mode!=='songe-dynamic'||raw==='failed';
+    if(!adapterReady){
       const value=JSON.parse(raw);
-      adapter=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});
+      adapter=spawn(process.execPath,[adapterFile,origin,adapterPort,detach,detached,restore,restored],{stdio:'ignore'});
       const stamp=pid=>execFileSync('ps',['-p',String(pid),'-o','lstart='],{encoding:'utf8',env:{...process.env,LC_ALL:'C',LANG:'C'}}).trim();
-      value.adapter={pid:adapter.pid,parent:process.pid,stamp:stamp(adapter.pid),parentStamp:stamp(process.pid),role:'adapter',url:value.url,model:value.model,...JSON.parse(patch)};
-      record=JSON.stringify(value);
+      const waiting=setInterval(()=>{if(fs.existsSync(adapterPort)){clearInterval(waiting);if(explicitURL!=='yes')value.url='http://127.0.0.1:'+fs.readFileSync(adapterPort,'utf8');
+        value.adapter={pid:adapter.pid,parent:process.pid,stamp:stamp(adapter.pid),parentStamp:stamp(process.pid),role:'adapter',url:value.url,model:value.model,...JSON.parse(patch)};
+        record=JSON.stringify(value);adapterReady=true;}},10);
     }
-    let published=false;const timer=setInterval(()=>{if(!published&&fs.existsSync(release)){
+    let published=false;const timer=setInterval(()=>{if(!published&&adapterReady&&fs.existsSync(release)){
       published=true;fs.writeFileSync(output+'.tmp',record);fs.renameSync(output+'.tmp',output);}},10);
     process.on('SIGTERM',()=>{clearInterval(timer);const finish=()=>{fs.writeFileSync(stopped,'stopped');process.exit(0);};if(adapter&&adapter.exitCode===null&&adapter.signalCode===null){adapter.once('close',finish);adapter.kill('SIGTERM');}else finish();});
     fs.writeFileSync(started,'started');
   `);
-  const worker=child([path.join(dir,'worker.js'),started,release,stopped,path.join(dir,filename),options.failed?'failed':JSON.stringify(record),options.mode??'',JSON.stringify(options.adapterPatch??{})]);
+  const worker=child([path.join(dir,'worker.js'),started,release,stopped,path.join(dir,filename),options.failed?'failed':JSON.stringify(record),options.mode??'',JSON.stringify(options.adapterPatch??{}),adapterFile,adapterPort,detach,detached,restore,restored,url,options.backendURL!==undefined||options.rawRecord!==undefined?'yes':'no']);
   await until(()=>fs.existsSync(started), 'worker did not install cleanup handler');
   const registration={pid:worker.pid,parent:process.pid,stamp:psStamp(worker.pid),parentStamp:psStamp(process.pid),role:'worker'};
   atomic(path.join(dir,'worker.json'),options.registrationPatch ? {...registration,...options.registrationPatch} : registration);
   const args=[gate,'wait',dir,String(worker.pid),String(process.pid),options.mode?'http://127.0.0.1:1':url,
     options.cap===null?'':String(options.cap??cap),model,...(options.mode?[options.mode]:[])];
-  const item={dir,worker,stopped,release,args,filename};
+  const item={dir,worker,stopped,release,args,filename,detach,detached,restore,restored};
   item.publish=async()=>{fs.writeFileSync(release,'ready');await until(()=>fs.existsSync(path.join(dir,filename)), 'worker result not published');};
   return item;
 }
@@ -206,6 +218,24 @@ async function releasedResponse(item,body='private-body') {
   console.log('ok local wait - foreign parent and forged registration cannot stop another worker');
 
   }
+  if(!selected||selected==='songe-peer-replacement'){
+    seen=[];const item=await start({mode:'songe-dynamic',service:'songe'});
+    assert.equal((await releasedResponse(item,'warm-songe')).status,207);
+    const backend=JSON.parse(fs.readFileSync(path.join(item.dir,'backend.json'),'utf8')),adapter=backend.adapter;
+    fs.writeFileSync(item.detach,'yes');await until(()=>fs.existsSync(item.detached),'owned adapter did not relinquish its own port');
+    assert.equal(psStamp(adapter.pid),adapter.stamp,'owned adapter must be alive throughout replacement');
+    let foreignHits=0;const foreign=http.createServer((req,res)=>{foreignHits++;req.resume();res.end('FOREIGN');});
+    await new Promise((resolve,reject)=>{foreign.once('error',reject);foreign.listen(Number(new URL(backend.url).port),'127.0.0.1',resolve);});
+    try{
+      const reply=await request(item.frontend.url,'synthetic-private-adapter').response;
+      assert.equal(reply.status,503,'same-port replacement received a request while the original adapter PID was alive');assert.equal(foreignHits,0);assert.deepEqual(seen,['warm-songe']);
+    }finally{foreign.closeAllConnections();await new Promise(resolve=>foreign.close(resolve));}
+    fs.writeFileSync(item.restore,'yes');await until(()=>fs.existsSync(item.restored),'owned adapter did not recover its port');
+    assert.equal((await request(item.frontend.url,'restored-songe').response).status,207);assert.deepEqual(seen,['warm-songe','restored-songe']);
+    await stop(item);console.log('ok local wait - live Songe child cannot authorize a replacement socket; same exact child can recover');
+  }
+  if(selected==='songe-peer-replacement')return;
+
   // A deterministic race: the first admission is stalled while the remote
   // clients close. A synchronous readiness fan-out would immediately commit
   // every remaining queued request without polling the cancellation events.

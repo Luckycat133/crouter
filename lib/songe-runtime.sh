@@ -38,7 +38,7 @@ songe_metadata_field() {
   ' "$1"
 }
 songe_metadata_snapshot() {
-  set -- inspect "$_songe_url" "$_songe_model" "$_songe_upstream_model" "$1" "${_songe_installation:-}" "${_songe_service_version:-}" "${_songe_expected_alias:-}"
+  set -- inspect "$_songe_url" "$_songe_model" "$_songe_upstream_model" "$1" "${_songe_snapshot:-}"
   if [ "$_songe_uses_splash" = 1 ]; then set -- "$@" "$_songe_python" "$_songe_config" "$_songe_splash_url"; fi
   _songe_snapshot=$("$NODE_BIN" "$LIB_DIR/songe-metadata.js" "$@") || return 1
 }
@@ -46,7 +46,7 @@ songe_metadata_snapshot() {
 songe_start() {
   _SONGE_PROXY_PID= _SONGE_SESSION_DIR= _SONGE_ADAPTER_READY=0 _SONGE_ADAPTER_RECORD=
   _SPLASH_LEASE= _SPLASH_SESSION_DIR= _SPLASH_SESSION_PID= _SPLASH_SYNC_DIR= _SPLASH_ACQUIRE_PID= _SPLASH_SYNC_READY=0
-  _songe_installation= _songe_service_version= _songe_expected_alias=
+  _songe_snapshot=
   if [ "$_songe_uses_splash" = 1 ]; then
     _songe_python=${SONGE_PYTHON:-python3}
     _songe_config=${SONGE_CONFIG_FILE:-}
@@ -59,9 +59,6 @@ songe_start() {
   fi
   songe_metadata_snapshot "${CONTEXT_TOKENS:-}" || die 'Songe startup metadata or binding could not be verified'
   _songe_upstream_model=$(songe_metadata_field upstreamModel) || return 1
-  _songe_installation=$(songe_metadata_field installationId) || return 1
-  _songe_service_version=$(songe_metadata_field serviceVersion) || return 1
-  _songe_expected_alias=$_songe_upstream_model
   _songe_context=$(songe_metadata_field context) || return 1
   if [ -n "$_songe_context" ]; then RUNTIME_CONTEXT_TOKENS=$_songe_context; fi
   if [ "$_songe_uses_splash" = 1 ]; then
@@ -85,7 +82,7 @@ songe_start() {
   chmod 700 "$_SONGE_SESSION_DIR"
   _songe_ready_file="$_SONGE_SESSION_DIR/ready.url"
   _songe_owner=${_local_self:-$$}
-  "$NODE_BIN" "$LIB_DIR/songe-adapter.mjs" serve "$_SONGE_SESSION_DIR" "$_songe_owner" "$_songe_model" "$_songe_upstream_model" "$_songe_port" </dev/null >"$_SONGE_SESSION_DIR/adapter.log" 2>&1 &
+  "$NODE_BIN" "$LIB_DIR/songe-adapter.mjs" serve "$_SONGE_SESSION_DIR" "$_songe_owner" "$_songe_model" "$_songe_upstream_model" "$_songe_port" "$_songe_snapshot" </dev/null >"$_SONGE_SESSION_DIR/adapter.log" 2>&1 &
   _SONGE_PROXY_PID=$!
   "$NODE_BIN" "$LIB_DIR/songe-adapter.mjs" register "$_SONGE_SESSION_DIR" "$_SONGE_PROXY_PID" "$_songe_owner" || die "Songe adapter exited before registration; inspect $_SONGE_SESSION_DIR/adapter.log"
   for _songe_try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
@@ -94,9 +91,12 @@ songe_start() {
       # Command substitution forks a transient subshell whose PID differs from
       # the owner the adapter recorded, so ready must run as a direct child
       # of this shell and pass its URL through a private file instead.
-      (umask 077; : >"$_songe_ready_file")
-      if "$NODE_BIN" "$LIB_DIR/songe-adapter.mjs" ready "$_SONGE_SESSION_DIR" "$_songe_model" "$_songe_upstream_model" "$_songe_port" >"$_songe_ready_file" 2>>"$_SONGE_SESSION_DIR/adapter.log"; then
-        IFS= read -r _local_adapter_url <"$_songe_ready_file"
+      (umask 077; : >"$_songe_ready_file") || die 'Could not create Songe adapter ready file'
+      if "$NODE_BIN" "$LIB_DIR/songe-adapter.mjs" ready "$_SONGE_SESSION_DIR" "$_songe_model" "$_songe_upstream_model" "$_songe_port" "$_songe_snapshot" >"$_songe_ready_file" 2>>"$_SONGE_SESSION_DIR/adapter.log"; then
+        # The helper emits a URL without a trailing newline. POSIX read
+        # still assigns the bytes but returns nonzero on that EOF.
+        _local_adapter_url=
+        IFS= read -r _local_adapter_url <"$_songe_ready_file" || :
         rm -f "$_songe_ready_file"
         if [ -n "$_local_adapter_url" ]; then
           _SONGE_ADAPTER_RECORD=$_SONGE_SESSION_DIR/frontend.json
