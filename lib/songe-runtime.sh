@@ -83,6 +83,7 @@ songe_start() {
   fi
   _SONGE_SESSION_DIR=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/crouter-songe-session.XXXXXX") || die 'Could not create Songe adapter session'
   chmod 700 "$_SONGE_SESSION_DIR"
+  _songe_ready_file="$_SONGE_SESSION_DIR/ready.url"
   _songe_owner=${_local_self:-$$}
   "$NODE_BIN" "$LIB_DIR/songe-adapter.mjs" serve "$_SONGE_SESSION_DIR" "$_songe_owner" "$_songe_model" "$_songe_upstream_model" "$_songe_port" </dev/null >"$_SONGE_SESSION_DIR/adapter.log" 2>&1 &
   _SONGE_PROXY_PID=$!
@@ -90,10 +91,20 @@ songe_start() {
   for _songe_try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     kill -0 "$_SONGE_PROXY_PID" 2>/dev/null || die "Songe adapter exited; inspect $_SONGE_SESSION_DIR/adapter.log"
     if [ -s "$_SONGE_SESSION_DIR/frontend.json" ]; then
-      if _local_adapter_url=$("$NODE_BIN" "$LIB_DIR/songe-adapter.mjs" ready "$_SONGE_SESSION_DIR" "$_songe_model" "$_songe_upstream_model" "$_songe_port" 2>>"$_SONGE_SESSION_DIR/adapter.log"); then
-        _SONGE_ADAPTER_RECORD=$_SONGE_SESSION_DIR/frontend.json
-        _SONGE_ADAPTER_READY=1
-        return 0
+      # Command substitution forks a transient subshell whose PID differs from
+      # the owner the adapter recorded, so ready must run as a direct child
+      # of this shell and pass its URL through a private file instead.
+      (umask 077; : >"$_songe_ready_file")
+      if "$NODE_BIN" "$LIB_DIR/songe-adapter.mjs" ready "$_SONGE_SESSION_DIR" "$_songe_model" "$_songe_upstream_model" "$_songe_port" >"$_songe_ready_file" 2>>"$_SONGE_SESSION_DIR/adapter.log"; then
+        IFS= read -r _local_adapter_url <"$_songe_ready_file"
+        rm -f "$_songe_ready_file"
+        if [ -n "$_local_adapter_url" ]; then
+          _SONGE_ADAPTER_RECORD=$_SONGE_SESSION_DIR/frontend.json
+          _SONGE_ADAPTER_READY=1
+          return 0
+        fi
+      else
+        rm -f "$_songe_ready_file"
       fi
     fi
     sleep 0.1
