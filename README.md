@@ -710,8 +710,13 @@ configuration. Saving the model retains local limits and revalidates catalog
 limits on each launch. In the interactive home, Enter starts the chosen model
 once and Ctrl-S saves it and its provider as the default. Ctrl-F adds or
 removes a favorite for that exact provider and model. Favorites appear
-before recent models. Ctrl-R opens source selection when several sources
-are configured, and Esc returns to the current search. The picker records
+before recent models. Search words may match separate parts of the model
+name, ID, source or declared aliases; Unicode/fullwidth spelling is
+normalized for matching only. Page Up and Page Down move by the visible
+page size. The current model remains selected while it still matches.
+Tab toggles and visibly identifies the free-only filter. Ctrl-R opens
+source selection when several sources are configured; choosing a source
+or pressing Esc retains the current query and price filter. The picker records
 recent use after Claude Code exits successfully. Each new home launch reads the
 current local paid-fallback authorization; a stale open home cannot revive a
 preference disabled elsewhere. Corrupt or linked preference data fails closed.
