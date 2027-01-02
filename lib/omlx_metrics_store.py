@@ -15,10 +15,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from omlx_metrics import align_power, merge_samples, number
+from omlx_metrics import SAMPLE_BRACKET_SECONDS, align_power, merge_samples, number, samples_cover
 
 MAX_LINE_BYTES = 1024 * 1024
-SAMPLE_BRACKET_SECONDS = 150
 
 
 def _same_file(path, fd):
@@ -264,26 +263,13 @@ class RequestLedger:
                 if rid in self.ids or _legacy_key(record) in self.legacy or _legacy_engine_key(record) in self.legacy_engine:
                     return False
                 start, end = float(record["started_ts"]), float(record["ended_ts"])
-                recent = merge_samples(recent_samples or [])
-                # A nonempty memory window is not necessarily a complete
-                # request window (another sampler, rotation, or a new session).
-                if not recent or recent[0]["ts"] > start or recent[-1]["ts"] < end:
-                    recent = merge_samples(load_samples_for_range(self.out_dir, start, end) + recent)
-                else:
-                    # Recover gaps from the shared on-disk sampler as needed.
-                    bounded = [r for r in recent if start - 2.5 <= r["ts"] <= end + 2.5]
-                    if any(b["ts"] - a["ts"] > 2.5 for a, b in zip(bounded, bounded[1:])):
-                        recent = merge_samples(load_samples_for_range(self.out_dir, start, end) + recent)
+                recent = recent_samples or []
+                # Use the same gap policy as integration. If disk is needed,
+                # merge *raw* observations so a third copy can't undo a conflict.
+                if not samples_cover(merge_samples(recent), start, end):
+                    recent = load_samples_for_range(self.out_dir, start, end) + recent
                 record.update(align_power(recent, start, record.get("decode_started_ts"), end,
                     float(record["request_seconds"]), record.get("decode_seconds"), int(record["output_tokens"] or 0)))
-                dec = number(record.get("decode_tok_s"), True)
-                for metric, key in (("system", "decode_avg_system_watts"), ("gpu", "decode_avg_gpu_watts")):
-                    watts = number(record.get(key), True)
-                    coverage = number(record.get("decode_power_coverage_seconds" if metric == "system" else "decode_gpu_coverage_seconds"), True)
-                    phase = number(record.get("decode_seconds"), True)
-                    record[f"decode_tok_per_{metric}_watt"] = (
-                        round(dec / watts, 4) if dec and watts and coverage is not None and phase
-                        and coverage >= phase - 0.002 else None)
                 _append(fd, self.path, record)
                 self._sync(fd)
                 return True

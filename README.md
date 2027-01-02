@@ -1233,11 +1233,20 @@ python3 lib/omlx-telemetry.py summary --model DeepSeek-V4.1-Flash-1214 --csv met
 python3 lib/omlx-telemetry.py ingest --log /path/to/omlx.log
 ```
 
-Metrics keep unknown/ambiguous log measurements null and report observed
-power-window coverage. Window energy includes the entire machine during the
-request, not an exclusive attribution when inference overlaps. Re-ingesting
-the same physical log or an interrupted recorder does not duplicate committed
-records. Existing hardware APIs remain optional on supported Mac devices.
+Summary and CSV share the same filtered, chronological request rows without
+changing the JSONL ledger. Unknown prompt lengths get a separate bucket. The
+cache percentage divides cached tokens by prompt tokens only for requests
+where both counts are known and the prompt is nonempty. Speed percentiles
+use linear interpolation. A `~` marks a decode estimate based on the reported
+rate; for matched MTP events, prefill ends when decoding starts.
+
+Power averages weight observed seconds. A partial window can contribute to an
+average, but only fully observed system windows with output contribute to
+J/token (sum of joules divided by sum of output tokens). Overlapping requests
+each include the entire machine's power during their window, not exclusive
+model energy. Re-ingesting the same physical log or an interrupted recorder
+does not duplicate committed records. Hardware APIs remain optional on
+supported Mac devices.
 
 ### Songe learning proxy
 

@@ -3,7 +3,7 @@
 
 Collects per-second hardware power/GPU/temperature/memory/swap samples via
 macOS libIOReport.dylib + AppleSMC (no sudo required), tails oMLX server logs
-for exact per-request prefill/decode/cache/MTP/MoE metrics, aligns requests
+for attributed prefill/decode/cache/MTP/MoE metrics, aligns requests
 with hardware power windows, and stores append-only JSONL datasets.
 """
 from __future__ import annotations
@@ -16,7 +16,6 @@ import json
 import os
 import re
 import signal
-import statistics
 import struct
 import subprocess
 import sys
@@ -44,6 +43,7 @@ from omlx_metrics_store import (
     read_jsonl, write_csv,
 )
 from omlx_log_tail import LogTail, LogFollowers
+from omlx_summary import summary_lines, summary_rows
 
 
 class _SMCKeyData_vers_t(Structure):
@@ -619,123 +619,20 @@ def cmd_ingest(args: argparse.Namespace) -> int:
     return 0
 
 
-def _pct(vals: List[float], p: float) -> Optional[float]:
-    if not vals:
-        return None
-    s = sorted(vals)
-    idx = min(len(s) - 1, max(0, int(round((len(s) - 1) * p))))
-    return round(s[idx], 2)
-
-
-def _fmt(v: Optional[float], suffix: str = "") -> str:
-    return "-" if v is None else f"{v:.2f}{suffix}"
-
-
 def cmd_summary(args: argparse.Namespace) -> int:
     out_dir = Path(args.out_dir).expanduser()
     req_path = out_dir / "requests.jsonl"
     if not req_path.exists():
         print(f"No recorded requests yet in {req_path}")
         return 0
-    rows: List[Dict[str, Any]] = []
-    for item in read_jsonl(req_path):
-        if not isinstance(item.get("model"), str) or not isinstance(item.get("ended_at"), str):
-            continue
-        if args.model and item["model"] != args.model:
-            continue
-        # Old rows can have missing measurements. Keep unknown values as
-        # unknown; malformed numeric data is not a real token/power sample.
-        output = number(item.get("output_tokens"), True)
-        if output is None or not output.is_integer():
-            continue
-        for key in ("prompt_tokens", "cached_tokens", "output_tokens"):
-            value = number(item.get(key), True)
-            item[key] = int(value) if value is not None and value.is_integer() else None
-        for key in ("decode_tok_s", "end_to_end_tok_s", "mtp_accept_pct", "tok_per_cycle",
-                    "moe_hit_rate_pct", "avg_system_watts", "avg_gpu_watts", "joules_per_output_token",
-                    "cache_hit_pct", "prefill_seconds", "decode_seconds"):
-            item[key] = number(item.get(key), True)
-        if (item["cached_tokens"] is not None and item["prompt_tokens"] is not None
-                and item["cached_tokens"] > item["prompt_tokens"]):
-            item["cached_tokens"] = item["cache_hit_pct"] = None
-        rows.append(item)
-    rows.sort(key=lambda row: (number(row.get("ended_ts")) or 0, str(row.get("record_id", ""))))
+    rows = summary_rows(read_jsonl(req_path), args.model)
     if not rows:
         print("No matching requests recorded yet.")
         return 0
-
     if args.csv:
         write_csv(Path(args.csv).expanduser(), rows)
-
-    dec_speeds = [float(r["decode_tok_s"]) for r in rows if isinstance(r.get("decode_tok_s"), (int, float)) and r["decode_tok_s"] > 0]
-    e2e_speeds = [float(r["end_to_end_tok_s"]) for r in rows if isinstance(r.get("end_to_end_tok_s"), (int, float)) and r["end_to_end_tok_s"] > 0]
-    mtp_acc = [float(r["mtp_accept_pct"]) for r in rows if isinstance(r.get("mtp_accept_pct"), (int, float))]
-    tok_cyc = [float(r["tok_per_cycle"]) for r in rows if isinstance(r.get("tok_per_cycle"), (int, float))]
-    moe_hit = [float(r["moe_hit_rate_pct"]) for r in rows if isinstance(r.get("moe_hit_rate_pct"), (int, float))]
-    sys_w = [float(r["avg_system_watts"]) for r in rows if isinstance(r.get("avg_system_watts"), (int, float))]
-    gpu_w = [float(r["avg_gpu_watts"]) for r in rows if isinstance(r.get("avg_gpu_watts"), (int, float))]
-    j_tok = [float(r["joules_per_output_token"]) for r in rows if r.get("power_scope") == "system_window"
-             and isinstance(r.get("joules_per_output_token"), (int, float))]
-
-    tot_prompt = sum(int(r.get("prompt_tokens") or 0) for r in rows)
-    tot_cached = sum(int(r.get("cached_tokens") or 0) for r in rows)
-    tot_out = sum(int(r.get("output_tokens") or 0) for r in rows)
-    comparable = [r for r in rows if r["prompt_tokens"] and r["cached_tokens"] is not None
-                  and r["cached_tokens"] <= r["prompt_tokens"]]
-    known_prompt = sum(r["prompt_tokens"] for r in comparable)
-    cache_pct = (100.0 * sum(r["cached_tokens"] for r in comparable) / known_prompt) if known_prompt else None
-    cache_display = f"{cache_pct:.1f}%" if cache_pct is not None else "unknown"
-
-    print(f"oMLX Real-World Metrics ({req_path})")
-    print(f"  Requests: {len(rows)} | Prompt: {tot_prompt:,} tok (cached {tot_cached:,}, {cache_display}) | Output: {tot_out:,} tok")
-    if dec_speeds:
-        print(f"  Decode tok/s:  mean={statistics.mean(dec_speeds):.2f}  p50={_pct(dec_speeds, 0.5):.2f}  p90={_pct(dec_speeds, 0.9):.2f}  max={max(dec_speeds):.2f}")
-    if e2e_speeds:
-        print(f"  End2End tok/s: mean={statistics.mean(e2e_speeds):.2f}  p50={_pct(e2e_speeds, 0.5):.2f}  max={max(e2e_speeds):.2f}")
-    if mtp_acc or moe_hit:
-        print(
-            f"  MTP & MoE:     accept={_fmt(statistics.mean(mtp_acc) if mtp_acc else None, '%')}  "
-            f"tok/cycle={_fmt(statistics.mean(tok_cyc) if tok_cyc else None)}  "
-            f"MoE hit={_fmt(statistics.mean(moe_hit) if moe_hit else None, '%')}"
-        )
-    if sys_w or gpu_w:
-        print(
-            f"  Power (W):     system avg={_fmt(statistics.mean(sys_w) if sys_w else None, 'W')} (max {_fmt(max(sys_w) if sys_w else None, 'W')})  "
-            f"GPU avg={_fmt(statistics.mean(gpu_w) if gpu_w else None, 'W')}  "
-            f"system-window J/tok={_fmt(statistics.mean(j_tok) if j_tok else None)}"
-        )
-
-    buckets = [
-        ("<2k", 0, 2048),
-        ("2k-8k", 2048, 8192),
-        ("8k-32k", 8192, 32768),
-        ("32k-128k", 32768, 131072),
-        ("128k+", 131072, 10**9),
-    ]
-    print("\n  Prompt Context Buckets:")
-    print(f"  {'Bucket':<10s} {'N':>4s} {'Cache%':>7s} {'Prefill(s)':>10s} {'Decode(t/s)':>11s} {'MTP%':>6s} {'MoE%':>6s} {'SysW':>6s} {'GpuW':>6s}")
-    for label, lo, hi in buckets:
-        sub = [r for r in rows if isinstance(r.get("prompt_tokens"), int) and lo <= r["prompt_tokens"] < hi]
-        if not sub:
-            continue
-        def _m(k):
-            v = [float(x[k]) for x in sub if isinstance(x.get(k), (int, float))]
-            return statistics.mean(v) if v else None
-        print(
-            f"  {label:<10s} {len(sub):4d} {_fmt(_m('cache_hit_pct')):>7s} {_fmt(_m('prefill_seconds')):>10s} "
-            f"{_fmt(_m('decode_tok_s')):>11s} {_fmt(_m('mtp_accept_pct')):>6s} {_fmt(_m('moe_hit_rate_pct')):>6s} "
-            f"{_fmt(_m('avg_system_watts')):>6s} {_fmt(_m('avg_gpu_watts')):>6s}"
-        )
-
-    if args.recent > 0:
-        print(f"\n  Last {min(args.recent, len(rows))} Requests:")
-        for r in rows[-args.recent:]:
-            print(
-                f"  {r['ended_at'][11:19]} prompt={str(r['prompt_tokens']) if r['prompt_tokens'] is not None else '-':>6s} (cache={str(r['cached_tokens']) if r['cached_tokens'] is not None else '-':>6s}) "
-                f"out={r.get('output_tokens') or 0:>4d} prefill={_fmt(r.get('prefill_seconds'), 's'):>7s} "
-                f"decode={_fmt(r.get('decode_tok_s'), ' t/s'):>10s} moe={_fmt(r.get('moe_hit_rate_pct'), '%'):>6s} "
-                f"sys={_fmt(r.get('avg_system_watts'), 'W'):>7s} gpu={_fmt(r.get('avg_gpu_watts'), 'W'):>7s}"
-            )
+    for line in summary_lines(rows, req_path, args.recent):
+        print(line)
     return 0
 
 

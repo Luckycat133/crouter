@@ -5,12 +5,15 @@ import hashlib
 import math
 import re
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, NamedTuple, Optional
 
 SCHEMA_VERSION = 1
 MAX_PENDING_EVENTS = 2048
+MAX_REQUEST_SECONDS = 31 * 86400
 MAX_EVENT_AGE_SECONDS = 24 * 3600
 MAX_SAMPLE_GAP_SECONDS = 2.5
+MAX_SAMPLE_PERIOD = 60.0
+SAMPLE_BRACKET_SECONDS = MAX_SAMPLE_GAP_SECONDS * MAX_SAMPLE_PERIOD
 TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),(\d{3})\s+-\s+")
 CACHE_RESTORE_RE = re.compile(
     r"Prefix cache restore for ([^:]+):\s+source=(\S+)\s+cached=(\d+)\s+suffix=(\d+)\s+blocks=(\d+)"
@@ -25,11 +28,11 @@ MTP_END_RE = re.compile(
 )
 MOE_OFFLOAD_RE = re.compile(
     r"MoE offload:\s+request=(\S+)\s+hit_rate=([\d.]+)%\s+hits=(\d+)\s+misses=(\d+)\s+"
-    r"fetched=([\d.]+)\s+MB\s+prompt=(\d+)\s+output=(\d+)"
+    r"fetched=([\d.]+)\s+MB\s+prompt=(\d+)\s+output=(\d+)(?=$|\s|,(?=\s|$))"
 )
 REQ_DONE_RE = re.compile(
     r"(Anthropic message|Chat completion):\s+model=([^,]+),\s+(\d+)\s+tokens\s+in\s+([\d.]+)s\s+\(([\d.]+)\s+tok/s\)"
-    r"(?:,\s+prompt:\s+(\d+))?"
+    r"(?:,\s+prompt:\s+(\d+)(?=$|\s|,(?=\s|$)))?"
 )
 
 
@@ -64,9 +67,17 @@ def metric(token: Any) -> float:
     return value
 
 
+def token_count(value):
+    """JSON counters share the native log range; reject booleans and fractions."""
+    result = number(value, True)
+    if result is None or not result.is_integer() or result > 10**12:
+        return None
+    return int(result)
+
+
 def count(token):
-    value = int(token)
-    if not 0 <= value <= 10**12:
+    value = token_count(int(token))
+    if value is None:
         raise ValueError("invalid log count")
     return value
 
@@ -75,6 +86,12 @@ def identity_text(value, limit=512):
     if not isinstance(value, str) or not value or len(value) > limit or any(ord(c) < 32 for c in value):
         raise ValueError("invalid log identity")
     return value
+
+
+SENSORS = {
+    "system_watts", "gpu_watts", "mem_vr_watts", "cpu_rail_watts", "gpu_active_pct",
+    "cpu_temp_c", "gpu_temp_c", "model_memory_gb", "swap_used_mb", "sample_interval_s",
+}
 
 
 def merge_samples(samples: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -91,7 +108,14 @@ def merge_samples(samples: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         row = rows.setdefault(ts, {"ts": ts})
         rejected = conflicts.setdefault(ts, set())
         for key, value in sample.items():
-            if key == "ts" or value is None or key in rejected:
+            if key == "ts" or key in rejected:
+                continue
+            if key in SENSORS:
+                # Normalize before comparing: True and 1 compare equal in Python.
+                value = number(value, not key.endswith("_temp_c"))
+                if key == "gpu_active_pct" and value is not None and value > 100:
+                    continue
+            if value is None:
                 continue
             if key in row and row[key] != value:
                 row.pop(key)
@@ -101,92 +125,178 @@ def merge_samples(samples: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [rows[ts] for ts in sorted(rows)]
 
 
-def _power_window(rows, key, start, end):
-    """Integrate adjacent observed points; never extrapolate over gaps."""
-    if start is None or end is None or end <= start:
-        return None, None, 0.0, None
-    nonnegative = not key.endswith("_temp_c")
-    observed = [number(row.get(key), nonnegative) for row in rows
-                if start <= row["ts"] <= end]
-    peak = max((v for v in observed if v is not None), default=None)
-    covered = energy = 0.0
+def _spans(rows, start, end):
+    """Clip admissible intervals once, independent of individual sensor gaps."""
     for left, right in zip(rows, rows[1:]):
         lo, hi = left["ts"], right["ts"]
+        if lo >= end:
+            break
+        if hi <= start:
+            continue
+        # Only legacy points lack a sampling period. A 250 ms recorder must
+        # not interpolate across the same gaps as a one-second recorder.
+        periods = [r.get("sample_interval_s") for r in (left, right)]
+        period = min(MAX_SAMPLE_PERIOD, max((p for p in periods if p), default=1.0))
         gap = hi - lo
-        # New samples identify their requested period. Legacy files use 1s.
-        periods = [number(row.get("sample_interval_s"), True) for row in (left, right)]
-        period = max([1.0] + [min(60.0, p) for p in periods if p is not None])
-        if gap <= 0 or gap > MAX_SAMPLE_GAP_SECONDS * period:
+        if not 0 < gap <= MAX_SAMPLE_GAP_SECONDS * period:
             continue
         a, b = max(start, lo), min(end, hi)
-        v0, v1 = number(left.get(key), nonnegative), number(right.get(key), nonnegative)
-        if b <= a or v0 is None or v1 is None:
-            continue
-        va = v0 + (v1 - v0) * ((a - lo) / gap)
-        vb = v0 + (v1 - v0) * ((b - lo) / gap)
-        energy += (va + vb) * (b - a) / 2
-        covered += b - a
-        peak = max(va, vb, peak if peak is not None else va)
-    # Only fully observed windows get total joules. Partial average coverage
-    # stays explicit and must not masquerade as a whole-request measurement.
-    total = round(energy, 2) if covered > 0 and covered >= end - start - 0.002 else None
-    return (round(energy / covered, 2) if covered > 0 else None,
-            round(peak, 2) if peak is not None else None, round(covered, 3), total)
+        yield left, right, a, b, (a - lo) / gap, (b - lo) / gap
+
+
+def samples_cover(rows, start, end):
+    """Do the in-memory timestamps bracket the request without a sampling gap?"""
+    cursor = start
+    for _, _, a, b, _, _ in _spans(rows, start, end):
+        if a != cursor:
+            return False
+        cursor = b
+    return cursor == end
+
+
+class Reading(NamedTuple):
+    average: Optional[float] = None
+    peak: Optional[float] = None
+    seconds: float = 0.0
+    integral: Optional[float] = None
+
+
+class SampleWindow:
+    """Time-weighted sensor readings on one known phase, without extrapolation."""
+
+    def __init__(self, rows, start, end):
+        self.start, self.end = start, end
+        if start is None or end is None or end <= start:
+            self.points = self.spans = []
+        else:
+            self.points = [p for p in rows if start <= p["ts"] <= end]
+            self.spans = list(_spans(rows, start, end))
+
+    def read(self, key):
+        peak = max((p[key] for p in self.points if key in p), default=None)
+        covered = integral = 0.0
+        cursor = self.start
+        contiguous = True
+        for left, right, a, b, fa, fb in self.spans:
+            if key not in left or key not in right:
+                continue
+            v0, v1 = left[key], right[key]
+            va = v0 * (1 - fa) + v1 * fa
+            vb = v0 * (1 - fb) + v1 * fb
+            integral += (va / 2 + vb / 2) * (b - a)
+            covered += b - a
+            peak = max(va, vb, peak if peak is not None else va)
+            # Edges are clipped from the same ordered timestamps. A duration
+            # tolerance would convert real (even millisecond) holes into energy.
+            contiguous = contiguous and cursor == a
+            cursor = b
+        average = number(integral / covered) if covered else None
+        total = number(integral) if covered and contiguous and cursor == self.end else None
+        return Reading(round(average, 2) if average is not None else None,
+                       round(peak, 2) if number(peak) is not None else None,
+                       round(covered, 3), total)
+
+
+def _ratio(numerator, denominator, digits):
+    if numerator is None or not denominator:
+        return None
+    value = number(numerator / denominator, True)
+    return round(value, digits) if value is not None else None
+
+
+def request_energy_metrics(joules, tokens):
+    """Derive energy columns from the same fully observed system window."""
+    return {
+        "request_energy_joules": round(joules, 4) if joules is not None else None,
+        "request_energy_wh": _ratio(joules, 3600, 5),
+        "joules_per_output_token": _ratio(joules, tokens, 3),
+    }
 
 
 def align_power(samples: List[Dict[str, Any]], start_ts: float, decode_ts: Optional[float], end_ts: float,
                 request_seconds: float, decode_seconds: Optional[float], output_tokens: int) -> Dict[str, Any]:
-    rows = merge_samples(samples)
     if number(start_ts) is None or number(end_ts) is None or end_ts <= start_ts:
-        return {"power_samples": 0, "power_scope": "system_window"}
-    # Keep enough neighboring points to bracket each phase. The integrator
-    # itself clips intervals and ignores unobserved gaps.
-    window = [r for r in rows if start_ts - 150 <= r["ts"] <= end_ts + 150]
+        return {"power_samples": 0, "power_scope": "system_window",
+                "decode_tok_per_system_watt": None, "decode_tok_per_gpu_watt": None}
+    rows = [r for r in merge_samples(samples)
+            if start_ts - SAMPLE_BRACKET_SECONDS <= r["ts"] <= end_ts + SAMPLE_BRACKET_SECONDS]
     decode_end = None
-    if number(decode_ts) is not None and start_ts <= decode_ts <= end_ts:
-        decode_end = min(end_ts, decode_ts + decode_seconds) if number(decode_seconds, True) else None
-    else:
+    if number(decode_ts) is None or not start_ts <= decode_ts <= end_ts:
         decode_ts = None
+    elif number(decode_seconds, True):
+        stop = decode_ts + decode_seconds
+        # Reconstruct the logged millisecond endpoint before comparing it to
+        # the last sample. Binary epoch addition can otherwise move it one ULP.
+        if round(decode_ts, 3) == decode_ts and round(decode_seconds, 3) == decode_seconds:
+            stop = round(stop, 3)
+        if stop <= end_ts + 1e-6:
+            decode_end = min(stop, end_ts)
 
-    def whole(key):
-        return _power_window(window, key, start_ts, end_ts)
-
-    def prefill(key):
-        return _power_window(window, key, start_ts, decode_ts)
-
-    def decode(key):
-        return _power_window(window, key, decode_ts, decode_end)
-
-    sys_avg, sys_peak, sys_covered, req_j = whole("system_watts")
-    gpu_avg, gpu_peak, gpu_covered, _ = whole("gpu_watts")
-    pre_sys, _, pre_covered, _ = prefill("system_watts")
-    dec_sys, _, dec_covered, dec_j = decode("system_watts")
-    pre_gpu, _, _, _ = prefill("gpu_watts")
-    dec_gpu, _, dec_gpu_covered, _ = decode("gpu_watts")
+    whole = SampleWindow(rows, start_ts, end_ts)
+    prefill = SampleWindow(rows, start_ts, decode_ts)
+    decode = SampleWindow(rows, decode_ts, decode_end)
+    system, gpu = whole.read("system_watts"), whole.read("gpu_watts")
+    pre_sys = prefill.read("system_watts")
+    dec_sys, dec_gpu = decode.read("system_watts"), decode.read("gpu_watts")
+    duration = number(request_seconds, True)
+    req_j = system.integral if duration and abs(end_ts - start_ts - duration) <= 1e-6 else None
+    dec_j = dec_sys.integral
+    tokens = token_count(output_tokens) or None
     return {
-        "power_samples": sum(start_ts - 0.5 <= r["ts"] <= end_ts + 0.5 for r in window),
+        "power_samples": sum("system_watts" in p or "gpu_watts" in p for p in whole.points),
         "power_scope": "system_window",
-        "system_power_coverage_seconds": sys_covered,
-        "gpu_power_coverage_seconds": gpu_covered,
-        "prefill_power_coverage_seconds": pre_covered,
-        "decode_power_coverage_seconds": dec_covered,
-        "decode_gpu_coverage_seconds": dec_gpu_covered,
-        "avg_system_watts": sys_avg, "max_system_watts": sys_peak,
-        "prefill_avg_system_watts": pre_sys, "decode_avg_system_watts": dec_sys,
-        "avg_gpu_watts": gpu_avg, "max_gpu_watts": gpu_peak,
-        "prefill_avg_gpu_watts": pre_gpu, "decode_avg_gpu_watts": dec_gpu,
-        "avg_mem_vr_watts": whole("mem_vr_watts")[0],
-        "avg_cpu_rail_watts": whole("cpu_rail_watts")[0],
-        "avg_gpu_active_pct": whole("gpu_active_pct")[0],
-        "max_cpu_temp_c": whole("cpu_temp_c")[1],
-        "max_gpu_temp_c": whole("gpu_temp_c")[1],
-        "max_model_memory_gb": whole("model_memory_gb")[1],
-        "max_swap_used_mb": whole("swap_used_mb")[1],
-        "request_energy_joules": req_j,
-        "request_energy_wh": round(req_j / 3600.0, 5) if req_j is not None else None,
-        "decode_energy_joules": dec_j,
-        "joules_per_output_token": round(req_j / output_tokens, 3) if req_j is not None and output_tokens > 0 else None,
-        "decode_joules_per_token": round(dec_j / output_tokens, 3) if dec_j is not None and output_tokens > 0 else None,
+        "system_power_coverage_seconds": system.seconds,
+        "gpu_power_coverage_seconds": gpu.seconds,
+        "prefill_power_coverage_seconds": pre_sys.seconds,
+        "decode_power_coverage_seconds": dec_sys.seconds,
+        "decode_gpu_coverage_seconds": dec_gpu.seconds,
+        "avg_system_watts": system.average, "max_system_watts": system.peak,
+        "prefill_avg_system_watts": pre_sys.average, "decode_avg_system_watts": dec_sys.average,
+        "avg_gpu_watts": gpu.average, "max_gpu_watts": gpu.peak,
+        "prefill_avg_gpu_watts": prefill.read("gpu_watts").average, "decode_avg_gpu_watts": dec_gpu.average,
+        "avg_mem_vr_watts": whole.read("mem_vr_watts").average,
+        "avg_cpu_rail_watts": whole.read("cpu_rail_watts").average,
+        "avg_gpu_active_pct": whole.read("gpu_active_pct").average,
+        "max_cpu_temp_c": whole.read("cpu_temp_c").peak,
+        "max_gpu_temp_c": whole.read("gpu_temp_c").peak,
+        "max_model_memory_gb": whole.read("model_memory_gb").peak,
+        "max_swap_used_mb": whole.read("swap_used_mb").peak,
+        # Derive each ratio independently from the unrounded, complete integral.
+        **request_energy_metrics(req_j, tokens),
+        "decode_energy_joules": round(dec_j, 4) if dec_j is not None else None,
+        "decode_joules_per_token": _ratio(dec_j, tokens, 3),
+        "decode_tok_per_system_watt": _ratio(tokens, dec_j, 4),
+        "decode_tok_per_gpu_watt": _ratio(tokens, dec_gpu.integral, 4),
+    }
+
+
+def phase_metrics(start, end, output, reported, measured_start, measured_end):
+    """An MTP end may precede the request footer. That tail isn't prefill."""
+    decode_start = seconds = source = rate = None
+    if (measured_start is not None and measured_end is not None
+            and start <= measured_start < measured_end <= end):
+        decode_start = measured_start
+        seconds = round(measured_end - measured_start, 3)
+        source = "matched_mtp"
+        rate = _ratio(output, seconds, 2) if output else None
+    elif output and reported:
+        estimate = round(output / reported, 3)
+        if 0 < estimate <= round(end - start, 3):
+            decode_start = round(end - estimate, 3)
+            seconds = estimate
+            source = "reported_rate_estimate"
+            # The rounded estimate is for phase alignment, not a new speed measurement.
+            rate = reported
+    return decode_start, seconds, source, rate
+
+
+def prefill_metrics(start, decode_start, prompt, uncached):
+    seconds = round(decode_start - start, 3) if decode_start is not None else None
+    divisor = seconds if seconds and seconds > 0.01 else None
+    return {
+        "prefill_seconds": seconds,
+        "effective_prefill_tok_s": _ratio(prompt or None, divisor, 1),
+        "uncached_prefill_tok_s": _ratio(uncached or None, divisor, 1),
     }
 
 
@@ -264,10 +374,11 @@ class OmlxLogParser:
                 self._mtp_end.pop(uid, None)
                 self._mtp_start.pop(uid, None)
                 return None
+            cycles = count(m[4])
             self._remember(self._mtp_end, uid, {
                 "ts": ts, "uid": uid, "finish_reason": identity_text(m[2], 128), "mtp_tokens": count(m[3]),
-                "mtp_cycles": count(m[4]), "tok_per_cycle": metric(m[5]),
-                "mtp_accepted": accepted, "mtp_drafted": drafted, "mtp_accept_pct": pct,
+                "mtp_cycles": cycles, "tok_per_cycle": metric(m[5]) if cycles else None,
+                "mtp_accepted": accepted, "mtp_drafted": drafted, "mtp_accept_pct": pct if drafted else None,
                 "backbone_ms": metric(m[12]), "mtp_ms": metric(m[13]),
                 "sample_ms": metric(m[14]), "cache_ms": metric(m[15]),
             })
@@ -279,9 +390,10 @@ class OmlxLogParser:
                 self._moe.pop(m[1], None)
                 return None
             request_id = identity_text(m[1])
+            hits, misses = count(m[3]), count(m[4])
             self._remember(self._moe, request_id, {
-                "ts": ts, "request_id": request_id, "moe_hit_rate_pct": rate,
-                "moe_hits": count(m[3]), "moe_misses": count(m[4]),
+                "ts": ts, "request_id": request_id, "moe_hit_rate_pct": rate if hits + misses else None,
+                "moe_hits": hits, "moe_misses": misses,
                 "moe_fetched_mb": metric(m[5]), "prompt_tokens": count(m[6]),
                 "output_tokens": count(m[7]),
             })
@@ -292,10 +404,16 @@ class OmlxLogParser:
         api = "anthropic" if m[1].startswith("Anthropic") else "openai"
         model, output = identity_text(m[2].strip()), count(m[3])
         duration, reported = metric(m[4]), metric(m[5])
-        if not model or duration > 31 * 86400:
+        if not model or duration > MAX_REQUEST_SECONDS:
             return None
-        start = ts - duration
-        prompt = count(m[6]) if m[6] else None
+        # Sensor points and log timestamps use millisecond precision. Align all
+        # phase edges to that same clock, including fractional request lengths.
+        start = round(ts - round(duration, 3), 3)
+        try:
+            prompt = count(m[6]) if m[6] else None
+        except ValueError:
+            # A bad optional counter cannot erase valid output usage.
+            prompt = None
 
         def near_end(event):
             return max(start - 2, ts - 5) <= event["ts"] <= ts + 0.001
@@ -315,10 +433,10 @@ class OmlxLogParser:
         mtp, uids = self._select(self._mtp_end, lambda e: near_end(e) and e["mtp_tokens"] in (output, output + 1))
         starts = {uid: self._mtp_start.pop(uid, None) for uid in uids}
         mtp_start = starts.get(mtp["uid"]) if mtp else None
-        if (mtp_start and (mtp_start.get("ambiguous") or not start - 2 <= mtp_start["ts"] <= mtp["ts"])):
+        if (mtp_start and (mtp_start.get("ambiguous") or not start <= mtp_start["ts"] < mtp["ts"] <= ts)):
             mtp_start = None
         if prompt is None and mtp_start:
-            prompt = mtp_start["primed_tokens"] + 1
+            prompt = token_count(mtp_start["primed_tokens"] + 1)
 
         def cache_matches(event):
             return (start - 5 <= event["ts"] <= ts and prompt is not None
@@ -336,17 +454,8 @@ class OmlxLogParser:
 
         cached = cache["cached_tokens"] if cache else None
         uncached = prompt - cached if prompt is not None and cached is not None else None
-        decode_start = decode_seconds = None
-        timing_source = None
-        if mtp_start and mtp and 0 < mtp["ts"] - mtp_start["ts"] <= duration + 0.002:
-            decode_start = mtp_start["ts"]
-            decode_seconds = round(mtp["ts"] - decode_start, 3)
-            timing_source = "matched_mtp"
-        elif reported > 0 and output > 0 and output / reported <= duration + 0.002:
-            decode_seconds = round(output / reported, 3)
-            decode_start = ts - decode_seconds
-            timing_source = "reported_rate_estimate"
-        prefill = round(max(0.0, duration - decode_seconds), 3) if decode_seconds is not None else None
+        decode_start, decode_seconds, timing_source, decode_rate = phase_metrics(
+            start, ts, output, reported, mtp_start and mtp_start["ts"], mtp and mtp["ts"])
         # Inference end event identity is independent of cache availability.
         # Physical log coordinates allow rotation/re-ingest dedup while
         # distinguishing two completions that happen in the same millisecond.
@@ -366,15 +475,13 @@ class OmlxLogParser:
             "cache_lookup_ms": cache["cache_lookup_ms"] if cache else None,
             "cache_reconstruct_ms": cache["cache_reconstruct_ms"] if cache else None,
             "output_tokens": output, "request_seconds": round(duration, 3),
-            "prefill_seconds": prefill, "decode_seconds": decode_seconds,
+            **prefill_metrics(start, decode_start, prompt, uncached), "decode_seconds": decode_seconds,
             "timing_source": timing_source, "reported_decode_tok_s": reported,
             "cache_attribution": ("request_id" if moe else "unique_prompt_window") if cache else None,
             "mtp_attribution": "unique_output_window" if mtp else None,
             "moe_attribution": "unique_output_window" if moe else None,
-            "decode_tok_s": round(output / decode_seconds, 2) if decode_seconds and output else reported,
-            "end_to_end_tok_s": round(output / duration, 2) if duration else None,
-            "effective_prefill_tok_s": round(prompt / prefill, 1) if prompt and prefill and prefill > 0.01 else None,
-            "uncached_prefill_tok_s": round(uncached / prefill, 1) if uncached is not None and uncached > 0 and prefill and prefill > 0.01 else None,
+            "decode_tok_s": decode_rate,
+            "end_to_end_tok_s": _ratio(output, duration, 2),
             **{k: mtp.get(k) if mtp else None for k in (
                 "finish_reason", "mtp_cycles", "tok_per_cycle", "mtp_accept_pct", "mtp_accepted",
                 "mtp_drafted", "backbone_ms", "mtp_ms")},
