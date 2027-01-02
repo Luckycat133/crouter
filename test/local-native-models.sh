@@ -44,79 +44,17 @@ bonsai_model_plan ternary-bonsai-2.5-27b
 [ "$BASE_URL" = http://127.0.0.1:11439 ] || fail 'Bonsai25 planned adapter port'
 [ "$_bonsai_upstream_port" = 8081 ] || fail 'Bonsai25 native port'
 printf 'ok    local exact IDs, contexts, self tiers and Bonsai native plans\n'
-TMP_DIR=$(mktemp -d)
-trap 'bonsai_stop; rm -rf "$TMP_DIR"' 0
-mkdir -p "$TMP_DIR/demo/models" "$TMP_DIR/demo/scripts" "$TMP_DIR/pack"
-ln -s "$TMP_DIR/pack" "$TMP_DIR/demo/models/Ternary-Bonsai-2.5-27B-mlx-2bit"
-: > "$TMP_DIR/demo/scripts/start_mlx_server.sh"
-chmod +x "$TMP_DIR/demo/scripts/start_mlx_server.sh"
-BONSAI_DEMO_DIR=$TMP_DIR/demo
-_main_model=ternary-bonsai-2.5-27b
-bonsai_model_plan "$_main_model"
-_test_listener=compatible
-curl() {
-  _url=
-  for _arg do case $_arg in http://*) _url=$_arg ;; esac; done
-  case $_url in
-    http://127.0.0.1:8081/health)
-      [ "$_test_listener" != absent ] || [ -f "$TMP_DIR/native-start" ] || return 1
-      if [ "$_test_listener" = incompatible ]; then
-        printf '{"status":"healthy","loaded_model":"%s"}' "$TMP_DIR/demo"
-      else
-        printf '{"status":"healthy","loaded_model":"%s"}' "$TMP_DIR/pack"
-      fi ;;
-    http://127.0.0.1:8081/v1/models)
-      printf '{"data":[{"id":"%s"}]}' "$TMP_DIR/demo/models/Ternary-Bonsai-2.5-27B-mlx-2bit" ;;
-    http://127.0.0.1:11439/health)
-      [ -f "$TMP_DIR/adapter-start" ] || return 1
-      printf '{"service":"crouter-mlx-anthropic-adapter","model":"ternary-bonsai-2.5-27b","upstream":"127.0.0.1:8081"}' ;;
-    *) fail "unexpected network call $_url" ;;
-  esac
-}
-lsof() {
-  case " $* " in
-    *' -iTCP:8081 '*) [ "$_test_listener" != absent ] ;;
-    *' -i4TCP@127.0.0.1:8081 '*)
-      [ "$_test_listener" != absent ] || [ -f "$TMP_DIR/native-start" ] || return 1
-      printf 'p%s\nu%s\n' "${_BONSAI_NATIVE_PID:-$$}" "$(id -u)" ;;
-    *' -i4TCP@127.0.0.1:11439 '*)
-      [ -f "$TMP_DIR/adapter-start" ] || return 1
-      printf 'p%s\nu%s\n' "$_BONSAI_PROXY_PID" "$(id -u)" ;;
-    *) return 1 ;;
-  esac
-}
-nohup() {
-  if [ "$1" = node ]; then
-    [ "$MLX_INHERIT_DEFAULTS" = 1 ] || exit 91
-    [ "$MLX_MODEL" = ternary-bonsai-2.5-27b ] || exit 92
-    [ "$MLX_UPSTREAM_MODEL" = "$TMP_DIR/demo/models/Ternary-Bonsai-2.5-27B-mlx-2bit" ] || exit 93
-    [ "$#" = 2 ] || exit 94
-    : > "$TMP_DIR/adapter-start"
-  else
-    [ "$BONSAI_FAMILY:$BONSAI_MODEL:$PORT" = bonsai25:27B:8081 ] || exit 95
-    [ "$#" = 1 ] || exit 96
-    : > "$TMP_DIR/native-start"
-  fi
-  exec sleep 30
-}
-# Reuse verified service, start only an owned adapter; realpath alias is accepted.
-bonsai_start
-[ -z "$_BONSAI_NATIVE_PID" ] || fail 'reused native service became owned'
-_owned_adapter=$_BONSAI_PROXY_PID
-bonsai_stop
-! kill -0 "$_owned_adapter" 2>/dev/null || fail 'owned adapter survived cleanup'
-[ ! -f "$TMP_DIR/native-start" ] || fail 'reused service was restarted'
-rm "$TMP_DIR/adapter-start"
-_test_listener=incompatible
-if (die() { exit 37; }; bonsai_start); then fail 'wrong native model was reused';
-else [ "$?" = 37 ] || fail 'wrong native model rejection'; fi
-[ ! -f "$TMP_DIR/adapter-start" ] || fail 'adapter started against wrong model'
-_test_listener=absent
-bonsai_start
-[ -n "$_BONSAI_NATIVE_PID" ] || fail 'fresh native service not owned'
-_owned_native=$_BONSAI_NATIVE_PID
-_owned_adapter=$_BONSAI_PROXY_PID
-bonsai_stop
-! kill -0 "$_owned_native" 2>/dev/null || fail 'owned native process survived cleanup'
-! kill -0 "$_owned_adapter" 2>/dev/null || fail 'owned adapter survived cleanup'
+# Exercise the same legacy runtime through its real current CLI and the
+# production verification helper with private boundary transcripts. Old
+# shell-function curl/lsof stubs no longer intercept the Node peer proof.
+# Keep the existing symlink realpath, compatible reuse, incompatible refusal
+# and owned-child startup/reap assertions in the shared startup fixture.
+for state in compatible absent; do
+  FIXTURE_NATIVE_BACKEND=mlx FIXTURE_MLX_SYMLINK=1 FIXTURE_WRAPPER_PRESENT=0 \
+    FIXTURE_NATIVE_STATE="$state" FIXTURE_IDENTITY=valid FIXTURE_OWNER=current FIXTURE_ADAPTER_OWNER=spawned \
+    "${TEST_SHELL:-sh}" "$ROOT_DIR/test/bonsai-cli-startup.sh" || fail "Bonsai MLX $state startup and owner-only cleanup"
+done
+FIXTURE_NATIVE_BACKEND=mlx FIXTURE_MLX_SYMLINK=1 FIXTURE_WRAPPER_PRESENT=0 \
+  FIXTURE_NATIVE_STATE=compatible FIXTURE_IDENTITY=wrong-path FIXTURE_OWNER=current FIXTURE_ADAPTER_OWNER=spawned \
+  "${TEST_SHELL:-sh}" "$ROOT_DIR/test/bonsai-cli-startup.sh" || fail 'wrong native model rejection'
 printf 'ok    Bonsai native identity, compatible reuse, refusal, startup and owner-only cleanup\n'

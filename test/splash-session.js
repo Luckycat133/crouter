@@ -31,7 +31,7 @@ function request(url,body='body-sentinel',route='/v1/messages',id){
 async function start({context=262144,cap=262144,kind='qwen36',fail=false,warm=false,early=false,cancelledBefore=false,invalidResult=false}={}){
   const dir=path.join(tmp,'case-'+ ++sequence),lib=path.join(dir,'lib'),session=path.join(dir,'session');
   fs.mkdirSync(lib,{recursive:true});fs.mkdirSync(session);
-  for(const name of ['splash-session.js','session-process.js','proxy-common.js','http-proxy-utils.js','proxy-lifecycle.js','proxy-sse.js','wait-gate-transport.js','local-runtime-registry.js','splash-registry.js','splash-endpoint.js','splash-lease.js','local-endpoint.js','registry-snapshot.js','local-runtime-endpoint.js','local-runtime-plan.js','local-runtime-lease.js'])fs.copyFileSync(path.join(source,name),path.join(lib,name));
+  for(const name of ['splash-session.js','session-process.js','proxy-common.js','http-proxy-utils.js','proxy-lifecycle.js','proxy-sse.js','wait-gate-transport.js','local-runtime-registry.js','splash-registry.js','splash-endpoint.js','splash-lease.js','local-endpoint.js','registry-snapshot.js','local-runtime-endpoint.js','local-runtime-plan.js','local-runtime-lease.js','legacy-local-runtime.js','process-inspection.js'])fs.copyFileSync(path.join(source,name),path.join(lib,name));
   const gate=path.join(lib,'splash-session.js');
   const released=path.join(dir,'released'),started=path.join(dir,'acquire-started'),allow=path.join(dir,'allow-acquire'),committed=path.join(dir,'committed'),acquireParent=path.join(dir,'acquire-parent'),state=path.join(dir,'state');
   fs.writeFileSync(path.join(lib,'splash-runtime.js'),`

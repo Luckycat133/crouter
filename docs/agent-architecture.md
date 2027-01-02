@@ -661,6 +661,38 @@ Provider loading resets the fallback to prevent leakage. This only affects the
 Claude child environment, not native inference arguments or global settings.
 See [the complete contract](inkling-claude-output.md).
 
+## Shared local process and peer inspection
+
+`lib/process-inspection.js` supplies bounded read-only process captures,
+monotonic inspection windows and the pre-dial admission pool. The existing
+portable `ps` PID/birth/parent evidence is unchanged. Cancellation, timeout
+or output overflow signals only the owned inspection subprocess and waits
+for actual child close/reap, not merely an early exec callback. A normal
+nonzero inspector exit can retain bounded partial evidence so an incomplete
+listener listing is not confused with a checked empty port. The shared
+process helper is not permission to force-kill a native model.
+
+Convert a caller's wall-clock deadline once and propagate its monotonic
+expiry through nested native/adapter probes, process checks, projector
+metadata and readiness. Late asynchronous proof, delayed timer callbacks,
+and JSON decoding crossing the deadline cannot authorize a socket or
+readiness receipt. Preserve the existing 500ms lsof inspection window,
+2s built-in Splash status/peer proof, registered 1.5s/4 MiB status/proof
+limits, legacy 3s native/1s adapter health and the original startup and
+15-second cooperative session-stop budgets. A raw socket is destroyed on
+failed/cancelled proof; once handed off, clear only the inspection timer.
+The request scope still owns an arbitrarily long successful native stream.
+
+The registered adapter now uses the same pre-dial admission mechanics as
+legacy adapters and the implicit local gateway: four physical proofs and
+64 live admissions, with its existing 1.5s total proof budget covering queue,
+lease reads and actual native peer. Unified remains 1025ms and legacy 3s.
+Queued or abandoned admission cannot open or reuse a native connection;
+physical capacity remains reserved until the inspection actually completes.
+These are verification bounds, not limits on already admitted native
+inference streams. Native generation and exact live-lease checks remain
+separate from external current-user ownership; no route or lease is added.
+
 ## Retained built-in native preset lifecycle
 
 The fixed-port Bonsai, Inkling MLX and Inkling Unbound presets share

@@ -18,7 +18,13 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 REPO="$TMP_DIR/repo with spaces"
-mkdir -p "$REPO/bin" "$REPO/lib" "$REPO/providers" "$TMP_DIR/home" "$TMP_DIR/bin" "$TMP_DIR/demo/models/Ternary-Bonsai-2.5-27B-mlx-2bit"
+mkdir -p "$REPO/bin" "$REPO/lib" "$REPO/providers" "$TMP_DIR/home" "$TMP_DIR/bin" "$TMP_DIR/demo/models"
+if [ "${FIXTURE_MLX_SYMLINK:-0}" = 1 ]; then
+  mkdir -p "$TMP_DIR/actual pack"
+  ln -s "$TMP_DIR/actual pack" "$TMP_DIR/demo/models/Ternary-Bonsai-2.5-27B-mlx-2bit"
+else
+  mkdir -p "$TMP_DIR/demo/models/Ternary-Bonsai-2.5-27B-mlx-2bit"
+fi
 mkdir -p "$TMP_DIR/demo/scripts"
 mkdir -p "$TMP_DIR/demo/gguf"
 : > "$TMP_DIR/demo/gguf/bonsai25.gguf"
@@ -59,7 +65,10 @@ case $url in
     if [ "$FIXTURE_NATIVE_BACKEND" = gguf ]; then
       printf '{"status":"ok"}'
     else
-      printf '{"status":"healthy","loaded_model":"%s"}' "$BONSAI_DEMO_DIR/models/Ternary-Bonsai-2.5-27B-mlx-2bit"
+      model=$BONSAI_DEMO_DIR/models/Ternary-Bonsai-2.5-27B-mlx-2bit
+      [ "$FIXTURE_MLX_SYMLINK" != 1 ] || model="$FIXTURE_DIR/actual pack"
+      [ "$FIXTURE_IDENTITY" != wrong-path ] || model=$BONSAI_DEMO_DIR
+      printf '{"status":"healthy","loaded_model":"%s"}' "$model"
     fi ;;
   http://127.0.0.1:8081/v1/models)
     if [ "$FIXTURE_NATIVE_BACKEND" = gguf ]; then
@@ -132,6 +141,7 @@ if [ "$1" != node ]; then
 fi
 [ "$#" = 3 ] && [ "$3" = --legacy-runtime ] || exit 94
 [ "$MLX_PROXY_PORT" = 11439 ] || exit 94
+[ "$MLX_UPSTREAM_HOST:$MLX_UPSTREAM_PORT" = 127.0.0.1:8081 ] || exit 94
 [ "$MLX_INHERIT_DEFAULTS" = 1 ] || exit 92
 [ "$MLX_MODEL" = ternary-bonsai-2.5-27b ] || exit 93
 if [ "$FIXTURE_NATIVE_BACKEND" = gguf ]; then
@@ -182,7 +192,7 @@ NODE
 launch_status=0
 HOME="$TMP_DIR/home" XDG_STATE_HOME="$TMP_DIR/state" USER=crouter-fixture \
   FIXTURE_DIR="$TMP_DIR" FIXTURE_ADAPTER_OWNER="${FIXTURE_ADAPTER_OWNER:-spawned}" FIXTURE_OWNER="${FIXTURE_OWNER:-current}" FIXTURE_NATIVE_STATE="${FIXTURE_NATIVE_STATE:-compatible}" BONSAI_DEMO_DIR="$TMP_DIR/demo" CLAUDE_BIN="$TMP_DIR/claude" \
-  FIXTURE_NATIVE_BACKEND="${FIXTURE_NATIVE_BACKEND:-mlx}" FIXTURE_WRAPPER_PRESENT="${FIXTURE_WRAPPER_PRESENT:-0}" FIXTURE_IDENTITY="${FIXTURE_IDENTITY:-valid}" \
+  FIXTURE_NATIVE_BACKEND="${FIXTURE_NATIVE_BACKEND:-mlx}" FIXTURE_MLX_SYMLINK="${FIXTURE_MLX_SYMLINK:-0}" FIXTURE_WRAPPER_PRESENT="${FIXTURE_WRAPPER_PRESENT:-0}" FIXTURE_IDENTITY="${FIXTURE_IDENTITY:-valid}" \
   PATH="$TMP_DIR/bin:$PATH" "${TEST_SHELL:-sh}" "$REPO/bin/crouter" \
   bonsai --model ternary-bonsai-2.5-27b --once > "$TMP_DIR/output" 2> "$TMP_DIR/error" || launch_status=$?
 if [ "${FIXTURE_OWNER:-current}" != current ]; then

@@ -76,7 +76,9 @@ startup or ambiguous/failed cleanup. The worker runs the original provider
 stop hook, which stops only resources started by that session and leaves
 compatible reused services running. Existing Claude sessions are not
 modified. Production startup polling, the 15-second stop deadline, parent
-watch interval and 30-minute transport limits are unchanged. Unified
+watch interval and 30-minute transport limits are unchanged. Startup and
+checked parent-stop deadlines use monotonic elapsed time; a cancelled
+read-only inspection reaps its own helper, never force-kills a native model. Unified
 `crouter all` still requires the relevant local endpoints to be running; it does not gain per-model startup.
 
 Ollama keeps its existing service and relay checks: its native lazy loading
