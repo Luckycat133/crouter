@@ -28,6 +28,22 @@ behavior remains a separate contract. See [generic local models](generic-local-m
 The existing Anthropic/OpenAI adapters keep their original role behind the
 gate; the gate itself does not translate messages.
 
+For the built-in Bonsai and Inkling presets, the worker records the native
+and adapter process generations after checking the actual metadata sockets.
+The gate verifies its connected adapter peer before writing input; newly
+started preset adapters independently verify each connected native peer.
+A competing listener cannot become the worker's owned startup child.
+These preset startup checks use `lsof` (the stock system binary on macOS);
+if it is genuinely unavailable, the affected preset refuses unverifiable
+startup rather than treating the port as empty. Planning and unrelated
+providers do not depend on this check.
+Compatible existing Inkling adapters can still be borrowed, but the worker
+records them as unmanaged and leaves them running. The gate additionally
+checks the native endpoint for such a borrower; this is not proof of a later
+native connection inside an older standalone adapter. Existing synchronous
+direct URLs retain checked handoff rather than an ongoing interactive gate.
+The full ownership boundary is in [agent architecture](agent-architecture.md#retained-built-in-native-preset-lifecycle).
+
 For scripts, `-p` / `--print` retains synchronous startup. To wait before
 opening an interactive client as well:
 

@@ -37,6 +37,8 @@ fi
 cp "$ROOT_DIR/bin/crouter" "$REPO/bin/"
 cp "$ROOT_DIR/VERSION" "$REPO/"
 cp "$ROOT_DIR"/lib/*.sh "$ROOT_DIR"/lib/*.js "$ROOT_DIR"/lib/*.mjs "$REPO/lib/"
+mv "$REPO/lib/legacy-local-runtime.js" "$REPO/lib/legacy-local-runtime-under-test.js"
+cp "$ROOT_DIR/test/legacy-native-shell-fixture.js" "$REPO/lib/legacy-local-runtime.js"
 cp "$ROOT_DIR/providers/bonsai.sh" "$REPO/providers/"
 cat > "$REPO/lib/auth.sh" <<'AUTH'
 is_dual_source() { return 1; }
@@ -74,7 +76,8 @@ case $url in
   http://127.0.0.1:11439/health)
     [ -s "$FIXTURE_DIR/adapter-pid" ] || exit 1
     printf 'health\n' >> "$FIXTURE_DIR/adapter-probes"
-    printf '{"service":"crouter-mlx-anthropic-adapter","model":"ternary-bonsai-2.5-27b","upstream":"127.0.0.1:8081"}' ;;
+    if [ "$FIXTURE_NATIVE_BACKEND" = gguf ]; then model=ternary-bonsai-2.5-27b; else model=$BONSAI_DEMO_DIR/models/Ternary-Bonsai-2.5-27B-mlx-2bit; fi
+    printf '{"service":"crouter-mlx-anthropic-adapter","model":"ternary-bonsai-2.5-27b","upstream":"127.0.0.1:8081","upstream_model":"%s","inherit_defaults":true}' "$model" ;;
   *) exit 99 ;;
 esac
 CURL
@@ -94,19 +97,21 @@ case " $* " in
         if [ -e "$FIXTURE_DIR/adapter-probes" ]; then pid=$((pid + 1)); fi ;;
     esac
     printf 'p%s\nu%s\n' "$pid" "$(id -u)" ;;
-  *' -iTCP:8081 '* | *' -i4TCP@127.0.0.1:8081 '*)
+  *' -iTCP:8081 '*)
     [ "$FIXTURE_NATIVE_STATE" != absent ] || [ -s "$FIXTURE_DIR/native-pid" ] || exit 1
-    case " $* " in
-      *' -Fpu '*)
-        case "$FIXTURE_OWNER" in
-          current) printf 'p12345\nu%s\n' "$(id -u)" ;;
-          different) printf 'p12345\nu%s\n' "$(($(id -u) + 1))" ;;
-          ambiguous) printf 'p12345\nu%s\np12346\nu%s\n' "$(id -u)" "$(id -u)" ;;
-          unavailable) exit 1 ;;
-          changed)
-            if [ -e "$FIXTURE_DIR/native-probes" ]; then pid=12346; else pid=12345; fi
-            printf 'p%s\nu%s\n' "$pid" "$(id -u)" ;;
-        esac ;;
+    printf 'p12345\nu%s\n' "$(id -u)" ;;
+  *' -i4TCP@127.0.0.1:8081 '*)
+    [ "$FIXTURE_NATIVE_STATE" != absent ] || [ -s "$FIXTURE_DIR/native-pid" ] || exit 1
+    pid=12345
+    if [ -s "$FIXTURE_DIR/native-pid" ]; then pid=$(cat "$FIXTURE_DIR/native-pid"); fi
+    case "$FIXTURE_OWNER" in
+      current) printf 'p%s\nu%s\n' "$pid" "$(id -u)" ;;
+      different) printf 'p%s\nu%s\n' "$pid" "$(($(id -u) + 1))" ;;
+      ambiguous) printf 'p%s\nu%s\np12346\nu%s\n' "$pid" "$(id -u)" "$(id -u)" ;;
+      unavailable) exit 1 ;;
+      changed)
+        if [ -e "$FIXTURE_DIR/native-probes" ]; then pid=12346; fi
+        printf 'p%s\nu%s\n' "$pid" "$(id -u)" ;;
     esac ;;
   *) exit 1 ;;
 esac
@@ -125,6 +130,7 @@ if [ "$1" != node ]; then
   printf '%s\n' "$$" > "$FIXTURE_DIR/native-pid"
   exec sleep 30
 fi
+[ "$#" = 3 ] && [ "$3" = --legacy-runtime ] || exit 94
 [ "$MLX_PROXY_PORT" = 11439 ] || exit 94
 [ "$MLX_INHERIT_DEFAULTS" = 1 ] || exit 92
 [ "$MLX_MODEL" = ternary-bonsai-2.5-27b ] || exit 93
@@ -133,6 +139,7 @@ if [ "$FIXTURE_NATIVE_BACKEND" = gguf ]; then
 else
   [ "$MLX_UPSTREAM_MODEL" = "$BONSAI_DEMO_DIR/models/Ternary-Bonsai-2.5-27B-mlx-2bit" ] || exit 97
 fi
+printf '%s' "$CROUTER_LEGACY_NATIVE_BINDING" > "$FIXTURE_DIR/adapter-binding"
 printf '%s\n' "$$" > "$FIXTURE_DIR/adapter-pid"
 exec sleep 30
 NOHUP

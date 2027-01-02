@@ -33,6 +33,8 @@ chmod +x "$RUNTIME/start-server.sh"
 cp "$ROOT_DIR/bin/crouter" "$ROOT_DIR/bin/crouter-models" "$REPO/bin/"
 cp "$ROOT_DIR/VERSION" "$REPO/"
 cp "$ROOT_DIR"/lib/*.sh "$ROOT_DIR"/lib/*.js "$ROOT_DIR"/lib/*.mjs "$REPO/lib/"
+mv "$REPO/lib/legacy-local-runtime.js" "$REPO/lib/legacy-local-runtime-under-test.js"
+cp "$ROOT_DIR/test/legacy-native-shell-fixture.js" "$REPO/lib/legacy-local-runtime.js"
 cp "$ROOT_DIR/providers/llama-cpp.sh" "$ROOT_DIR/providers/mlx-vlm.sh" "$REPO/providers/"
 cat > "$REPO/lib/auth.sh" <<'AUTH'
 is_dual_source() { return 1; }
@@ -82,9 +84,17 @@ CURL
 cat > "$TMP_DIR/bin/lsof" <<'LSOF'
 #!/bin/sh
 case " $* " in
-  *' -iTCP:8085 '*) [ "$FIXTURE_NATIVE_STATE" != absent ] ;;
-  *' -iTCP:11441 '*) [ "$FIXTURE_ADAPTER_STATE" != absent ] ;;
-  *) exit 99 ;;
+  *' -iTCP:8085 '*|*' -i4TCP@127.0.0.1:8085 '*)
+    [ "$FIXTURE_NATIVE_STATE" != absent ] || [ -s "$FIXTURE_DIR/native-pid" ] || exit 1
+    pid=12345
+    if [ -s "$FIXTURE_DIR/native-pid" ]; then pid=$(cat "$FIXTURE_DIR/native-pid"); fi
+    printf 'p%s\nu%s\n' "$pid" "$(id -u)" ;;
+  *' -iTCP:11441 '*|*' -i4TCP@127.0.0.1:11441 '*)
+    [ "$FIXTURE_ADAPTER_STATE" != absent ] || [ -s "$FIXTURE_DIR/adapter-pid" ] || exit 1
+    pid=12346
+    if [ -s "$FIXTURE_DIR/adapter-pid" ]; then pid=$(cat "$FIXTURE_DIR/adapter-pid"); fi
+    printf 'p%s\nu%s\n' "$pid" "$(id -u)" ;;
+  *) exit 1 ;;
 esac
 LSOF
 cat > "$TMP_DIR/bin/nohup" <<'NOHUP'
@@ -96,9 +106,10 @@ for setting in "${MLX_TEMPERATURE-unset}" "${MLX_TOP_P-unset}" "${MLX_TOP_K-unse
   [ "$setting" = unset ] || exit 90
 done
 if [ "$1" = node ]; then
-  [ "$#" = 2 ] || exit 91
+  [ "$#" = 3 ] && [ "$3" = --legacy-runtime ] || exit 91
   [ "$MLX_PROXY_PORT:$MLX_UPSTREAM_HOST:$MLX_UPSTREAM_PORT" = 11441:127.0.0.1:8085 ] || exit 92
   [ "$MLX_INHERIT_DEFAULTS:$MLX_MODEL:$MLX_UPSTREAM_MODEL" = 1:inkling-2-mini-unbound-v3:inkling-2-mini-unbound-v3 ] || exit 93
+  printf '%s' "$CROUTER_LEGACY_NATIVE_BINDING" > "$FIXTURE_DIR/adapter-binding"
   printf '%s\n' "$$" > "$FIXTURE_DIR/adapter-pid"
 else
   [ "$#" = 1 ] || exit 94

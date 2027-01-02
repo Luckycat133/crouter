@@ -322,9 +322,10 @@ early native response. The gate cannot infer a disconnect that the transport
 has yet to report (for example behind upload backpressure).
 An early startup failure aborts frontend publication, a later failure returns
 503, and loss of the verified worker after readiness invalidates dispatch even
-if the old backend port remains open. Registered-model gates additionally
+if the old backend port remains open. Registered-model and built-in native preset gates additionally
 reject replacement listeners before sending input and cancel only their own
-pending/active requests on lease or generation loss. Synchronous direct URLs
+pending/active requests on lease or generation loss (presets do not acquire
+registered runtime leases). Synchronous direct URLs
 retain verified handoff rather than pretending to offer the gate’s exact
 per-session monitoring.
 A loading/error state is not proof of successful model inference. The actual
@@ -433,8 +434,8 @@ stops only the owned inspection subprocess and retains its physical permit
 until actual close; a late socket is destroyed. Missing PATH discovery can
 use system `lsof`, but a failed or ambiguous inspection sends no HTTP. This
 is current-user ownership for an external endpoint, not a private process
-birth/lease claim. The direct Bonsai 2.5 launcher retains its existing native
-and adapter startup/cleanup contracts.
+birth/lease claim. The direct Bonsai 2.5 launcher uses the retained preset
+lifecycle described below.
 
 `crouter all` switches model traffic only and defaults to a strict empty MCP profile. Native Claude login, Bedrock/Vertex/Foundry and provider session assets require direct launches. `all --check` checks configured structure and credential discovery; it neither proves live entitlement nor starts local providers.
 
@@ -659,6 +660,55 @@ client budget/source under `client.outputBudgetTokens` / `outputBudgetSource`.
 Provider loading resets the fallback to prevent leakage. This only affects the
 Claude child environment, not native inference arguments or global settings.
 See [the complete contract](inkling-claude-output.md).
+
+## Retained built-in native preset lifecycle
+
+The fixed-port Bonsai, Inkling MLX and Inkling Unbound presets share
+`legacy-runtime.sh` (launch/owned-child cleanup) and `legacy-local-runtime.js`
+(model, context, listener and process-generation evidence). The current-user
+listener is discovered through `lsof`; a unique wildcard listener is only a
+candidate until an accepted IPv4 loopback socket is proved. Linux verifies the
+reverse tuple and process socket FD through procfs, and macOS uses system lsof
+even when that binary is not on PATH. Missing, foreign or ambiguous evidence
+never authorizes HTTP or starts a replacement over an occupied endpoint. Only
+the helper's explicit checked-absence/loading result (exit 3) permits a
+startup or poll retry; generic subprocess/import failure is not absence.
+
+Each native metadata request and adapter health request uses its own verified
+accepted socket. Native model/file, exact ID, declared context, and adapter
+upstream/default-inheritance checks remain in effect; a matching JSON report
+alone is not ownership. The old native 180/300 startup polls and three-second
+per-metadata, one-second adapter health, ten adapter polls, and 60-second
+heartbeat settings are retained. Listener discovery is independently bounded;
+metadata JSON and the no-load launcher declaration are capped at 4 MiB, and
+the declaration uses the shared 15-second inspection/cleanup bound. An owned launcher must actually become the
+listener; the existing exec-chain contract preserves its PID. A different
+listener born during startup is not adopted. Cleanup uses captured child birth
+and parent evidence and never signals a merely borrowed service.
+
+Each newly launched preset adapter receives a sealed native generation binding
+and proves the actual native connection before sending each inference body;
+four concurrent proofs, 64 outstanding admissions and a three-second aggregate
+proof budget prevent queued requests from opening unbounded native sockets.
+Interactive sessions carry the worker's exact ready pair into the wait gate,
+which proves the actual adapter connection before forwarding and invalidates
+its own requests when the pair's process identity is lost. This does not
+create a persistent model lease or guarantee that native weights cannot be
+changed within an already running native process.
+
+Bonsai retains its occupied-adapter rejection. Inkling MLX and Unbound retain
+reuse of an existing compatible same-user adapter after verified native and
+adapter metadata. The launch records borrowing explicitly (visible in the startup log for
+interactive sessions): a pre-existing
+adapter is not managed by this session, even if it reports a binding marker.
+Interactive borrowing also proves a native connection at admission, but cannot
+prove a separate later upstream connection made inside an older standalone
+adapter. Synchronous launches retain their existing checked direct adapter URL,
+not the interactive gate's ongoing process checks. An older external adapter
+is never upgraded or stopped by a borrower; its owner controls its lifetime.
+For independent shared-session leases, use the registered local-model runtime.
+No preset change alters backend sampling, cache, context allocation or unified
+mode's no-cold-start behavior.
 
 ## Inkling native transport
 

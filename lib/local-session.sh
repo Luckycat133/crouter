@@ -82,16 +82,17 @@ local_session_worker() {
   fi
   "$NODE_BIN" -e '
     const fs=require("fs"),path=require("path");
-    const [dir,url,context,model,service,adapterFile,registeredFile,snapshot]=process.argv.slice(1);
+    const [dir,url,context,model,service,adapterFile,registeredFile,snapshot,legacy]=process.argv.slice(1);
     const file=path.join(dir,"backend.json"),result={url,context:context?Number(context):null,model,service};
     if(service==="songe"){
       if(!adapterFile)process.exit(1);
       result.adapter=JSON.parse(fs.readFileSync(adapterFile,"utf8"));
     }
     if(registeredFile)result.registered=require(snapshot).readJsonSync(registeredFile);
+    if(legacy)result.legacy=JSON.parse(legacy);
     fs.writeFileSync(file+".tmp",JSON.stringify(result),{mode:0o600});
     fs.renameSync(file+".tmp",file);
-  ' "$_LOCAL_SESSION_DIR" "${_local_adapter_url:-$BASE_URL}" "${RUNTIME_CONTEXT_TOKENS:-$CONTEXT_TOKENS}" "$LAUNCH_MODEL" "$MODEL_SERVICE" "${_SONGE_ADAPTER_RECORD:-}" "$_local_registered_result" "$LIB_DIR/registry-snapshot.js" || exit 1
+  ' "$_LOCAL_SESSION_DIR" "${_local_adapter_url:-$BASE_URL}" "${RUNTIME_CONTEXT_TOKENS:-$CONTEXT_TOKENS}" "$LAUNCH_MODEL" "$MODEL_SERVICE" "${_SONGE_ADAPTER_RECORD:-}" "$_local_registered_result" "$LIB_DIR/registry-snapshot.js" "${_LEGACY_READY:-}" || exit 1
   if [ "$MODEL_SERVICE" = songe ] && [ -n "${_SONGE_PROXY_PID:-}" ]; then
     # The private Songe listener is this worker's actual child. An unexpected
     # exit invalidates the worker too; the gate independently checks its birth.
@@ -129,6 +130,13 @@ local_session_start() {
     set -- "$@" songe-dynamic
   elif [ -n "$_LOCAL_REGISTERED_GATE_TOKEN" ]; then
     set -- "$@" registered "$_LOCAL_MODEL_STATE" "$_LOCAL_REGISTERED_GATE_TOKEN"
+  else
+    # Only the actual built-in provider hooks publish a legacy binding; a
+    # custom compatibility hook retains the generic fixed-endpoint contract.
+    case "$PROVIDER_NAME:$PRE_START" in
+      bonsai:bonsai_start|mlx-vlm:inkling_start|llama-cpp:llama_cpp_start)
+        set -- "$@" legacy "$PROVIDER_NAME" ;;
+    esac
   fi
   "$NODE_BIN" "$LIB_DIR/splash-session.js" "$@" \
     </dev/null >"$_LOCAL_SESSION_DIR/gate.log" 2>&1 &
